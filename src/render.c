@@ -424,7 +424,8 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
     struct {Mat vp;V4 options;} scene={view(cam,r->w,r->h,&eye)};
     for(int i=0;i<a->ns;i++)if(!a->surfaces[i].hidden)
         scene.options.y=fmaxf(scene.options.y,a->surfaces[i].crown);
-    SDL_BindGPUGraphicsPipeline(pass,translucent?r->translucent:r->pipeline);
+    SDL_GPUGraphicsPipeline *active=translucent?r->translucent:r->pipeline;
+    SDL_BindGPUGraphicsPipeline(pass,active);
     SDL_GPUBufferBinding vertices={m->vertices},indices={m->indices};
     SDL_BindGPUVertexBuffers(pass,0,&vertices,1);
     SDL_BindGPUIndexBuffer(pass,&indices,SDL_GPU_INDEXELEMENTSIZE_32BIT);
@@ -436,7 +437,10 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
     for(int i=0;i<a->ns && i<SDL_arraysize(order);i++){
         const Surface *s=a->surfaces+i;
         if(!s->hidden && (blended(s)==translucent || split_alpha(s))){
-            float z=translucent?draw_depth(a,&s->mesh,forward):0;
+            // Complete the lids and face depth first. The white is a
+            // background for the iris, even where their meshes intersect.
+            float z=translucent?draw_depth(a,&s->mesh,forward):
+                s->kind==WHITE?-1.f:s->kind==IRIS?-2.f:0;
             int j=count++;
             while(j && z>order[j-1].depth){order[j]=order[j-1];j--;}
             order[j]=(Draw){i,vi,ii,z};
@@ -447,6 +451,13 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
         int i=order[j].surface;
         const Surface *s=a->surfaces+i;
         SDL_GPUTexture **images=m->images+MAP_COUNT*i;
+        // A fully opaque white can use the read-only depth pipeline.
+        // Keep the existing depth test against hair and occluding clothing.
+        SDL_GPUGraphicsPipeline *next=translucent || s->kind==WHITE?r->translucent:r->pipeline;
+        if(active!=next){
+            SDL_BindGPUGraphicsPipeline(pass,next);
+            active=next;
+        }
         SDL_GPUTextureSamplerBinding maps[MAP_COUNT];
         for(int j=0;j<MAP_COUNT;j++)maps[j]=(SDL_GPUTextureSamplerBinding){images[j]?images[j]:r->white,r->sampler};
         SDL_BindGPUFragmentSamplers(pass,0,maps,MAP_COUNT);
