@@ -29,6 +29,8 @@ bool vmd_load(Vmd *out,const Actor *a,Bytes file){
         "cf_j_arm00_L","cf_j_arm00_R","cf_j_forearm01_L","cf_j_forearm01_R","cf_j_hand_L","cf_j_hand_R",
         "cf_j_waist01","cf_j_thigh00_L","cf_j_thigh00_R","cf_j_leg01_L","cf_j_leg01_R",
         "cf_j_leg03_L","cf_j_leg03_R","cf_j_toes_L","cf_j_toes_R","cf_j_shoulder_L","cf_j_shoulder_R"};
+    static const wchar_t *root_labels[]={L"センター",L"グルーブ",L"全ての親"};
+    static const char *root_names[]={"cf_j_hips","cf_n_height","cf_j_root"};
     static const wchar_t *fingers[]={L"親指",L"人指",L"中指",L"薬指",L"小指"};
     static const char *digits[]={"thumb","index","middle","ring","little"};
     Bytes header=take(&file,30);
@@ -42,7 +44,9 @@ bool vmd_load(Vmd *out,const Actor *a,Bytes file){
     for(int i=0;i<VMD_CHANNELS;i++){
         wchar_t finger[16];
         char node[48];
-        if(i>=VMD_FINGERS){
+        if(i>=VMD_CENTER){
+            wcscpy(finger,root_labels[i-VMD_CENTER]);strcpy(node,root_names[i-VMD_CENTER]);
+        }else if(i>=VMD_FINGERS){
             int n=i-VMD_FINGERS,side=n/15,digit=n%15/3,segment=n%3;
             swprintf(finger,16,L"%lc%ls%lc",side?L'右':L'左',fingers[digit],L'０'+segment+(digit!=0));
             snprintf(node,48,"cf_j_%s%02d_%c",digits[digit],segment+1,side?'R':'L');
@@ -66,14 +70,21 @@ bool vmd_load(Vmd *out,const Actor *a,Bytes file){
         if(i==VMD_CHANNELS || next.tracks[i].joint<0)continue;
         VmdKey key={.frame=u32(&record)};
         if(key.frame>30*60*60)goto bad;
-        take(&record,12);
+        V3 offset;
+        memcpy(&offset,take(&record,12).p,12);
+        if(i>=VMD_CENTER){
+            if(!(len(offset)<10000))goto bad;
+            // MMD units to viewer units, with the same axis conversion
+            // as the rotation tracks. Translation is relative to frame 0.
+            key.position=mul(v(-offset.x,offset.y,-offset.z),.08f);
+        }
         V4 q;memcpy(&q,take(&record,16).p,16);
         float d=dot(xyz(q),xyz(q))+q.w*q.w;
         if(!(d>.01f && d<4))goto bad;
         q=qnorm(q);
         V3 axis=dir(local[i],v(-q.x,q.y,-q.z));
         key.rotation=v4(mul(unit(axis),len(xyz(q))),q.w);
-        for(int j=0;j<4;j++)key.timing[j]=record.p[3+j*4];
+        for(int k=0;k<4;k++)for(int j=0;j<4;j++)key.timing[k][j]=record.p[k+j*4];
         if(!append(next.tracks+i,key))goto bad;
         if(key.frame>last)last=key.frame;
         next.keys++;
@@ -94,17 +105,21 @@ static float cubic(float x,float a,float b){
     float y=1-x;
     return x*(3*y*y*a+x*(3*y*b+x));
 }
-static V4 rotation(const VmdChannel *t,float frame){
+static int interval(const VmdChannel *t,float frame,int *right){
     const VmdKey *keys=t->keys;
     int l=0,h=t->count-1;
-    if(frame<=keys[l].frame)return keys[l].rotation;
-    if(frame>=keys[h].frame)return keys[h].rotation;
+    if(frame<=keys[l].frame)return *right=l;
+    if(frame>=keys[h].frame)return *right=h;
     while(h-l>1){
         int mid=(h+l)/2;
         if(frame<keys[mid].frame)h=mid;else l=mid;
     }
-    float u=(frame-keys[l].frame)/(keys[h].frame-keys[l].frame);
-    const uint8_t *b=keys[h].timing;
+    *right=h;return l;
+}
+static float interpolate(const VmdKey *a,const VmdKey *end,float frame,int channel){
+    if(end->frame<=a->frame)return 0;
+    float u=(frame-a->frame)/(end->frame-a->frame);
+    const uint8_t *b=end->timing[channel];
     if(b[0]<=127 && b[1]<=127 && b[2]<=127 && b[3]<=127 && (b[0]!=b[1] || b[2]!=b[3])){
         float lo=0,hi=1;
         for(int i=0;i<12;i++){
@@ -113,7 +128,28 @@ static V4 rotation(const VmdChannel *t,float frame){
         }
         u=cubic((lo+hi)/2,b[1]/127.f,b[3]/127.f);
     }
-    return slerp(keys[l].rotation,keys[h].rotation,u);
+    return u;
+}
+static V4 rotation(const VmdChannel *t,float frame){
+    int right,left=interval(t,frame,&right);
+    VmdKey *a=t->keys+left,*b=t->keys+right;
+    return slerp(a->rotation,b->rotation,interpolate(a,b,frame,3));
+}
+V3 vmd_offset(const Vmd *vmd,float time){
+    V3 total=ZERO;
+    if(!vmd || !vmd->duration)return total;
+    float frame=fmodf(fmaxf(time,0),vmd->duration)*30;
+    for(int i=VMD_CENTER;i<VMD_CHANNELS;i++){
+        const VmdChannel *t=vmd->tracks+i;
+        if(!t->count)continue;
+        int right,left=interval(t,frame,&right);
+        VmdKey *a=t->keys+left,*b=t->keys+right;
+        V3 p=v(mixf(a->position.x,b->position.x,interpolate(a,b,frame,0)),
+               mixf(a->position.y,b->position.y,interpolate(a,b,frame,1)),
+               mixf(a->position.z,b->position.z,interpolate(a,b,frame,2)));
+        total=add(total,sub(p,t->keys->position));
+    }
+    return total;
 }
 void vmd_apply(const Vmd *vmd,Actor *a,float time){
     if(!vmd || !vmd->duration)return;
@@ -127,6 +163,10 @@ void vmd_apply(const Vmd *vmd,Actor *a,float time){
         if(b->modified)rest=qmul(rest,b->adjust.r);
         if(i==4 || i==5)rest=qmul(axis(v(0,0,1),(i==4?1:-1)*.55f),rest);
         b->pose.r=qnorm(qmul(rotation(t,frame),rest));
+    }
+    if(vmd->travel){
+        int root=bone(a,"cf_j_root");
+        if(root>=0)a->bones[root].pose.t=add(a->bones[root].rest.t,vmd_offset(vmd,time));
     }
     world_pose(a);
 }

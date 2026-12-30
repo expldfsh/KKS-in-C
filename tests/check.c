@@ -40,21 +40,25 @@ static int vmd_test(char **args){
     assert(!vmd_load(&anim,a,slice(good.bytes,0,80)) && !vmd_load(&anim,a,bad.bytes));
     int tracks=0,legs=0,fingers=0,hand=bone(a,"cf_j_hand_L");
     for(int i=0;i<VMD_CHANNELS;i++)if(anim.tracks[i].count){
-        tracks++;legs+=i>=VMD_LEGS && i<VMD_FINGERS;fingers+=i>=VMD_FINGERS;
+        tracks++;legs+=i>=VMD_LEGS && i<VMD_FINGERS;fingers+=i>=VMD_FINGERS && i<VMD_CENTER;
     }
     printf("lower body and shoulders=%d fingers=%d\n",legs,fingers);
     assert(anim.duration>0 && tracks>3);
     source_close(&good);source_close(&bad);
     vmd_apply(&anim,a,0);
     V3 start=position(a,hand);
-    float delta=0;
+    float delta=0,travel=0;
+    assert(len(vmd_offset(&anim,0))<1e-6f);
     for(int i=1;i<=60;i++){
+        travel=fmaxf(travel,len(vmd_offset(&anim,anim.duration*i/60)));
         vmd_apply(&anim,a,anim.duration*i/60);
         V3 p=position(a,hand);
         assert(len(p)<4 && len(position(a,bone(a,"cf_j_leg03_L")))<4 && len(position(a,bone(a,"cf_j_index03_R")))<4);
         delta=fmaxf(delta,len(sub(start,p)));
     }
     printf("VMD tracks=%d keys=%d duration=%.2f wrist range=%.3f\n",tracks,anim.keys,anim.duration,delta);
+    assert(isfinite(travel));
+    printf("relative travel=%.3f\n",travel);
     vmd_free(&anim);candidate_free(c);
     return delta>.001f?0:1;
 }

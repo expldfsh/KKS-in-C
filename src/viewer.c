@@ -434,7 +434,7 @@ static void toggle_desktop(Viewer *v){
     }
 }
 enum { HOME=-20,LOOKS,PROPS,MOTIONS,PACE,JOINTS,CAMERA,PHOTOS,DESK,OTHER_SLOTS };
-enum { LANGUAGE=49 };
+enum { LANGUAGE=49,VMD_TRAVEL=90 };
 static void show_page(Viewer *v,int page){
     Menu *p=&v->menu;
     Motion *m=&v->motion;
@@ -512,6 +512,7 @@ static void show_page(Viewer *v,int page){
         ROW(REGULAR,"原速","Normal speed",m->speed==1);
         ROW(FAST,"加速 1.5×","1.5× speed",m->speed==1.5f);
         ROW(VMD_OPEN,"打开 VMD 动作…","Open VMD…",m->external!=NULL);
+        if(m->external)ROW(VMD_TRAVEL,"应用 VMD 位移","VMD translation",v->vmd.travel);
         if(duration(v)>0)ROW(TIMELINE,"时间轴与循环","Timeline & loop",v->timeline);
         ROW(STEP,"下一帧","Next frame",false);
         ROW(PAUSE,"暂停","Pause",m->paused);
@@ -579,6 +580,7 @@ static void command(Viewer *v,int id){
     Motion *m=&v->motion;
     Camera *c=&v->camera;
     if(id==LANGUAGE)switch_language(v);
+    else if(id==VMD_TRAVEL){v->vmd.travel=!v->vmd.travel;reset_dynamics(&v->active->actor);}
     else if(id>=ITEM)toggle_accessory(&v->active->actor,id-ITEM);
     else if(id>=FAILED_SLOT)enqueue(v,v->failed_card,id-FAILED_SLOT,NULL);
     else if(id>=SLOT)dress(v,id-SLOT);

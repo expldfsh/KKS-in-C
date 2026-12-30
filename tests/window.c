@@ -245,6 +245,12 @@ int main(int argc,char **argv){
         push_file(argv[8]);wait_load(&v);
         assert(v.motion.external && duration(&v)>0);
         float seconds=duration(&v);
+        open_menu(&v,25,35);menu_choose(&v,MOTIONS);
+        assert(!v.vmd.travel);menu_choose(&v,VMD_TRAVEL);assert(v.vmd.travel);
+        assert(frame(&v,1.f/60));
+        int root=bone(a,"cf_j_root");
+        assert(root>=0 && len(sub(sub(a->bones[root].pose.t,a->bones[root].rest.t),
+            vmd_offset(&v.vmd,v.motion.time)))<.0001f);
         push_file(argv[9]);wait_load(&v);
         assert(v.motion.external && duration(&v)==seconds);
         for(int i=0;i<60;i++)assert(frame(&v,1.f/60));
