@@ -87,7 +87,8 @@ static void menu_test(Viewer *v){
                 scale[strstr(b->name,"_R")!=NULL]=fabsf(b->pose.s.y/b->rest.s.y);
         }
         printf("left wink: relative eye scales %.3f %.3f\n",scale[0],scale[1]);
-        assert(scale[0]<.2f && scale[1]>.5f);
+        assert(scale[0]>.5f && scale[1]>.5f);
+        assert(a->eyelids[0]==1 && a->eyelids[1]==0 && a->blink_meshes>=5);
         restore_pose(v);assert(v->motion.eyes==EYES_MOTION);
         open_menu(v,25,35);menu_choose(v,MOTIONS);menu_choose(v,STANDS);
         assert(v->menu.count==STAND_COUNT && v->menu.visible<v->menu.count);

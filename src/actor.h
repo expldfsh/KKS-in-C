@@ -48,6 +48,8 @@ typedef struct {
     int spring_roots,spring_edits,uv_edits,float_edits,reduced,retries;
     V3 skin;
     bool legacy;
+    int blink_meshes;
+    float eyelids[2];
     Wear wear;
     unsigned garments,partial;
     char report[512];

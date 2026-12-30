@@ -288,6 +288,42 @@ void repair_normals(Mesh *m){
     }
     free(sum);
 }
+// Read only the neutral blink channel. The same mesh may carry dozens
+// of unrelated mouth and expression channels. Validate the entire sparse
+// frame before applying it, including the vertex indices supplied by mods.
+static bool blink_frame(Mesh *m,Field shape,Array deltas){
+    int start=number(field(shape,"firstVertex")),count=number(field(shape,"vertexCount"));
+    if(start<0 || count<=0 || count>m->nv || start>deltas.n-count || deltas.stride!=40)return false;
+    for(int i=0;i<count;i++){
+        Field d=element(deltas,start+i);
+        V3 move;
+        if(field(d,"index").bytes.n!=4 || !load_raw(field(d,"vertex"),&move,sizeof(move)) || !(len(move)<.12f) ||
+           (unsigned)number(field(d,"index"))>=(unsigned)m->nv)return false;
+    }
+    for(int i=0;i<count;i++){
+        Field d=element(deltas,start+i);
+        Vertex *v=m->vertices+number(field(d,"index"));
+        load_raw(field(d,"vertex"),&v->blink,sizeof(v->blink));
+    }
+    return true;
+}
+bool read_blink(Mesh *m,Field mesh){
+    Field f=field(mesh,"m_Shapes");
+    Array channels=array(field(f,"channels")),frames=array(field(f,"shapes"));
+    if(channels.n>512 || frames.n>2048)return false;
+    while(channels.n){
+        Field c=next_field(&channels);
+        char name[128];
+        if(!copy_text(name,sizeof(name),string(field(c,"name"))) ||
+           (strncmp(name,"eye_",4) && strncmp(name,"mayuge.",7)))continue;
+        size_t n=strlen(name);
+        if(n<7 || strcmp(name+n-7,"_def_cl") || number(field(c,"frameCount"))!=1)continue;
+        int index=number(field(c,"frameIndex"));
+        if(index<0 || index>=frames.n)return false;
+        return blink_frame(m,element(frames,index),array(field(f,"vertices")));
+    }
+    return false;
+}
 bool mesh_read(Mesh *m,Prefab *p,int node){
     *m=(Mesh){0};
     Joint *j=p->j+node;

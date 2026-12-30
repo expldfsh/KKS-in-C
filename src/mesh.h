@@ -2,7 +2,7 @@
 #include "prefab.h"
 
 typedef struct {
-    V3 pos,normal;
+    V3 pos,normal,blink;
     float uv[2],uv2[2],weights[4];
     uint32_t joints[4];
 } Vertex;
@@ -19,6 +19,7 @@ bool repair_residuals(Vertex *vtx);
 bool fill_unbound(Mesh *m,int count);
 bool normalize_weights(Vertex *vtx,int bones);
 void repair_normals(Mesh *m);
+bool read_blink(Mesh *m,Field mesh);
 bool mesh_read(Mesh *m,Prefab *p,int node);
 void mesh_free(Mesh *m);
 bool mesh_part(Mesh *out,const Mesh *m,int first,int end);

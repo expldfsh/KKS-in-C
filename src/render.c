@@ -81,12 +81,13 @@ static bool pipeline(Render *r){
         {1,0,SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,offsetof(Vertex,normal)},
         {2,0,SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2,offsetof(Vertex,uv)},
         {3,0,SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,offsetof(Vertex,weights)},
-        {4,0,SDL_GPU_VERTEXELEMENTFORMAT_UINT4,offsetof(Vertex,joints)}
+        {4,0,SDL_GPU_VERTEXELEMENTFORMAT_UINT4,offsetof(Vertex,joints)},
+        {5,0,SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,offsetof(Vertex,blink)}
     };
     SDL_GPUColorTargetDescription color={.format=r->format};
     SDL_GPUGraphicsPipelineCreateInfo info={
         .vertex_shader=vs,.fragment_shader=ps,
-        .vertex_input_state={&layout,1,attrs,5},
+        .vertex_input_state={&layout,1,attrs,SDL_arraysize(attrs)},
         .primitive_type=SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
         .multisample_state={.sample_count=r->samples},
         .rasterizer_state={.enable_depth_clip=true},
@@ -326,8 +327,8 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
         SDL_BindGPUFragmentSamplers(pass,0,maps,4);
         scene.options.x=(float)s->kind;
         unsigned outer=a->garments & ~a->partial;
-        scene.options.z=(float)((outer&1)!=0);
-        scene.options.w=(float)((outer&2)!=0);
+        scene.options.z=s->kind==BODY?(float)((outer&1)!=0):a->blink_meshes?a->eyelids[0]:0;
+        scene.options.w=s->kind==BODY?(float)((outer&2)!=0):a->blink_meshes?a->eyelids[1]:0;
         SDL_PushGPUVertexUniformData(cmd,0,&scene,sizeof(scene));
         V4 settings[]={v4(s->colors[0],(float)s->kind),v4(s->colors[1],images[0]!=NULL),v4(s->colors[2],images[1]!=NULL),v4(eye,cam.light),
             {(float)(images[2]!=NULL),s->replace?-1.f:(float)(images[3]!=NULL),(float)s->lens,cam.outline?s->outline:0},s->uv,s->mask_uv,

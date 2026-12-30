@@ -245,9 +245,9 @@ static void tick(Actor *a,Motion *m,const Clip *clip,const Clip *prior,float dt)
         eyelids[1]=m->eyes==EYES_HALF?.5f:(m->eyes==EYES_CLOSED || m->eyes==EYES_RIGHT);
     }else if(m->external && m->external->eye_keys)
         for(int side=0;side<2;side++)eyelids[side]=vmd_eye(m->external,m->time,side!=0);
+    a->eyelids[0]=eyelids[0];a->eyelids[1]=eyelids[1];
     for(int i=a->base;i<a->nb;i++){
         Bone *b=a->bones+i;
-        if(!strncmp(b->name,"cf_J_Eye_txdam",14))b->pose.s.y*=1-.93f*eyelids[strstr(b->name,"_R")!=NULL];
         if(!strncmp(b->name,"cf_J_hitomi_tx",14)){
             b->pose.t.x+=m->look.x*.022f;
             b->pose.t.y-=m->look.y*.02f;

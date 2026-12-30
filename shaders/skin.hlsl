@@ -9,6 +9,7 @@ struct Vertex {
     float2 uv:TEXCOORD2;
     float4 weights:TEXCOORD3;
     uint4 joints:TEXCOORD4;
+    float3 blink:TEXCOORD5;
 };
 struct Out {
     float4 position:SV_Position;
@@ -21,6 +22,8 @@ Out main(Vertex v) {
     // Recess only the upper scalp under an intersecting headpiece. This
     // disappears automatically when the accessory is hidden.
     if(options.x==1)v.p.y-=max(0,v.p.y-.125)*options.y;
+    float closed=v.p.x<0?options.z:options.w;
+    v.p+=closed*v.blink;
     float3 p=0,n=0;
     [unroll] for(uint i=0;i<4;i++){
         uint j=4*v.joints[i];
@@ -40,6 +43,7 @@ Out main(Vertex v) {
                             (1-smoothstep(.218,.26,abs(v.p.y)));
         o.position.z+=cover*.00048/max(.1,o.position.w);
     }
+    if(options.x==6 && closed>.97)o.position=float4(2,2,2,1);
     o.uv=v.uv;
     o.bind=v.p;
     o.world=p;

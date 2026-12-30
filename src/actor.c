@@ -330,6 +330,8 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
             missing(a,part?part->category:0,part?part->id:0,ctx->part_guid,"对象或网格不支持");
             continue;
         }
+        if(kind==FACE && style!=IRIS && read_blink(&m,fields(j->mesh_source?j->mesh_source:u,j->mesh)))
+            a->blink_meshes++;
         for(int k=0;k<m.nb;k++)m.bones[k].joint=map[m.bones[k].joint];
         Array materials=array(field(fields(u,j->renderer),"m_Materials"));
         bool split=(kind==ACCESSORY || kind==CLOTH || kind==HAIR) &&

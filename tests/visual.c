@@ -146,6 +146,11 @@ int main(int argc,char **argv){
         printf("pose bindings=%d/%d duration=%.3f frames=%d\n",c.matched,c.ntracks,c.duration,c.frames);
         sample(&a,&c,stamp);
     }
+    if(argc>9){
+        a.eyelids[0]=clampf((float)atof(argv[9]),0,1);
+        a.eyelids[1]=argc>10?clampf((float)atof(argv[10]),0,1):a.eyelids[0];
+        printf("blink meshes=%d\n",a.blink_meshes);
+    }
     Camera cam=camera_default();
     camera_fit(&cam,&a,640,880);
     if(argc>7)cam.yaw=(float)atof(argv[7]);
