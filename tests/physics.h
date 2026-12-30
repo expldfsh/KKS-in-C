@@ -25,9 +25,49 @@ static float mesh_travel(const Actor *a,V3 *rest,bool save){
     assert(count==a->nv);
     return peak;
 }
+// Report the actual skinned span of each visible moving mesh. Custom
+// skirts can be accessories and use none of the standard skirt joints.
+// Include only triangle references, never unused vertices in a split mesh.
+static float indexed_width(const Mesh *mesh,const V3 *points){
+    float lo=INFINITY,hi=-INFINITY;
+    for(int i=0;i<mesh->ni;i++){
+        float x=points[mesh->indices[i]].x;
+        lo=fminf(lo,x);
+        hi=fmaxf(hi,x);
+    }
+    return mesh->ni?hi-lo:0;
+}
+static void strand_widths(const Actor *a,const V3 *disabled){
+    V3 *settled=calloc(a->nv,sizeof(V3));
+    assert(settled);
+    mesh_travel(a,settled,true);
+    int first=0;
+    for(int i=0;i<a->ns;i++){
+        const Surface *s=&a->surfaces[i];
+        const Mesh *mesh=&s->mesh;
+        int moving=0,authored=0;
+        for(int j=0;j<mesh->nb;j++){
+            const Bone *b=&a->bones[mesh->bones[j].joint];
+            if(!b->dynamic)continue;
+            moving++;
+            authored+=b->spring.authored;
+        }
+        if(moving && !s->hidden && !s->copy && mesh->ni){
+            float width=indexed_width(mesh,disabled+first),after=indexed_width(mesh,settled+first);
+            printf("surface=%d kind=%d authored=%d/%d widthOff=%.6f width120=%.6f delta=%+.6f\n",
+                i,s->kind,authored,moving,width,after,after-width);
+        }
+        first+=mesh->nv;
+    }
+    free(settled);
+}
 // World-space particles must not widen a resting garment. Unweighted
 // intermediate transforms still constrain the skinned leaf.
 static void particle_test(void){
+    V3 points[]={v(.03f,0,0),v(2,0,0),v(-.08f,.2f,0),v(0,.3f,0)};
+    uint32_t subset[]={0,2,3};
+    Mesh mesh={.ni=3,.indices=subset};
+    assert(fabsf(indexed_width(&mesh,points)-.11f)<1e-6f);
     Bone bones[3]={0};
     Actor a={.bones=bones,.nb=3};
     for(int i=0;i<3;i++){
@@ -145,7 +185,9 @@ static int physics_test(const char *root,const char *path,int slot){
     assert(face_section(a,&before));
     V3 pivot=position(a,selected);
     m.paused=false;
-    for(int i=0;i<45;i++)play(a,&m,c->clips,1.f/60,false);
+    m.blink=false;
+    for(int i=0;i<120;i++)play(a,&m,c->clips,1.f/60,false);
+    strand_widths(a,disabled);
     float idle=mesh_travel(a,rest,false);
     assert(face_section(a,&after));
     float drift=fabsf(after.height-before.height);
