@@ -22,6 +22,22 @@ static int load_test(const char *root,const char *path,int cycles){
     assert(motion.current==3 && motion.transition>.9f);
     for(int i=0;i<60;i++)play(&active->actor,&motion,active->clips,1.f/60,false);
     assert(!motion.transition);
+    for(int i=0;i<IDLE_STYLES;i++){
+        Motion first=motion_start(&active->actor),second=first;
+        idle_style(&first,i,42);idle_style(&second,i,42);
+        assert(first.automatic && first.idle_interval==second.idle_interval && first.idle_interval>6);
+        int clip=first.current;
+        first.transition=0;first.time=100*active->clips[clip].duration+.01f;
+        first.grip[0].locked=true;
+        play(&active->actor,&first,active->clips,0,false);
+        assert(first.current==clip);
+        first.grip[0].locked=false;
+        play(&active->actor,&first,active->clips,0,false);
+        assert(first.current!=clip && first.seed!=second.seed);
+        choose_clip(&first,1,false);
+        play(&active->actor,&first,active->clips,.03f,false);
+        assert(fabsf(first.time-.03f)<1e-5f && first.current==1);
+    }
     float saved=motion.time;
     motion.paused=true;
     play(&active->actor,&motion,active->clips,.3f,false);

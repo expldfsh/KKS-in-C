@@ -19,10 +19,15 @@ typedef struct {
     float transition,previous_time,idle_interval,loop_start,loop_end;
     int current,prior;
     bool automatic;
+    int style;
+    uint32_t seed;
+    float cadence,gaze_scale;
 } Motion;
 
 Motion motion_start(Actor *a);
 enum { NATIVE_CLIPS=4 };
+enum { IDLE_STYLES=6 };
+void idle_style(Motion *m,int style,uint32_t seed);
 void seek_motion(Actor *a,Motion *m,float time);
 void choose_clip(Motion *m,int next,bool automatic);
 void play(Actor *a,Motion *m,const Clip clips[NATIVE_CLIPS],float elapsed,bool switching);

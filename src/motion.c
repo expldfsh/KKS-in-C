@@ -4,7 +4,7 @@ V3 position(const Actor *a,int index) {
     return index<0?ZERO:column(a->bones[index].world,3);
 }
 Motion motion_start(Actor *a){
-    Motion m={.strand=-1,.blink=true,.tracking=true,.physics=true,.speed=1,.idle_interval=14,.automatic=true};
+    Motion m={.strand=-1,.blink=true,.tracking=true,.physics=true,.speed=1,.idle_interval=14,.automatic=true,.cadence=1,.gaze_scale=1,.seed=17};
     const char *names[][3]={
         {"cf_j_arm00_L","cf_j_forearm01_L","cf_j_hand_L"},
         {"cf_j_arm00_R","cf_j_forearm01_R","cf_j_hand_R"},
@@ -168,7 +168,7 @@ static void tick(Actor *a,Motion *m,const Clip *clip,const Clip *prior,float dt)
     dt=clampf(dt,0,.1f);
     m->clock+=dt;
     if(!m->paused){
-        m->time+=dt*m->speed;
+        m->time+=dt*m->speed*(m->automatic?m->cadence:1);
         if(m->loop_end>m->loop_start && (m->time>=m->loop_end || m->time<m->loop_start)){
             m->time=m->loop_start+fmodf(fmaxf(0,m->time-m->loop_start),m->loop_end-m->loop_start);
             for(int i=0;i<a->nb;i++)a->bones[i].swing=a->bones[i].velocity=ZERO;
@@ -176,7 +176,7 @@ static void tick(Actor *a,Motion *m,const Clip *clip,const Clip *prior,float dt)
         }
     }
     if(m->transition>0){
-        if(!m->paused)m->previous_time+=dt*m->speed;
+        if(!m->paused)m->previous_time+=dt*m->speed*(m->automatic?m->cadence:1);
         sample(a,prior,m->previous_time);
         for(int i=0;i<a->base;i++)a->bones[i].previous=a->bones[i].pose;
     }
@@ -201,7 +201,7 @@ static void tick(Actor *a,Motion *m,const Clip *clip,const Clip *prior,float dt)
         if(i<4)solve(a,g,i>=2);
     }
     Grip *head=m->grip+4;
-    m->look=lerp(m->look,m->tracking?m->gaze:ZERO,1-expf(-6*dt));
+    m->look=lerp(m->look,m->tracking?mul(m->gaze,m->automatic?m->gaze_scale:1):ZERO,1-expf(-6*dt));
     V3 angle=lerp(m->look,head->target,head->mix);
     if(m->head>=0 && m->neck>=0){
         for(int i=0;i<2;i++){
@@ -242,11 +242,30 @@ void choose_clip(Motion *m,int next,bool automatic){
     m->current=next;
     m->time=0;
 }
+static void schedule_idle(Motion *m){
+    static const struct {float seconds,rate,look;} style[]={
+        {14,1,1},{10,1.12f,1.15f},{21,.88f,.72f},{16,.96f,.85f},{13,.95f,.46f},{24,.77f,.67f}
+    };
+    m->seed=1664525u*m->seed+1013904223u;
+    float scatter=(m->seed>>8)*(1.f/16777216.f);
+    int k=m->style;
+    m->cadence=style[k].rate;m->gaze_scale=style[k].look;
+    m->idle_interval=style[k].seconds*m->cadence*(.88f+.24f*scatter);
+}
+void idle_style(Motion *m,int style,uint32_t seed){
+    if(style<0 || style>=IDLE_STYLES)return;
+    m->style=style;m->seed=seed;
+    choose_clip(m,style==1 || style==4?3:0,true);
+    schedule_idle(m);
+    m->idle_interval+=m->time;
+}
 void play(Actor *a,Motion *m,const Clip clips[NATIVE_CLIPS],float dt,bool switching){
     bool ready=m->automatic && m->strand<0 && !m->loop_end && !switching && !m->paused && !m->pose && !m->transition &&
         m->time>=m->idle_interval && clips[0].tracks && clips[3].tracks && clips[0].loop && clips[3].loop;
     for(int i=0;i<5;i++)if(m->grip[i].held || m->grip[i].locked || m->grip[i].mix>.001f)ready=false;
-    if(ready && (m->current==0 || m->current==3) && fmodf(m->time,clips[m->current].duration)<.12f)
+    if(ready && (m->current==0 || m->current==3) && fmodf(m->time,clips[m->current].duration)<.18f){
         choose_clip(m,m->current?0:3,true);
+        schedule_idle(m);
+    }
     tick(a,m,m->current<NATIVE_CLIPS?clips+m->current:NULL,m->prior<NATIVE_CLIPS?clips+m->prior:NULL,dt);
 }

@@ -377,7 +377,7 @@ static bool gallery_event(Viewer *v,SDL_Event *e){
     return true;
 }
 enum { FOLDER=1,OPEN_CARD,OPEN_OUTFIT,UNDO,PAUSE,BLINK,GAZE,PHYSICS,POSE,RESET_POSE,RESET_CAMERA,
-    BACKGROUND,BRIGHTER,DIMMER,WIDER,NARROWER,KEEP,REPORT,RETRY,QUIT_APP,NATURAL,SLOW,REGULAR,FAST,STEP,CARDS,OUTFITS,FAILED,RELOAD,PHOTO,ALPHA_PHOTO,POSE_OPEN,POSE_WRITE,POSE_UNDO,TIMELINE,VMD_OPEN,UNLOCK=44,CLIP=50,SLOT=100,FAILED_SLOT=1200 };
+    BACKGROUND,BRIGHTER,DIMMER,WIDER,NARROWER,KEEP,REPORT,RETRY,QUIT_APP,NATURAL,SLOW,REGULAR,FAST,STEP,CARDS,OUTFITS,FAILED,RELOAD,PHOTO,ALPHA_PHOTO,POSE_OPEN,POSE_WRITE,POSE_UNDO,TIMELINE,VMD_OPEN,UNLOCK=44,CLIP=50,STYLE=60,SLOT=100,FAILED_SLOT=1200 };
 static void option(HMENU menu,int id,const wchar_t *label,bool checked){
     AppendMenuW(menu,MF_STRING|(checked?MF_CHECKED:0),id,label);
 }
@@ -413,6 +413,12 @@ static void menu(Viewer *v){
         AppendMenuW(menu,MF_POPUP,(UINT_PTR)clothes,L"角色装扮");
         const wchar_t *names[]={L"站姿 01",L"日常 00",L"日常长循环",L"站姿 02",L"程序待机"};
         option(clips,NATURAL,L"自然待机",m->automatic);
+        if(v->active->clips[0].tracks && v->active->clips[3].tracks){
+            HMENU styles=CreatePopupMenu();
+            const wchar_t *modes[]={L"中性",L"活泼",L"文静",L"优雅",L"害羞",L"慵懒"};
+            for(int i=0;i<IDLE_STYLES;i++)option(styles,STYLE+i,modes[i],m->automatic && m->style==i);
+            AppendMenuW(clips,MF_POPUP,(UINT_PTR)styles,L"待机节奏与视线");
+        }
         for(int i=0;i<=NATIVE_CLIPS;i++)if(i==NATIVE_CLIPS || v->active->clips[i].tracks)
             option(clips,CLIP+i,names[i],!m->automatic && !m->external && m->current==i);
         AppendMenuW(clips,MF_SEPARATOR,0,NULL);
@@ -462,6 +468,7 @@ static void menu(Viewer *v){
     Camera *c=&v->camera;
     if(id>=FAILED_SLOT)enqueue(v,v->failed_card,id-FAILED_SLOT,NULL);
     else if(id>=SLOT)dress(v,id-SLOT);
+    else if(id>=STYLE){idle_style(m,id-STYLE,17);hint(v);}
     else if(id>=CLIP){choose_clip(m,id-CLIP,false);hint(v);}
     else if(id>=UNLOCK && id<UNLOCK+5){snapshot_pose(v);m->grip[id-UNLOCK].locked=false;}
     else switch(id){
@@ -471,7 +478,7 @@ static void menu(Viewer *v){
     case RELOAD:enqueue(v,v->failed_card,v->failed_slot,v->failed_outfit);break;
     case RETRY:enqueue(v,v->active->source.card,v->active->actor.slot,v->active->source.outfit);break;
     case UNDO:dress(v,v->active->actor.slot);break;
-    case NATURAL:choose_clip(m,0,true);hint(v);break;
+    case NATURAL:idle_style(m,0,17);hint(v);break;
     case SLOW:case REGULAR:case FAST:m->speed=id==SLOW?.5f:id==FAST?1.5f:1;break;
     case VMD_OPEN:{
         static const SDL_DialogFileFilter filter={"VMD","vmd"};
