@@ -32,4 +32,6 @@ Windows x64 离线角色卡查看器，当前为开发预览版。需要自己�
 
 安装带 MSVC、Windows SDK、CMake 和 Ninja 的 Visual Studio Build Tools。在本项目根目录运行 `build.cmd`。依赖可放在 `.local/downloads`，具体文件名、来源与校验见 [SOURCES.md](SOURCES.md)。本机验证使用 MSVC 14.52。构建目录为 `build`，默认运行合成 CTest。执行 `build.cmd dist` 在 `dist` 生成独立程序和白名单打包的 ZIP。
 
+在独立目录运行 `KKS-in-C.exe --smoke-test` 可验证隐藏窗口、GPU 和引导页初始化。该模式不读取偏好或游戏，成功退出码为 0。
+
 开发检查可运行 `build/kks-check.exe inspect <PNG>`、`audit <卡库>`、`actor <根目录> <角色卡> <从零开始的槽位>`、`pose <根目录> <角色卡> Stand_01_00`。真实样本检查按本机条件单独运行。详见 [验证记录](docs/kks/09-STATUS.md)。

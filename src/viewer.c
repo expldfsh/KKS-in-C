@@ -324,9 +324,16 @@ static bool initialize(Viewer *v,bool hidden){
 #ifndef KKS_WINDOW_TEST
 int main(int argc,char **argv){
     Viewer v={0};
-    if(!initialize(&v,false)){
+    bool smoke=argc==2 && !strcmp(argv[1],"--smoke-test");
+    if(!initialize(&v,smoke)){
+        if(smoke){shutdown_viewer(&v);return 1;}
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"图形设备初始化失败",SDL_GetError(),NULL);
         shutdown_viewer(&v);return 1;
+    }
+    if(smoke){
+        bool ok=frame(&v,0) && v.render.panel && frame(&v,1.f/60);
+        shutdown_viewer(&v);
+        return ok?0:1;
     }
     SDL_asprintf(&v.settings,"%sviewer.local.ini",SDL_GetBasePath());
     char *root=v.settings?SDL_LoadFile(v.settings,NULL):NULL;
