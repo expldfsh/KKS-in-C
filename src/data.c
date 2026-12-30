@@ -107,3 +107,24 @@ int integer(Value v,int fallback) {
     return v.kind==NUMBER && v.number>=INT32_MIN && v.number<=INT32_MAX &&
         v.number==(int)v.number ? (int)v.number:fallback;
 }
+
+bool save_new(const char *path,const char *suffix,Bytes data){
+    if(!path || !data.p || !data.n || data.n>UINT32_MAX)return false;
+    size_t n=strlen(path),ext=strlen(suffix);
+    if(!ext || n<=ext || _stricmp(path+n-ext,suffix))return false;
+    if(strchr(path+(n>2 && path[1]==':'?2:0),':'))return false;
+    int length=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,path,-1,NULL,0);
+    wchar_t *dest=length?calloc(length,sizeof(wchar_t)):NULL;
+    if(!dest)return false;
+    MultiByteToWideChar(CP_UTF8,0,path,-1,dest,length);
+    HANDLE h=CreateFileW(dest,GENERIC_WRITE|DELETE,0,NULL,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,NULL);
+    free(dest);
+    if(h==INVALID_HANDLE_VALUE)return false;
+    DWORD written=0;
+    bool ok=WriteFile(h,data.p,(DWORD)data.n,&written,NULL) && written==data.n && FlushFileBuffers(h);
+    if(!ok){
+        FILE_DISPOSITION_INFO cleanup={TRUE};
+        SetFileInformationByHandle(h,FileDispositionInfo,&cleanup,sizeof(cleanup));
+    }
+    return CloseHandle(h) && ok;
+}

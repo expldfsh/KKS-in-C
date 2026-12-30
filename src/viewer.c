@@ -128,9 +128,14 @@ static void swap(Viewer *v){
 static void SDLCALL chosen(void *which,const char *const *files,int filter){
     if(!files || !files[0])return;
     SDL_Event e={.type=SDL_EVENT_USER};
-    e.user.code=which?1:0;
+    e.user.code=(int)(intptr_t)which;
     e.user.data1=SDL_strdup(files[0]);
     if(!SDL_PushEvent(&e))SDL_free(e.user.data1);
+}
+enum { PICK_ROOT=1, SAVE_PHOTO, SAVE_ALPHA };
+static void photo_dialog(Viewer *v,bool transparent){
+    static const SDL_DialogFileFilter png={"PNG","png"};
+    SDL_ShowSaveFileDialog(chosen,(void*)(intptr_t)(transparent?SAVE_ALPHA:SAVE_PHOTO),v->window,&png,1,NULL);
 }
 static void browse(Viewer *v,bool folder,bool outfit){
     if(folder || !v->root){SDL_ShowOpenFolderDialog(chosen,(void*)1,v->window,v->root,false);return;}
@@ -258,7 +263,7 @@ static bool gallery_event(Viewer *v,SDL_Event *e){
     return true;
 }
 enum { FOLDER=1,OPEN_CARD,OPEN_OUTFIT,UNDO,PAUSE,BLINK,GAZE,PHYSICS,POSE,RESET_POSE,RESET_CAMERA,
-    BACKGROUND,BRIGHTER,DIMMER,WIDER,NARROWER,KEEP,REPORT,RETRY,QUIT_APP,NATURAL,SLOW,REGULAR,FAST,STEP,CARDS,OUTFITS,FAILED,RELOAD,CLIP=50,SLOT=100,FAILED_SLOT=1200 };
+    BACKGROUND,BRIGHTER,DIMMER,WIDER,NARROWER,KEEP,REPORT,RETRY,QUIT_APP,NATURAL,SLOW,REGULAR,FAST,STEP,CARDS,OUTFITS,FAILED,RELOAD,PHOTO,ALPHA_PHOTO,CLIP=50,SLOT=100,FAILED_SLOT=1200 };
 static void option(HMENU menu,int id,const wchar_t *label,bool checked){
     AppendMenuW(menu,MF_STRING|(checked?MF_CHECKED:0),id,label);
 }
@@ -316,6 +321,10 @@ static void menu(Viewer *v){
         option(camera,DIMMER,L"调暗",false);
         option(camera,BACKGROUND,L"切换背景",false);
         AppendMenuW(menu,MF_POPUP,(UINT_PTR)camera,L"镜头与灯光");
+        HMENU photo=CreatePopupMenu();
+        option(photo,PHOTO,L"保存当前背景 PNG…",false);
+        option(photo,ALPHA_PHOTO,L"保存透明背景 PNG…",false);
+        AppendMenuW(menu,MF_POPUP,(UINT_PTR)photo,L"拍照");
         option(menu,REPORT,L"部件信息",false);
         option(menu,RETRY,L"刷新当前角色",false);
     }
@@ -351,6 +360,7 @@ static void menu(Viewer *v){
     case BACKGROUND:c->background=(c->background+1)%3;break;
     case WIDER:case NARROWER:c->fov=clampf(c->fov+(id==WIDER?3:-3),12,70);break;
     case BRIGHTER:case DIMMER:c->light=clampf(c->light+(id==BRIGHTER?.1f:-.1f),.5f,1.6f);break;
+    case PHOTO:case ALPHA_PHOTO:photo_dialog(v,id==ALPHA_PHOTO);break;
     case REPORT:{
         Actor *a=&v->active->actor;
         char info[1024];
@@ -376,7 +386,13 @@ static void event(Viewer *v,SDL_Event *e) {
     case SDL_EVENT_DROP_FILE:if(e->drop.data)drop(v,e->drop.data);break;
     case SDL_EVENT_USER:
         if(e->user.data1){
-            if(e->user.code)select_root(v,e->user.data1,true);else drop(v,e->user.data1);
+            if(e->user.code==PICK_ROOT)select_root(v,e->user.data1,true);
+            else if(e->user.code==SAVE_PHOTO || e->user.code==SAVE_ALPHA){
+                int w,h;SDL_GetWindowSizeInPixels(v->window,&w,&h);
+                bool ok=v->active && photograph(&v->render,&v->active->actor,v->camera,w,h,
+                    e->user.code==SAVE_ALPHA,e->user.data1);
+                status(v,ok?"照片已保存":"未保存，请选不存在的 .png 文件名，或缩小窗口再试");
+            }else drop(v,e->user.data1);
             SDL_free(e->user.data1);
         }
         break;

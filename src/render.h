@@ -38,3 +38,4 @@ bool render_open(Render *r,SDL_Window *window);
 void render_close(Render *r);
 bool render_model(Render *r,Actor *a);
 bool render_frame(Render *r,const Actor *a,Camera cam,void *capture,int width,int height);
+bool photograph(Render *r,const Actor *a,Camera cam,int w,int h,bool transparent,const char *path);

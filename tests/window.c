@@ -56,6 +56,26 @@ int main(int argc,char **argv){
     printf("library: wheel, search, refresh, outfits=%d\n",v.gallery.found);
     close_gallery(&v);
     Actor *a=&v.active->actor;
+    if(argc>7){
+        for(int mode=0;mode<4;mode++){
+            char *path=NULL;
+            SDL_asprintf(&path,"%s-%d.png",argv[7],mode);
+            Camera c=v.camera;c.background=mode;
+            assert(photograph(&v.render,a,c,420,450,mode==3,path));
+            assert(!save_new(path,".png",(Bytes){(void*)"x",1}));
+            Source file=source_open(path);Image img={0};
+            assert(image_png(&img,file.bytes,false) && img.w==420 && img.h==450);
+            int clear=0,partial=0;
+            for(int i=3;i<img.size;i+=4){
+                clear+=img.pixels[i]==0;
+                partial+=img.pixels[i]!=0 && img.pixels[i]!=255;
+            }
+            printf("photo %d transparent=%d edges=%d\n",mode,clear,partial);
+            if(mode<3)assert(!partial && !clear);
+            else assert(clear>1000 && clear<420*450-1000 && (!v.render.samples || partial));
+            source_close(&file);free(img.pixels);SDL_free(path);
+        }
+    }
     V3 eye,p=position(a,v.motion.grip[0].end);
     Mat vp=view(v.camera,v.w,v.h,&eye);
     V3 ndc=point(vp,p);

@@ -49,3 +49,4 @@ Value unpack(Bytes *src);
 Value member(Value v,const char *name);
 Value item(Value v,size_t i);
 int integer(Value v,int fallback);
+bool save_new(const char *path,const char *suffix,Bytes data);
