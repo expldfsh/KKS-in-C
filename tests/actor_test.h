@@ -10,7 +10,9 @@ static int actor_test(const char *root,const char *path,int slot,const char *tri
         (!trial || card_read(&override,costume.bytes)==CLOTHES) && assemble(&a,root,&db,&c,slot,override.slots);
     printf("ok=%d slot=%d bones=%d surfaces=%d v=%d i=%d overlays=%d kcox=%d/%d loose=%d cross=%d springs=%d/%d edits=%d uv=%d floats=%d shapeRows=%d custom=%d modifiers=%d ignored=%d reduced=%d conflicts=%d layers=%03x missing=%d%s\n",ok,slot,a.nb,a.ns,a.nv,a.ni,a.overlays,a.body_masks,a.cloth_maps,a.loose,a.cross_maps,a.spring_roots,a.spring_edits,a.edited,a.uv_edits,a.float_edits,a.shape_rows,a.custom,a.modifiers,a.ignored,a.reduced,a.conflicts,a.garments,a.missing,a.report);
     printf("textureBytes=%zu shared=%d budget=%zu\n",a.texture_bytes,a.reused,a.texture_limit);
-    printf("restLids=%f blinkMeshes=%d\n",a.rest_lids,a.blink_meshes);
+    int copies=0;
+    for(int i=0;i<a.ns;i++)copies+=a.surfaces[i].copy;
+    printf("restLids=%f blinkMeshes=%d materialCopies=%d\n",a.rest_lids,a.blink_meshes,copies);
     for(int i=0;i<a.ns;i++){
         Surface s=a.surfaces[i];
         Mesh m=s.mesh;

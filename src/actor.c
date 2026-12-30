@@ -223,9 +223,9 @@ static V4 iris_uv(Image image,Value face){
 }
 // Takes ownership of m, including hidden or rejected material groups.
 static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value spec,
-                           const Part *part,Mesh m,Field reference,bool secondary){
+                           const Part *part,Mesh m,Field reference,bool secondary,Bytes copy){
     Actor *a=ctx->a;
-    if(m.nv+a->nv>2000000 || m.ni+a->ni>12000000){mesh_free(&m);return false;}
+    if(a->ns>=512 || m.nv+a->nv>2000000 || m.ni+a->ni>12000000){mesh_free(&m);return false;}
     Surface *surfaces=realloc(a->surfaces,(a->ns+1)*sizeof(Surface));
     if(!surfaces){mesh_free(&m);return false;}
     a->surfaces=surfaces;
@@ -266,7 +266,8 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
         float angle=tilt.kind==NUMBER?(.5f-clampf((float)tilt.number,0,1))*.04f*side:0;
         s->iris=(V4){dx*.1f,dy*.1f,angle*TAU,a->hide_eye_glint?0:1};
     }
-    Bytes material_name=object_name(owner,mat);
+    s->copy=copy.n!=0;
+    Bytes material_name=s->copy?copy:object_name(owner,mat);
     // The base body material is assigned at runtime in the game.
     if(style==BODY && !material_name.n)material_name=(Bytes){(const uint8_t*)"cf_m_body",9};
     int type=kind==ACCESSORY?2:kind==CLOTH?1:kind==HAIR?3:4;
@@ -277,6 +278,10 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
     if(style==ACCESSORY && !strncmp(j->name,"cf_hair_",8) && s->mask.pixels)
         s->shader=SHADER_HAIR;
     bool show=editor_apply(active_editor,a,s,material_name,type,slot);
+    // Additional draws require independent artwork. A plain material
+    // clone, an unsupported effect or a failed texture must not obscure
+    // the original surface.
+    if(s->copy && (!s->edited || s->shader==SHADER_OTHER))show=false;
     s->lens=kind==ACCESSORY && SDL_strcasestr(j->name,"glasses_lends");
     bool decal=kind==ACCESSORY && !s->edited && !s->lens &&
         !s->tex.pixels && (m.ni<=12 || !SDL_strcasecmp(s->name,"O_nosetama"));
@@ -289,6 +294,19 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
     }
     mark_weights(a,&m);
     a->nv+=m.nv;a->ni+=m.ni;
+    if(!s->copy && type<=3 && material_name.n){
+        Bytes names[8];
+        int count=material_copies(active_editor,material_name,type,slot,a->slot,names,SDL_arraysize(names));
+        for(int i=0;i<count && a->ns<512;i++){
+            Mesh extra={0};
+            // m owns separate allocations and stays valid across surface
+            // array reallocations. The copy is scoped to this material.
+            if(!mesh_part(&extra,&m,0,m.submeshes)){a->ignored++;break;}
+            if(!append_surface(ctx,u,j,kind,style,spec,part,extra,reference,secondary,names[i])){
+                a->ignored++;break;
+            }
+        }
+    }
     return true;
 }
 static bool same_reference(Field x,Field y){
@@ -378,14 +396,14 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
         if(style==EYELINE && m.submeshes==1 && materials.n==2 && a->ns<511){
             Mesh extra={0};
             bool shadow=mesh_part(&extra,&m,0,1);
-            if(!append_surface(ctx,u,j,kind,style,spec,part,m,element(materials,0),false)){
+            if(!append_surface(ctx,u,j,kind,style,spec,part,m,element(materials,0),false,(Bytes){0})){
                 mesh_free(&extra);break;
             }
-            if(shadow && !append_surface(ctx,u,j,kind,EYESHADE,spec,part,extra,element(materials,1),true))break;
+            if(shadow && !append_surface(ctx,u,j,kind,EYESHADE,spec,part,extra,element(materials,1),true,(Bytes){0}))break;
             continue;
         }
         if(!split){
-            if(!append_surface(ctx,u,j,kind,style,spec,part,m,element(materials,0),false))break;
+            if(!append_surface(ctx,u,j,kind,style,spec,part,m,element(materials,0),false,(Bytes){0}))break;
             continue;
         }
         for(int first=0,end;first<materials.n;first=end){
@@ -398,7 +416,7 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
                 missing(a,part?part->category:0,part?part->id:0,ctx->part_guid,"对象或网格不支持");
                 break;
             }
-            if(!append_surface(ctx,u,j,kind,style,spec,part,group,ref,first>0))break;
+            if(!append_surface(ctx,u,j,kind,style,spec,part,group,ref,first>0,(Bytes){0}))break;
         }
         mesh_free(&m);
     }

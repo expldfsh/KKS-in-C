@@ -1,7 +1,7 @@
 #pragma once
 #include "actor.h"
 
-typedef struct {Value images,textures,shaders,colors,floats,renderers,hair,dynamics;bool standalone;} Editor;
+typedef struct {Value images,textures,shaders,copies,colors,floats,renderers,hair,dynamics;bool standalone;} Editor;
 ShaderKind shader_kind(Bytes name);
 void release_map(Actor *a,Image *map);
 bool install_map(Actor *a,Image *dst,Bytes data,bool mask);
@@ -9,6 +9,7 @@ void clothes_overlays(Actor *a,Value plugins,int outfit);
 void load_details(Actor *a);
 void apply_overlays(Actor *a,Value plugins);
 Editor editor_read(Value plugins,int outfit);
+int material_copies(const Editor *e,Bytes material,int type,int slot,int outfit,Bytes *copies,int capacity);
 bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,int slot);
 Value map_index(Value m,int index);
 Value embedded(Value value);

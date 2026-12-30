@@ -20,6 +20,7 @@ Editor editor_read(Value plugins,int outfit){
     if(version==0 || version==1){
         e.images=embedded(member(fields,"TextureDictionary"));
         e.shaders=embedded(member(fields,"MaterialShaderList"));
+        e.copies=embedded(member(fields,"MaterialCopyList"));
         e.textures=embedded(member(fields,"MaterialTexturePropertyList"));
         e.floats=embedded(member(fields,"MaterialFloatPropertyList"));
         e.colors=embedded(member(fields,"MaterialColorPropertyList"));
@@ -40,6 +41,22 @@ static bool matches(Value record,int type,int slot,int outfit) {
 }
 static bool same(Bytes a,Bytes b){
     return a.p && b.p && a.n && a.n==b.n && !memcmp(a.p,b.p,a.n);
+}
+int material_copies(const Editor *e,Bytes material,int type,int slot,int outfit,Bytes *copies,int capacity){
+    Value list=e->copies;
+    if(list.kind!=LIST)return 0;
+    int count=0;
+    for(size_t i=0;i<list.count && i<4096 && list.raw.n && count<capacity;i++){
+        Value row=unpack(&list.raw);
+        if(!matches(row,type,slot,e->standalone?-1:outfit) ||
+           !same(member(row,"MaterialName").raw,material))continue;
+        Value copy=member(row,"MaterialCopyName");
+        if(copy.kind!=TEXT || !copy.raw.n || same(copy.raw,material))continue;
+        int j=0;
+        while(j<count && !same(copy.raw,copies[j]))j++;
+        if(j==count)copies[count++]=copy.raw;
+    }
+    return count;
 }
 static bool pair(Value v,float *x,float *y){
     if(v.kind!=LIST || v.count!=2)return false;
