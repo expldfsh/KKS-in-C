@@ -131,6 +131,17 @@ int main(int argc,char **argv){
         choose_clip(&v.motion,0,true);assert(!v.motion.external);
         puts("VMD drop, reject camera, return to idle OK");
     }
+    if(argc>11){
+        push_file(argv[10]);wait_load(&v);
+        assert(v.motion.pose && v.motion.grip[3].locked && v.motion.paused);
+        V3 end=position(a,v.motion.grip[1].end);
+        assert(len(end)<3);
+        push_file(argv[11]);wait_load(&v);
+        assert(v.motion.grip[3].locked && len(sub(position(a,v.motion.grip[1].end),end))<.001f);
+        restore_pose(&v);
+        assert(!v.motion.pose);
+        puts("Studio IK standing pose, FK rejection and undo OK");
+    }
     key.key.key=SDLK_T;event(&v,&key);
     assert(v.timeline);
     SDL_Event down={.type=SDL_EVENT_MOUSE_BUTTON_DOWN};down.button.button=SDL_BUTTON_LEFT;

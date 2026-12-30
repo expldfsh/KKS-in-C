@@ -98,6 +98,20 @@ static void drop(Viewer *v,const char *path){
     SDL_PathInfo info;
     if(SDL_GetPathInfo(path,&info) && info.type==SDL_PATHTYPE_DIRECTORY){select_root(v,path,true);return;}
     size_t n=strlen(path);
+    if(n>=4 && !SDL_strcasecmp(path+n-4,".dat")){
+        if(!v->active){status(v,"请先打开角色卡，再载入姿势");return;}
+        Source src=source_open(path);
+        V3 points[13];
+        StudioType type=studio_targets(src.bytes,points);
+        source_close(&src);
+        Motion next=v->motion;
+        if(type==STUDIO_STANDING && studio_apply(&v->active->actor,v->active->clips,&next,points)){
+            snapshot_pose(v);v->motion=next;v->drag=-1;
+            status(v,"Studio 站姿预览   ·   仅四肢 IK   ·   Ctrl+Z 撤销");
+        }else if(type==STUDIO_IK_OFF)status(v,"此姿势未开启 IK，暂不支持 Studio FK");
+        else status(v,"不支持此姿势，仅支持 Studio 101 部分站姿 IK");
+        return;
+    }
     if(n>=4 && !SDL_strcasecmp(path+n-4,".vmd")){
         if(!v->active){status(v,"请先打开角色卡，再载入 VMD");return;}
         Source src=source_open(path);
@@ -454,7 +468,10 @@ static void menu(Viewer *v){
     case POSE_OPEN:case POSE_WRITE:{
         static const SDL_DialogFileFilter filter={"KKS-in-C","kkpose"};
         if(id==POSE_WRITE)SDL_ShowSaveFileDialog(chosen,(void*)SAVE_POSE,v->window,&filter,1,NULL);
-        else SDL_ShowOpenFileDialog(chosen,NULL,v->window,&filter,1,NULL,false);
+        else{
+            static const SDL_DialogFileFilter pose_filters[]={{"KKS-in-C","kkpose"},{"Studio IK","dat"}};
+            SDL_ShowOpenFileDialog(chosen,NULL,v->window,pose_filters,2,NULL,false);
+        }
         break;
     }
     case RESET_CAMERA:camera_fit(c,&v->active->actor,v->w,v->h);break;
