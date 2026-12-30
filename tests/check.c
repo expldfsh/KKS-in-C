@@ -225,6 +225,14 @@ int main(int argc, char **argv) {
         customize_pose(&a);
         assert(fabsf(b.pose.t.y-.09f)<1e-6f && b.pose.t.x==.2f && b.pose.r.w==1 && b.pose.s.x==2);
     }
+    {
+        Surface parts[3]={{.kind=HAIR},{.kind=ACCESSORY,.accessory=1,.hide_hair=true},
+            {.kind=ACCESSORY,.accessory=2,.hide_hair=true}};
+        Actor a={.surfaces=parts,.ns=3};
+        toggle_accessory(&a,1);assert(parts[0].hidden);
+        toggle_accessory(&a,2);assert(!parts[0].hidden);
+        toggle_accessory(&a,1);assert(parts[0].hidden);
+    }
     particle_test();
     Vmd wink_motion={.eye_keys=2,.duration=1};
     wink_motion.eyelids[1]=(VmdChannel){.count=2,.keys=wink_keys};

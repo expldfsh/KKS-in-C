@@ -46,6 +46,7 @@ static void read_table(Catalog *c,Bytes src) {
                     if(end!=text && !*end && index>=0 && index<512)c->eye_pattern[id]=(int)index;
                 }
             }
+            if(eq(key,"HideHair"))p.hide_hair=eq(value,"1");
             if(eq(key,"Coordinate"))p.coordinate=eq(value,"2")?2:eq(value,"1")?1:0;
             if(eq(key,"MainAB"))copy_text(p.ab,sizeof(p.ab),value);
             if(eq(key,"MainData") || eq(key,"EyeTex") || eq(key,"EyebrowTex") ||

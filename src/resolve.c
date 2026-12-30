@@ -104,6 +104,7 @@ bool csv_match(Bytes csv,int cat,int id,Part *out) {
         const char *shadow=cell(keys,data,n,"EyelineShadowTex");
         if(strlen(shadow)<sizeof(p.eye_shadow))strcpy(p.eye_shadow,shadow);
         p.coordinate=numeric(cell(keys,data,n,"Coordinate"));
+        p.hide_hair=numeric(cell(keys,data,n,"HideHair"))==1;
         strcpy(p.ab,ab);strcpy(p.name,name);
         const char *body=cell(keys,data,n,"OverBodyMask"),*body_ab=cell(keys,data,n,"OverBodyMaskAB");
         if(strlen(body)<sizeof(p.body_mask) && strlen(body_ab)<sizeof(p.body_mask_ab)){

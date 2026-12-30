@@ -30,12 +30,21 @@ static void mark_weights(Actor *a,const Mesh *mesh){
             a->bones[mesh->bones[p->joints[k]].joint].weighted=true;
     }
 }
+static void hair_visibility(Actor *a){
+    bool hide=false;
+    for(int i=0;i<a->ns;i++){
+        Surface *s=a->surfaces+i;
+        if(s->kind==ACCESSORY && !s->hidden && s->hide_hair){hide=true;break;}
+    }
+    for(int i=0;i<a->ns;i++)if(a->surfaces[i].kind==HAIR)a->surfaces[i].hidden=hide;
+}
 void toggle_accessory(Actor *a,int slot){
     if(slot<0)return;
     for(int i=0;i<a->ns;i++){
         Surface *s=a->surfaces+i;
         if(s->kind==ACCESSORY && s->accessory==slot)s->hidden=!s->hidden;
     }
+    hair_visibility(a);
     for(int i=a->base;i<a->nb;i++)if(a->bones[i].dynamic)a->bones[i].weighted=false;
     for(int i=0;i<a->ns;i++){
         Surface *s=a->surfaces+i;
@@ -257,6 +266,7 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
     Surface *s=surfaces+a->ns++;
     *s=(Surface){.kind=style,.mesh=m,.uv={1,1,0,0},.mask_uv={1,1,0,0},
         .cutoff=style==HAIR?.4f:.48f,.opacity=1,.normal_scale=1,.rim=.07f,.outline=1,.accessory=ctx->accessory,.category=part?part->category:0};
+    s->hide_hair=style==ACCESSORY && part && part->hide_hair;
     s->detail_strength=1;s->shadow_edge=.5f;
     s->specular=ONE;s->normal_scale2=1;s->rim_power=2;
     s->shade=(V4){.5f,.04f,.25f,.04f};
@@ -346,7 +356,7 @@ static void place_part(Bone *b,V3 offset,V3 rot,V3 scale){
     if(len(scale)<10)b->rest.s=scale;
     b->pose=b->rest;
 }
-static void place_accessory(Actor *a,const Prefab *p,const int *map,Value move){
+static void place_accessory(Actor *a,const Prefab *p,const int *map,Value move,bool fixed){
     // addMove stores two position/rotation/scale triplets. Applying the
     // first to the entire prefab moves both sides of paired accessories.
     int pivots[]={-1,-1};
@@ -354,10 +364,17 @@ static void place_accessory(Actor *a,const Prefab *p,const int *map,Value move){
         if(pivots[0]<0 && !strcmp(p->j[i].name,"N_move"))pivots[0]=i;
         if(pivots[1]<0 && !strcmp(p->j[i].name,"N_move2"))pivots[1]=i;
     }
-    if(pivots[0]<0 && pivots[1]<0)pivots[0]=0;
-    for(int j=0;j<2;j++)if(pivots[j]>=0 && move.kind==LIST && move.count>=3*(j+1)){
+    bool fallback=pivots[0]<0 && pivots[1]<0;
+    if(fallback && !fixed)pivots[0]=0;
+    for(int j=0;j<2;j++)if(pivots[j]>=0){
+        Bone *pivot=a->bones+map[pivots[j]];
+        // Native N_move values are assignments. HideHair accessories use
+        // identity pivots, even if a prior item left saved offsets here.
+        if(fixed){pivot->pose=pivot->rest=REST;continue;}
+        if(move.kind!=LIST || move.count<3*(j+1))continue;
+        if(!fallback)pivot->rest=REST;
         int k=3*j;
-        place_part(a->bones+map[pivots[j]],vector(item(move,k),ZERO),
+        place_part(pivot,vector(item(move,k),ZERO),
                    vector(item(move,k+1),ZERO),vector(item(move,k+2),ONE));
     }
 }
@@ -451,7 +468,7 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
         snprintf(curve,sizeof(curve),"cf_anmShapeHead%s",suffix?suffix:"_00");
         shape_read(a,u,ctx->root,curve,member(spec,"shapeValueFace"),true);
     }
-    if(kind==ACCESSORY && !wearable)place_accessory(a,&p,map,item(member(spec,"addMove"),2));
+    if(kind==ACCESSORY && !wearable)place_accessory(a,&p,map,item(member(spec,"addMove"),2),part && part->hide_hair);
     if(kind==HAIR)place_part(a->bones+map[0],vector(member(spec,"pos"),ZERO),
         vector(member(spec,"rot"),ZERO),vector(member(spec,"scl"),ONE));
     int selected=1;
@@ -677,6 +694,7 @@ static bool build_actor(Build *job,Outfit *override){
     abmx(a,card->plugins);
     customize_pose(a);
     world_pose(a);
+    hair_visibility(a);
     fit_crown(a);
     return !cancelled(&ctx);
 }
