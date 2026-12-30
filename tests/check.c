@@ -15,6 +15,35 @@
 #include "load.h"
 #include "physics.h"
 #include "batch.h"
+#include "vmd.h"
+
+static int vmd_test(char **args){
+    Loader l={0};
+    if(!request(&l,args[0],args[1],-1,NULL))return 2;
+    Candidate *c=finish_load(&l);
+    if(!c || c->error){candidate_free(c);return 2;}
+    Actor *a=&c->actor;
+    Source good=source_open(args[2]),bad=source_open(args[3]);
+    Vmd anim={0};
+    assert(vmd_load(&anim,a,good.bytes));
+    assert(!vmd_load(&anim,a,slice(good.bytes,0,80)) && !vmd_load(&anim,a,bad.bytes));
+    int tracks=0,hand=bone(a,"cf_j_hand_L");
+    for(int i=0;i<VMD_CHANNELS;i++)tracks+=anim.tracks[i].count>0;
+    assert(anim.duration>0 && tracks>3);
+    source_close(&good);source_close(&bad);
+    vmd_apply(&anim,a,0);
+    V3 start=position(a,hand);
+    float delta=0;
+    for(int i=1;i<=60;i++){
+        vmd_apply(&anim,a,anim.duration*i/60);
+        V3 p=position(a,hand);
+        assert(len(p)<4);
+        delta=fmaxf(delta,len(sub(start,p)));
+    }
+    printf("VMD tracks=%d keys=%d duration=%.2f wrist range=%.3f\n",tracks,anim.keys,anim.duration,delta);
+    vmd_free(&anim);candidate_free(c);
+    return delta>.001f?0:1;
+}
 #include "motion.h"
 #include "actor_test.h"
 #include "catalog.h"
@@ -76,6 +105,7 @@ int main(int argc, char **argv) {
     if(argc==3 && !strcmp(argv[1],"index"))return index_test(argv[2]);
     if(argc==5 && !strcmp(argv[1],"physics"))return physics_test(argv[2],argv[3],atoi(argv[4]));
     if(argc>=5 && !strcmp(argv[1],"batch"))return batch(argv[2],argv[3],atoi(argv[4]),argc==6 && !strcmp(argv[5],"all"));
+    if(argc==6 && !strcmp(argv[1],"vmd"))return vmd_test(argv+2);
     card_test();
     {
         Bone bones[3]={
