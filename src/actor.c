@@ -24,19 +24,32 @@ void actor_free(Actor *a){
 }
 
 static void mark_weights(Actor *a,const Mesh *mesh){
-    for(int j=0;j<mesh->nv;j++){
-        const Vertex *p=mesh->vertices+j;
+    for(int j=0;j<mesh->ni;j++){
+        const Vertex *p=mesh->vertices+mesh->indices[j];
         for(int k=0;k<4;k++)if(p->weights[k]>.001f)
             a->bones[mesh->bones[p->joints[k]].joint].weighted=true;
     }
 }
-static void hair_visibility(Actor *a){
+static void refresh_visibility(Actor *a){
     bool hide=false;
     for(int i=0;i<a->ns;i++){
         Surface *s=a->surfaces+i;
         if(s->kind==ACCESSORY && !s->hidden && s->hide_hair){hide=true;break;}
     }
-    for(int i=0;i<a->ns;i++)if(a->surfaces[i].kind==HAIR)a->surfaces[i].hidden=hide;
+    // Resolve coverage before enabling interaction, including on the first
+    // load. Hidden strands must not intercept a brush aimed at the new hair.
+    for(int i=0;i<a->nb;i++)a->bones[i].weighted=false;
+    for(int i=0;i<a->ns;i++){
+        Surface *s=a->surfaces+i;
+        if(s->kind==HAIR)s->hidden=hide;
+        if(!s->hidden)mark_weights(a,&s->mesh);
+    }
+    for(int i=0;i<a->nb;i++){
+        Bone *b=a->bones+i;
+        if(!b->dynamic || b->weighted)continue;
+        b->swing=b->velocity=ZERO;
+        b->anchored=false;
+    }
 }
 void toggle_accessory(Actor *a,int slot){
     if(slot<0)return;
@@ -44,12 +57,7 @@ void toggle_accessory(Actor *a,int slot){
         Surface *s=a->surfaces+i;
         if(s->kind==ACCESSORY && s->accessory==slot)s->hidden=!s->hidden;
     }
-    hair_visibility(a);
-    for(int i=a->base;i<a->nb;i++)if(a->bones[i].dynamic)a->bones[i].weighted=false;
-    for(int i=0;i<a->ns;i++){
-        Surface *s=a->surfaces+i;
-        if(!s->hidden)mark_weights(a,&s->mesh);
-    }
+    refresh_visibility(a);
 }
 static bool join(Actor *a,Prefab *p,int parent,bool shared,int *map,int kind){
     if(a->nb+p->count>16384)return false;
@@ -330,7 +338,6 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
         if(decal && show && s->opacity>0)missing(a,part?part->category:0,part?part->id:0,ctx->part_guid,"缺失贴花纹理");
         return true;
     }
-    mark_weights(a,&m);
     a->nv+=m.nv;a->ni+=m.ni;
     if(!s->copy && type<=3 && material_name.n){
         Bytes names[8];
@@ -705,7 +712,7 @@ static bool build_actor(Build *job,Outfit *override){
     abmx(a,card->plugins);
     customize_pose(a);
     world_pose(a);
-    hair_visibility(a);
+    refresh_visibility(a);
     fit_crown(a);
     return !cancelled(&ctx);
 }

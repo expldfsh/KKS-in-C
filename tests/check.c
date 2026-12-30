@@ -287,10 +287,18 @@ int main(int argc, char **argv) {
     {
         Surface parts[3]={{.kind=HAIR},{.kind=ACCESSORY,.accessory=1,.hide_hair=true},
             {.kind=ACCESSORY,.accessory=2,.hide_hair=true}};
-        Actor a={.surfaces=parts,.ns=3};
-        toggle_accessory(&a,1);assert(parts[0].hidden);
-        toggle_accessory(&a,2);assert(!parts[0].hidden);
-        toggle_accessory(&a,1);assert(parts[0].hidden);
+        Bone bones[2]={{.dynamic=true},{.dynamic=true}};
+        Binding binding[2]={{.joint=0},{.joint=1}};
+        Vertex points[2]={0};
+        points[0].weights[0]=points[1].weights[0]=1;
+        points[1].joints[0]=1;
+        uint32_t indices[]={1,1,1};
+        parts[0].mesh=(Mesh){.vertices=points,.nv=2,.indices=indices,.ni=3,.bones=binding,.nb=2};
+        Actor a={.surfaces=parts,.ns=3,.bones=bones,.nb=2};
+        toggle_accessory(&a,1);assert(parts[0].hidden && !bones[1].weighted);
+        toggle_accessory(&a,2);assert(!parts[0].hidden && bones[1].weighted && !bones[0].weighted);
+        bones[1].velocity=ONE;
+        toggle_accessory(&a,1);assert(parts[0].hidden && !bones[1].weighted && !len(bones[1].velocity));
     }
     section_test();
     particle_test();

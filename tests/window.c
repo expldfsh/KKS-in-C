@@ -286,12 +286,23 @@ int main(int argc,char **argv){
     Actor *a=&v.active->actor;
     for(int i=0;i<a->ns;i++)if(a->surfaces[i].kind==ACCESSORY){
         int index=a->surfaces[i].accessory;
+        bool hidden[512];
+        assert(a->ns<=SDL_arraysize(hidden));
+        for(int j=0;j<a->ns;j++)hidden[j]=a->surfaces[j].hidden;
         toggle_accessory(a,index);
-        for(int j=0;j<a->ns;j++)assert(a->surfaces[j].hidden==
-            (a->surfaces[j].kind==ACCESSORY && a->surfaces[j].accessory==index));
+        bool covered=false;
+        for(int j=0;j<a->ns;j++){
+            const Surface *part=a->surfaces+j;
+            if(part->kind==ACCESSORY && !part->hidden && part->hide_hair)covered=true;
+        }
+        for(int j=0;j<a->ns;j++){
+            const Surface *part=a->surfaces+j;
+            bool changed=part->kind==ACCESSORY && part->accessory==index;
+            assert(part->hidden==(part->kind==HAIR?covered:(hidden[j]!=changed)));
+        }
         assert(frame(&v,0));
         toggle_accessory(a,index);
-        assert(!a->surfaces[i].hidden);
+        for(int j=0;j<a->ns;j++)assert(a->surfaces[j].hidden==hidden[j]);
         puts("accessory group toggled and restored");
         break;
     }
