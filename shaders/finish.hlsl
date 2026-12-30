@@ -1,0 +1,50 @@
+Texture2D scene:register(t0,space2);
+SamplerState sceneSampler:register(s0,space2);
+Texture2D guide:register(t1,space2);
+SamplerState guideSampler:register(s1,space2);
+cbuffer Frame : register(b0,space3) {
+    float4 screen; // inverse size, focal length in pixels, contour mode
+    float4 background;
+};
+float2 depthAt(float2 uv,float level){
+    float2 edge=min(.5,.5*exp2(level)*screen.xy);
+    float2 g=guide.SampleLevel(guideSampler,clamp(uv,edge,1-edge),level).rg;
+    return float2(g.x/max(g.y,.0001),g.y);
+}
+// At a discontinuity, ink the nearer side only. Use coverage, not the
+// background color, so the edge is identical in straight-alpha exports.
+float contour(float z,float2 sampleZ,float bias){
+    float dz=sampleZ.x-z;
+    return 1-sampleZ.y+sampleZ.y*smoothstep(bias,bias*3,dz);
+}
+float contact(float z,float2 sampleZ,float bias){
+    float dz=z-sampleZ.x;
+    return sampleZ.y*smoothstep(bias,bias*3,dz)*(1-smoothstep(.06,.21,dz));
+}
+float4 main(float4 position:SV_Position,float2 uv:TEXCOORD0):SV_Target {
+    float4 c=scene.Load(int3(position.xy,0));
+    if(c.a>0 && screen.w>0){
+        float z=depthAt(uv,0).x;
+        float unit=z/screen.z;
+        float edge=0,shadow=0;
+        float radius=clamp(.012/max(unit,.00001),1.5,16);
+        float bias=max(.002,unit*2.0);
+        float level=clamp(log2(radius*.68),0,3);
+        [unroll] for(int i=0;i<4;i++){
+            float2 dir=float2(i<2?1:0,i<2?0:1)*(i%2?1:-1);
+            edge+=contour(z,depthAt(uv+dir*screen.xy,0),bias);
+            shadow+=contact(z,depthAt(uv+dir*screen.xy*radius*.55,max(0,level-1)),max(bias,.65*radius*unit));
+        }
+        // Short upper-hemisphere contacts darken bangs, collars and folds
+        // without casting a shadow from distant limbs or the backdrop.
+        [unroll] for(int j=-1;j<=1;j++){
+            float2 delta=float2(j*.68,-1)*screen.xy*radius;
+            shadow+=contact(z,depthAt(uv+delta,level),max(bias,radius*unit));
+            shadow+=.6*contact(z,depthAt(uv+delta*1.85,min(3,level+1)),max(bias,1.6*radius*unit));
+        }
+        float occlusion=saturate(shadow*.14);
+        c.rgb*=1-float3(.35,.43,.29)*occlusion;
+        c.rgb*=1-float3(.36,.40,.31)*saturate(.54*edge*screen.w);
+    }
+    return c+background*(1-c.a);
+}

@@ -51,8 +51,7 @@ float3 materialNormal(float3 n,float4 tangent,float3 world,float2 uv){
     xy*=style.z;
     return normalize(t*xy.x+cross(n,t)*handed*xy.y+n*sqrt(max(.04,1-dot(xy,xy))));
 }
-float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOORD1,
-            float3 bind:TEXCOORD2,float3 world:TEXCOORD3,float4 tangent:TEXCOORD4):SV_Target {
+float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangent){
     int kind=(int)color.w;
     if(kind==6){
         float s,c;
@@ -215,4 +214,18 @@ float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
         lit=lerp(lit,lineTint.a>0?lineTint.rgb:float3(.10,.08,.13),.75*edge);
     }
     return float4(saturate(lit),alpha);
+}
+
+struct Shaded {
+    float4 color:SV_Target0;
+    float4 guide:SV_Target1;
+};
+Shaded main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOORD1,
+            float3 bind:TEXCOORD2,float3 world:TEXCOORD3,float4 tangent:TEXCOORD4){
+    Shaded o;
+    o.color=shadePixel(normal,uv,bind,world,tangent);
+    // Match alpha blending and MSAA coverage of the color attachment.
+    // PS position.w is reciprocal clip W, giving view-space distance.
+    o.guide=float4(rcp(position.w),1,0,o.color.a);
+    return o;
 }
