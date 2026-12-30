@@ -114,6 +114,8 @@ static void data_test(void) {
 }
 
 int main(int argc, char **argv) {
+    _set_error_mode(_OUT_TO_STDERR);
+    if(argc==5 && !strcmp(argv[1],"wear"))return wear_test(argv[2],argv[3],atoi(argv[4]));
     if(argc==3 && !strcmp(argv[1],"inspect"))return inspect(argv[2]);
     if(argc==3 && !strcmp(argv[1],"bundle"))return bundle_test(argv[2]);
     uint8_t dst[8], in[]={0x22,'a','b',2,0};

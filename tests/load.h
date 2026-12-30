@@ -8,6 +8,35 @@ static Candidate *finish_load(Loader *l) {
     }
     return NULL;
 }
+// Exercise state changes without a window, retaining no card data or images.
+static int wear_test(const char *root,const char *path,int slot){
+    Loader loader={0};
+    Wear modes[]={{0},{ALL_LAYERS,0},{0,ALL_LAYERS},{0,3},{0}};
+    int body_vertices=-1,full_vertices=0;
+    unsigned full=0;
+    for(int i=0;i<5;i++){
+        assert(request_wear(&loader,root,path,slot,NULL,modes[i]));
+        Candidate *c=finish_load(&loader);
+        assert(c && !c->error && c->source.slot==slot);
+        Actor *a=&c->actor;
+        int nv=0,cloth=0;
+        for(int j=0;j<a->ns;j++){
+            Surface *s=a->surfaces+j;
+            if(s->kind==BODY)nv+=s->mesh.nv;
+            if(s->kind==CLOTH)cloth+=s->mesh.nv;
+        }
+        assert(nv>0 && (i==0 || nv==body_vertices));
+        assert(!(a->garments&modes[i].off) && !(a->partial&~modes[i].half));
+        if(!i){body_vertices=nv;full=a->garments;full_vertices=cloth;}
+        if(i==2)assert(!cloth && !a->garments && !a->body_masks && !a->cloth_maps);
+        if(i==3)assert(!a->body_masks);
+        if(i==4)assert(cloth==full_vertices && a->garments==full);
+        printf("state=%d body=%d clothing=%d layers=%03x partial=%03x masks=%d warnings=%d\n",
+               i,nv,cloth,a->garments,a->partial,a->body_masks,a->missing);
+        candidate_free(c);
+    }
+    return 0;
+}
 static int load_test(const char *root,const char *path,int cycles){
     Loader l={0};
     assert(valid_root(root) && !valid_root("missing"));

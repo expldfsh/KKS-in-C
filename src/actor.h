@@ -34,6 +34,8 @@ typedef struct {
     bool edited,lens,hidden,clothes_map,replace;
     int accessory,category;
 } Surface;
+enum { LAYER_COUNT=9, ALL_LAYERS=0x17f }; // Skip indoor shoes (7).
+typedef struct {unsigned half,off;} Wear;
 typedef enum {
     ASSEMBLED, BAD_SLOT, BAD_RESOLVER, BAD_INDEX, BAD_BODY, BAD_HEAD,
     CANCELLED_JOB
@@ -46,7 +48,8 @@ typedef struct {
     int spring_roots,spring_edits,uv_edits,float_edits,reduced,retries;
     V3 skin;
     bool legacy;
-    unsigned garments;
+    Wear wear;
+    unsigned garments,partial;
     char report[512];
     AssemblyFailure failure;
 } Actor;
@@ -64,5 +67,5 @@ void customize_pose(Actor *a);
 void world_pose(Actor *a);
 void actor_free(Actor *a);
 bool assemble_job(Actor *a,const char *root,const Catalog *db,Card *card,int slot,Outfit *override,
-                  SDL_AtomicInt *serial,int expected);
+                  Wear wear,SDL_AtomicInt *serial,int expected);
 bool assemble(Actor *a,const char *root,const Catalog *db,Card *card,int slot,Outfit *override);

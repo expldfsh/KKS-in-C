@@ -78,7 +78,7 @@ static int SDLCALL load(void *data) {
     }
     c->error="装扮编号无效";
     if(q.serial!=SDL_GetAtomicInt(&l->serial) ||
-       !assemble_job(&c->actor,q.root,&db,&card,c->source.slot,costume.slots,&l->serial,q.serial)){
+       !assemble_job(&c->actor,q.root,&db,&card,c->source.slot,costume.slots,q.wear,&l->serial,q.serial)){
         switch(c->actor.failure){
         case BAD_RESOLVER:c->error="卡片的资源引用无法解析";break;
         case BAD_INDEX:c->error="无法读取 Mod 索引";break;
@@ -112,8 +112,11 @@ static void start(Loader *l){
     if(!l->thread){c->error="无法创建加载线程";SDL_SetAtomicInt(&l->done,1);}
 }
 bool request(Loader *l,const char *root,const char *path,int slot,const char *outfit){
+    return request_wear(l,root,path,slot,outfit,(Wear){0});
+}
+bool request_wear(Loader *l,const char *root,const char *path,int slot,const char *outfit,Wear wear){
     if(!root || !path)return false;
-    Request q={SDL_strdup(root),SDL_strdup(path),outfit?SDL_strdup(outfit):NULL,slot};
+    Request q={SDL_strdup(root),SDL_strdup(path),outfit?SDL_strdup(outfit):NULL,slot,0,wear};
     if(!q.root || !q.card || (outfit && !q.outfit)){request_free(&q);return false;}
     q.serial=SDL_AddAtomicInt(&l->serial,1)+1;
     request_free(&l->pending);

@@ -77,23 +77,30 @@ static bool join(Actor *a,Prefab *p,int parent,bool shared,int *map,int kind){
     }
     return true;
 }
-bool clothing_variant(const char *name){
-    // A parent like n_bot_cheer is the entire model, not state C.
-    const char *tokens[]={"n_top_b","n_top_c","n_bot_b","n_bot_c"};
-    for(int i=0;i<4;i++){
-        const char *match=strstr(name,tokens[i]);
-        if(!match || (match>name && match[-1]!='_'))continue;
-        char next=match[strlen(tokens[i])];
-        if(!next || next=='_' || next=='.' || next==' ')return true;
+// Classify standalone state tokens only. The b in n_top_blouse is part
+// of a garment name. Common nodes outside A/B/C are shared by all states.
+static int branch(const char *name){
+    const char *prefix[]={"n_top_","n_bot_"};
+    for(int i=0;i<2;i++){
+        const char *s=strstr(name,prefix[i]);
+        if(!s || (s!=name && s[-1]!='_'))continue;
+        s+=6;
+        if(*s<'a' || *s>'c')continue;
+        if(!s[1] || s[1]=='_' || s[1]=='.' || s[1]==' ')return *s-'a'+1;
     }
-    return strstr(name,"_emblem") || strstr(name,"_low_");
+    return 0;
 }
-static bool variant(Prefab *p,int i) {
+static int branch_at(const Prefab *p,int i){
     for(;i>0;i=p->j[i].parent){
         const char *n=p->j[i].name;
-        if(clothing_variant(n))return true;
+        if(strstr(n,"_emblem") || strstr(n,"_low_"))return -1;
+        int group=branch(n);
+        if(group)return group;
     }
-    return false;
+    return 0;
+}
+bool clothing_variant(const char *name){
+    return branch(name)>1 || strstr(name,"_emblem") || strstr(name,"_low_");
 }
 static int face_kind(const char *n) {
     if(!strcmp(n,"cf_O_face"))return FACE;
@@ -291,9 +298,22 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
         if(len(scale)<10)b->rest.s=scale;
         b->pose=b->rest;
     }
+    int selected=1;
+    if(kind==CLOTH && (a->wear.half&(1u<<ctx->clothing))){
+        for(int i=0;i<p.count;i++){
+            Joint *j=p.j+i;
+            if(j->renderer && j->enabled && j->active && branch_at(&p,i)==2){
+                selected=2;break;
+            }
+        }
+    }
     for(int i=0;i<p.count && a->ns<512;i++){
         Joint *j=p.j+i;
         if(!j->renderer || !j->enabled || !j->active)continue;
+        if(kind==CLOTH){
+            int group=branch_at(&p,i);
+            if(group && group!=selected)continue;
+        }
         if(!j->mesh && j->mesh_ref.bytes.n>=12){
             j->mesh=linked_object(ctx->mount,u,j->mesh_ref,&j->mesh_source);
             if(!j->mesh && number(j->mesh_ref)!=0){
@@ -303,7 +323,6 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
         }
         if(!j->mesh)continue;
         if(kind==BODY && strcmp(j->name,"o_body_a"))continue;
-        if(kind==CLOTH && variant(&p,i))continue;
         int style=kind==FACE?face_kind(j->name):kind;
         if(style<0)continue;
         Mesh m;
@@ -333,6 +352,7 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
         }
         mesh_free(&m);
     }
+    if(selected==2 && a->ns>before)a->partial|=1u<<ctx->clothing;
 done:
     free(map);prefab_free(&p);
     return kind<0?a->base:a->ns-before;
@@ -401,9 +421,10 @@ static bool build_actor(Build *job,Outfit *override){
     }
     // Each garment is optional. An empty stock entry or a missing redirect
     // must never replace the chosen coordinate or discard the shared body.
-    for(int i=0;i<9 && !cancelled(&ctx);i++){
-        if(i==7)continue; // outdoor shoe slot is 8
-        if((i==2 && (a->garments&1)) || (i==3 && (a->garments&2)))continue;
+    for(int i=0;i<LAYER_COUNT && !cancelled(&ctx);i++){
+        if(!(ALL_LAYERS&(1u<<i)) || (a->wear.off&(1u<<i)))continue;
+        unsigned outer=a->garments & ~a->partial;
+        if((i==2 && (outer&1)) || (i==3 && (outer&2)))continue;
         ctx.clothing=i;
         int id=piece_id(o.clothes,i),before=a->ns;
         if(!i && (id==1 || id==2) && o.sub.count>=3 &&
@@ -436,8 +457,8 @@ static bool build_actor(Build *job,Outfit *override){
     return !cancelled(&ctx);
 }
 bool assemble_job(Actor *a,const char *root,const Catalog *db,Card *card,int slot,Outfit *override,
-                  SDL_AtomicInt *serial,int expected){
-    *a=(Actor){.slot=slot,.slots=card->count,.legacy=card->legacy,.failure=BAD_SLOT};
+                  Wear wear,SDL_AtomicInt *serial,int expected){
+    *a=(Actor){.wear=wear,.slot=slot,.slots=card->count,.legacy=card->legacy,.failure=BAD_SLOT};
     if(slot<0 || slot>=card->count || integer(member(card->parameter,"sex"),-1)!=1)return false;
     Build ctx={.root=root,.db=db,.card=card,.a=a,.accessory=-1,.override=override!=NULL,.serial=serial,.expected=expected};
     ctx.editor=editor_read(card->plugins,slot);
@@ -458,5 +479,5 @@ bool assemble_job(Actor *a,const char *root,const Catalog *db,Card *card,int slo
     return ok;
 }
 bool assemble(Actor *a,const char *root,const Catalog *db,Card *card,int slot,Outfit *override){
-    return assemble_job(a,root,db,card,slot,override,NULL,0);
+    return assemble_job(a,root,db,card,slot,override,(Wear){0},NULL,0);
 }
