@@ -125,8 +125,13 @@ static bool triangles(Mesh *m,Field mesh) {
 static bool bind(Mesh *m,Prefab *p,int node,Field mesh){
     Joint *j=p->j+node;
     Array bones=array(field(fields(p->u,j->renderer),"m_Bones")),binds=array(field(mesh,"m_BindPose"));
-    if(bones.n>8192 || (bones.n && bones.n!=binds.n))return false;
-    m->nb=bones.n?bones.n:1;
+    if(bones.n>8192 || binds.n>8192)return false;
+    // Some renderers retain bones of a different garment variant after
+    // export. Accept a shorter palette only if every bound path agrees.
+    bool extra=bones.n>binds.n;
+    Array hashes=array(field(mesh,"m_BoneNameHashes"));
+    if(bones.n && (!binds.n || bones.n<binds.n || (extra && hashes.n!=binds.n)))return false;
+    m->nb=bones.n?binds.n:1;
     m->bones=calloc(m->nb,sizeof(Binding));
     if(!m->bones)return false;
     if(!bones.n){m->bones[0]=(Binding){node,identity()};return true;}
@@ -135,6 +140,7 @@ static bool bind(Mesh *m,Prefab *p,int node,Field mesh){
         int k=joint_id(p,key);
         Mat a;
         if(k<0 || !load_raw(next_field(&binds),&a,64))return false;
+        if(extra && p->j[k].path_hash!=(uint32_t)number(next_field(&hashes)))return false;
         // The serialized e00, e01, ... order is row-major.
         m->bones[i].joint=k;
         for(int n=0;n<16;n++){

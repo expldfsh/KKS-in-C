@@ -1,4 +1,5 @@
 #include "prefab.h"
+#include <miniz.h>
 
 bool load_raw(Field f,void *data,size_t n) {
     if(!f.bytes.p || f.bytes.n<n)return false;
@@ -31,6 +32,11 @@ static bool visit(Prefab *p,Object *t,int parent,int depth) {
         !load_raw(field(tr,"m_LocalRotation"),&r->r,16) ||
         !load_raw(field(tr,"m_LocalScale"),&r->s,12) ||
         !(len(r->t)<10000 && len(r->s)<1000 && len(xyz(r->r))<=1.01f && fabsf(r->r.w)<=1.01f))return false;
+    if(parent>=0){
+        uint32_t hash=p->j[parent].path_hash;
+        if(parent>0)hash=(uint32_t)mz_crc32(hash,(const unsigned char*)"/",1);
+        j->path_hash=(uint32_t)mz_crc32(hash,(const unsigned char*)j->name,strlen(j->name));
+    }
     j->world=mm(parent<0?identity():p->j[parent].world,transform(*r));
     j->active=number(field(g,"m_IsActive"))!=0;
     Array parts=array(field(g,"m_Component"));

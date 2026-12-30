@@ -8,6 +8,7 @@ typedef struct {
     TRS rest;
     Mat world;
     int parent,depth;
+    uint32_t path_hash;
     bool enabled,active;
 } Joint;
 typedef struct {
