@@ -9,7 +9,8 @@ typedef struct {
 } Grip;
 typedef struct {
     Grip grip[5];
-    V3 gaze,look;
+    V3 gaze,look,pull;
+    int strand;
     int head,neck;
     bool blink,tracking,physics,paused,pose;
     float time,clock,step,speed;
@@ -26,4 +27,5 @@ void motion_update(Actor *a,Motion *m,const Clip *clip,float elapsed);
 void motion_release(Motion *m,bool clear_locks);
 V3 position(const Actor *a,int index);
 int pick_limb(const Actor *a,Motion *m,V3 eye,V3 ray);
+int pick_strand(const Actor *a,V3 eye,V3 ray);
 void brush(Actor *a,V3 eye,V3 ray,V3 delta);

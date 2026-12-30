@@ -20,7 +20,8 @@ static int physics_test(const char *root,const char *path,int slot){
             brush(a,eye,ray,v(.02f,0,0));
             if(len(b->velocity)>.001f){
                 if(side<0)front[group]++;else back[group]++;
-                selected=i;
+                int picked=pick_strand(a,eye,ray);
+                if(picked>=0)selected=picked;
             }
             for(int j=0;j<a->nb;j++)a->bones[j].velocity=ZERO;
         }
@@ -41,6 +42,14 @@ static int physics_test(const char *root,const char *path,int slot){
         for(int i=0;i<rate*2;i++)play(a,&m,c->clips,1.f/rate,false);
         assert(len(b->swing)<.001f);
     }
+    m.strand=selected;m.pull=v(.06f,.04f,.03f);
+    for(int i=0;i<60;i++)play(a,&m,c->clips,1.f/60,false);
+    float held=len(a->bones[selected].swing);
+    assert(held>.001f && held<=.24f);
+    motion_release(&m,false);
+    for(int i=0;i<120;i++)play(a,&m,c->clips,1.f/60,false);
+    assert(m.strand<0 && len(a->bones[selected].swing)<.001f);
+    printf("drag=%.4f release OK\n",held);
     candidate_free(c);
     return 0;
 }

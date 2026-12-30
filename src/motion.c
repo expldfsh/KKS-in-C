@@ -4,7 +4,7 @@ V3 position(const Actor *a,int index) {
     return index<0?ZERO:column(a->bones[index].world,3);
 }
 Motion motion_start(Actor *a){
-    Motion m={.blink=true,.tracking=true,.physics=true,.speed=1,.idle_interval=14,.automatic=true};
+    Motion m={.strand=-1,.blink=true,.tracking=true,.physics=true,.speed=1,.idle_interval=14,.automatic=true};
     const char *names[][3]={
         {"cf_j_arm00_L","cf_j_forearm01_L","cf_j_hand_L"},
         {"cf_j_arm00_R","cf_j_forearm01_R","cf_j_hand_R"},
@@ -19,6 +19,7 @@ Motion motion_start(Actor *a){
     return m;
 }
 void motion_release(Motion *m,bool clear_locks){
+    m->strand=-1;m->pull=ZERO;
     for(int i=0;i<5;i++){
         if(m->grip[i].held)m->grip[i].locked=m->pose;
         if(clear_locks)m->grip[i].locked=false;
@@ -92,8 +93,23 @@ int pick_limb(const Actor *a,Motion *m,V3 eye,V3 ray){
     if(pick>=0)m->grip[pick]=selected;
     return pick;
 }
+int pick_strand(const Actor *a,V3 eye,V3 ray){
+    int best=-1;
+    float nearest=body_depth(a,eye,ray);
+    for(int i=0;i<a->nb;i++){
+        const Bone *b=a->bones+i;
+        if(!b->dynamic || !b->weighted || b->parent<0)continue;
+        V3 p=position(a,i);
+        if(len(sub(p,position(a,b->parent)))<.001f)continue;
+        float d=contact(eye,ray,p,.038f);
+        if(d<nearest){nearest=d;best=i;}
+    }
+    return best;
+}
 void brush(Actor *a,V3 eye,V3 ray,V3 delta) {
     float z=body_depth(a,eye,ray);
+    int nearest=pick_strand(a,eye,ray);
+    if(nearest>=0)z=fminf(z,dot(sub(position(a,nearest),eye),ray)+.03f);
     for(int i=0;i<a->nb;i++){
         Bone *b=a->bones+i;
         if(!b->dynamic || !b->weighted)continue;
@@ -118,7 +134,13 @@ static void dynamics(Actor *a,Motion *m,float dt) {
                 V3 to=sub(p,position(a,m->grip[h].end));
                 if(len(to)<.065f)b->velocity=add(b->velocity,mul(cross(v(0,-1,0),unit(to)),.15f));
             }
-            b->velocity=mul(sub(b->velocity,mul(b->swing,2.8f)),.82f);
+            V3 goal=ZERO;
+            if(i==m->strand && b->parent>=0){
+                V3 link=sub(p,position(a,b->parent));
+                goal=mul(cross(unit(link),m->pull),1/fmaxf(.055f,len(link)));
+                if(len(goal)>.22f)goal=mul(unit(goal),.22f);
+            }
+            b->velocity=mul(sub(b->velocity,mul(sub(b->swing,goal),2.8f)),.82f);
             b->swing=add(b->swing,mul(b->velocity,1.f/60));
             if(len(b->swing)>.24f)b->swing=mul(unit(b->swing),.24f);
         }

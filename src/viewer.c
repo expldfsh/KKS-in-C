@@ -76,7 +76,7 @@ static void select_root(Viewer *v,const char *path,bool save){
     }
 }
 static void snapshot_pose(Viewer *v){
-    v->undo=v->motion;v->can_undo=true;
+    v->undo=v->motion;v->can_undo=true;v->undo.strand=-1;v->undo.pull=ZERO;
     for(int i=0;i<5;i++)v->undo.grip[i].held=false;
 }
 static void restore_pose(Viewer *v){
@@ -145,6 +145,7 @@ static void swap(Viewer *v){
     }
     candidate_free(v->active);
     v->active=c;
+    v->motion.strand=-1;v->motion.pull=ZERO;
     if(v->render.panel)render_panel(&v->render,(Image){0});
     free((void*)v->preview.p);v->preview=(Bytes){0};
     hint(v);
@@ -213,7 +214,18 @@ static void pointer_move(Viewer *v,SDL_MouseMotionEvent e){
             if(SDL_GetTicks()-v->pressed>=150 || dx*dx+dy*dy>16)g->held=true;
             float depth=dot(sub(v->start,eye),unit(sub(c->target,eye)));
             g->target=v->drag==4?add(v->start,(V3){dx*.008f,dy*.008f,0}):add(v->start,plane(*c,dx,dy,depth,(float)v->h));
-        }else if(m->physics)brush(&v->active->actor,eye,ray,plane(*c,e.xrel,e.yrel,c->distance,(float)v->h));
+        }else if(m->strand>=0){
+            float depth=dot(sub(v->start,eye),unit(sub(c->target,eye)));
+            m->pull=plane(*c,e.x-v->x,e.y-v->y,depth,(float)v->h);
+        }else if(m->physics){
+            V3 delta=plane(*c,e.xrel,e.yrel,c->distance,(float)v->h);
+            int n=(int)clampf(ceilf(len(delta)/.03f),1,12);
+            for(int i=1;i<=n;i++){
+                float s=1-(float)i/n;
+                V3 dir=mouse_ray(v,e.x-e.xrel*s,e.y-e.yrel*s,&eye);
+                brush(&v->active->actor,eye,dir,mul(delta,1.f/n));
+            }
+        }
     }
 }
 static void close_gallery(Viewer *v){
@@ -462,6 +474,16 @@ static void event(Viewer *v,SDL_Event *e) {
         V3 eye,ray=mouse_ray(v,e->button.x,e->button.y,&eye);
         Grip prior[5];memcpy(prior,v->motion.grip,sizeof(prior));
         v->drag=pick_limb(&v->active->actor,&v->motion,eye,ray);
+        if(v->motion.physics && (v->drag<0 || v->drag==4)){
+            int picked=pick_strand(&v->active->actor,eye,ray);
+            if(picked>=0){
+                if(v->drag>=0)v->motion.grip[v->drag]=prior[v->drag];
+                v->drag=-1;v->motion.strand=picked;v->motion.pull=ZERO;
+                v->start=position(&v->active->actor,picked);
+                v->x=e->button.x;v->y=e->button.y;
+                SDL_CaptureMouse(true);break;
+            }
+        }
         if(v->drag>=0){
             v->x=e->button.x;v->y=e->button.y;v->pressed=SDL_GetTicks();
             v->before_drag=prior[v->drag];
@@ -478,7 +500,7 @@ static void event(Viewer *v,SDL_Event *e) {
     case SDL_EVENT_KEY_DOWN:
         if(e->key.repeat)break;
         if(e->key.key==SDLK_ESCAPE){
-            if(v->drag>=0)release_input(v,true);
+            if(v->drag>=0 || v->motion.strand>=0)release_input(v,true);
             else{loader_cancel(&v->loader,false);hint(v);}
         }else if(e->key.key==SDLK_SPACE){v->motion.paused=!v->motion.paused;hint(v);}
         else if(e->key.key==SDLK_RIGHT || e->key.key==SDLK_LEFT){

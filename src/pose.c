@@ -38,7 +38,7 @@ bool pose_read(Bytes bytes,const Actor *a,const Clip *clips,Motion *m){
     Motion next=*m;
     next.paused=next.pose=true;next.automatic=false;next.transition=0;
     next.time=p.time;next.current=p.clip;next.blink=p.blink!=0;
-    next.gaze=next.look=ZERO;
+    next.gaze=next.look=next.pull=ZERO;next.strand=-1;
     V3 root=position(a,0);
     for(int i=0;i<5;i++){
         Grip *g=next.grip+i;
