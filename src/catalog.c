@@ -41,6 +41,8 @@ static void read_table(Catalog *c,Bytes src) {
             if(eq(key,"MainAB"))copy_text(p.ab,sizeof(p.ab),value);
             if(eq(key,"MainData") || eq(key,"EyeTex") || eq(key,"EyebrowTex") ||
                eq(key,"EyelineUpTex") || eq(key,"EyelineDownTex") || eq(key,"NoseTex") || eq(key,"LiplineTex"))copy_text(p.name,sizeof(p.name),value);
+            if(eq(key,"EyeWhiteTex") || eq(key,"EyeHiUpTex") || eq(key,"EyeHiDownTex"))
+                copy_text(p.name,sizeof(p.name),value);
             if(eq(key,"EyelineShadowTex"))copy_text(p.eye_shadow,sizeof(p.eye_shadow),value);
             if(eq(key,"OverBodyMask"))copy_text(p.body_mask,sizeof(p.body_mask),value);
             if(eq(key,"OverBodyMaskAB"))copy_text(p.body_mask_ab,sizeof(p.body_mask_ab),value);
@@ -49,6 +51,10 @@ static void read_table(Catalog *c,Bytes src) {
             if(eq(key,"MainTexAB"))copy_text(p.tex_ab,sizeof(p.tex_ab),value);
             if(eq(key,"ColorMaskAB") || eq(key,"ColorMaskTexAB"))copy_text(p.mask_ab,sizeof(p.mask_ab),value);
             if(eq(key,"Parent"))copy_text(p.parent,sizeof(p.parent),value);
+        }
+        if(cat==409){
+            strcpy(p.ab,p.mask_ab);
+            strcpy(p.name,p.mask);
         }
         if(!safe_path(p.ab) || !p.name[0] || c->count>=65536)continue;
         if(c->count==c->capacity){

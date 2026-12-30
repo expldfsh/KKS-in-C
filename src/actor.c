@@ -156,7 +156,7 @@ static void face_texture(Build *ctx,Image *out,int cat,int id,bool shadow){
         if(!shadow && m.matches>1)ctx->a->conflicts++;
         if(!shadow && !out->pixels)missing(ctx->a,cat,ref->slot,ref->guid,m.issue);
         unmount_part(&m);
-        if(shadow || out->pixels || cat==414 || cat==404)return;
+        if(shadow || out->pixels || cat==414 || cat==404 || cat==407 || (cat>=409 && cat<=411))return;
         // A marked generic lash/brow texture prevents solid black quads.
         id=0;
     }
@@ -168,13 +168,39 @@ static void face_texture(Build *ctx,Image *out,int cat,int id,bool shadow){
         unity_close(&source);
     }
 }
+static float unit_value(Value x,float fallback){
+    return x.kind==NUMBER?clampf((float)x.number,0,1):fallback;
+}
+static void eye_layers(Build *ctx,Surface *s,Value face){
+    bool right=strstr(s->name,"_R")!=NULL;
+    Value pupil=item(member(face,"pupil"),right?1:0);
+    face_texture(ctx,&s->mask,409,integer(member(pupil,"gradMaskId"),-1),false);
+    s->gradient=(V4){unit_value(member(pupil,"gradBlend"),0),
+        unit_value(member(pupil,"gradOffsetY"),.5f)-.5f,2*unit_value(member(pupil,"gradScale"),.5f),0};
+    float x=(right?-1:1)*.4f;
+    s->glint_offset=(V4){x*(.5f-unit_value(member(face,"hlUpX"),.5f)),
+        .2f*(.5f-unit_value(member(face,"hlUpY"),.5f)),
+        x*(.5f-unit_value(member(face,"hlDownX"),.5f)),
+        .2f*(.5f-unit_value(member(face,"hlDownY"),.5f))};
+    if(ctx->a->hide_eye_glint)return;
+    for(int j=0;j<2;j++){
+        Value tint=member(face,j?"hlDownColor":"hlUpColor");
+        float opacity=unit_value(item(tint,3),1);
+        if(opacity<=0)continue;
+        face_texture(ctx,&s->glint[j],410+j,integer(member(face,j?"hlDownId":"hlUpId"),-1),false);
+        ctx->a->texture_bytes+=s->glint[j].size;
+        if(s->glint[j].pixels)s->glint_color[j]=v4(vector(tint,ONE),opacity);
+    }
+}
 static void material(Build *ctx,Unity *u,Surface *s,Unity *owner,Object *mat,Value spec,const Part *part){
     if(ctx->a->texture_bytes>=ctx->a->texture_limit*7/8)return;
     int cat=0,id=0;
     if(s->kind==IRIS){
+        eye_layers(ctx,s,spec);
         cat=408;
         id=piece_id(member(spec,"pupil"),strstr(s->name,"_R")?1:0);
     }
+    if(s->kind==WHITE){cat=407;id=integer(member(spec,"whiteId"),-1);}
     if(s->kind==NOSE){cat=414;id=integer(member(spec,"noseId"),-1);}
     if(s->kind==BROW){cat=406;id=integer(member(spec,"eyebrowId"),0);}
     if(s->kind==EYELINE){
@@ -258,9 +284,9 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
             case HAIR:color=vector(member(spec,k==0?"baseColor":k==1?"startColor":"endColor"),v(.2f,.16f,.2f));break;
             case FACE:if(k==2)color=vector(member(spec,"lipLineColor"),v(.49f,.24f,.21f));break;
             case NOSE:color=v(.43f,.23f,.19f);break;
-            case WHITE:color=ONE;break;
+            case WHITE:color=vector(member(spec,k?"whiteSubColor":"whiteBaseColor"),ONE);break;
             case EYESHADE:color=a->skin;break;
-            case IRIS:color=vector(member(item(member(spec,"pupil"),strstr(s->name,"_R")?1:0),"baseColor"),v(.25f,.3f,.4f));break;
+            case IRIS:color=vector(member(item(member(spec,"pupil"),strstr(s->name,"_R")?1:0),k?"subColor":"baseColor"),v(.25f,.3f,.4f));break;
             case EYELINE:case BROW:color=vector(member(spec,style==BROW?"eyebrowColor":"eyelineColor"),v(.15f,.1f,.1f));break;
             case CLOTH:color=vector(member(item(member(spec,"colorInfo"),k),"baseColor"),v(.4f,.4f,.5f));break;
             case ACCESSORY:color=vector(item(member(spec,"color"),k),ONE);break;
@@ -275,7 +301,7 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
         float dx=x.kind==NUMBER?(.2f-.8f*clampf((float)x.number,0,1))*side:0;
         float dy=y.kind==NUMBER?.5f-clampf((float)y.number,0,1):0;
         float angle=tilt.kind==NUMBER?(.5f-clampf((float)tilt.number,0,1))*.04f*side:0;
-        s->iris=(V4){dx*.1f,dy*.1f,angle*TAU,a->hide_eye_glint?0:1};
+        s->iris=(V4){dx*.1f,dy*.1f,angle*TAU,0};
     }
     s->copy=copy.n!=0;
     Bytes material_name=s->copy?copy:object_name(owner,mat);

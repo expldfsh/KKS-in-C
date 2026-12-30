@@ -79,6 +79,9 @@ int main(int argc,char **argv) {
     const char lash[]="412\n0\nx\nID,MainAB,EyelineUpTex,EyelineShadowTex\n5,eye.unity3d,lash,shade\n";
     assert(csv_match((Bytes){(void*)lash,sizeof(lash)-1},412,5,&part));
     assert(!strcmp(part.name,"lash") && !strcmp(part.eye_shadow,"shade"));
+    const char gradient[]="409\n0\nx\nID,MainAB,ColorMaskAB,ColorMaskTex\n1,0,iris.unity3d,gradient\n";
+    assert(csv_match((Bytes){(void*)gradient,sizeof(gradient)-1},409,1,&part));
+    assert(!strcmp(part.ab,"iris.unity3d") && !strcmp(part.name,"gradient"));
     Unity other={0};
     void *allocation=NULL;
     assert(!bundle_resource(&other,&allocation,NULL,".", "a/../foo.unity3d"));

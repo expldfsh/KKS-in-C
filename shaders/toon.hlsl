@@ -14,11 +14,16 @@ Texture2D detailMap:register(t6,space2);
 SamplerState detailSampler:register(s6,space2);
 Texture2D rampMap:register(t7,space2);
 SamplerState rampSampler:register(s7,space2);
+Texture2D upperMap:register(t8,space2);
+SamplerState upperSampler:register(s8,space2);
+Texture2D lowerMap:register(t9,space2);
+SamplerState lowerSampler:register(s9,space2);
 cbuffer Material : register(b0,space3) {
     float4 color,secondary,trim;
     float4 camera,layers,texST,maskST,properties,style;
     float4 channels,normalST,normal2ST,detailST,rampST,shadowTint,lineTint,irisControl,skinAndView;
     float4 specular,steps,shade1,shade2,finish;
+    float4 gradient,glintOffset,upperTint,lowerTint;
 };
 // Card exports can contain RGB tangent normals or an AG pair with a
 // replicated green channel. Only RGB passes through the export gamma curve.
@@ -153,10 +158,17 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
         float4 iris=t;
         clip(.49-max(abs(q.x),abs(q.y)));
         clip(iris.a-.45);
+        if(trim.w>0){
+            float2 mask=float2(baseUV.x,saturate(.5+q.y*gradient.z+gradient.y));
+            float dye=maskMap.Sample(maskSampler,mask).r;
+            albedo=lerp(albedo,secondary.rgb,dye*gradient.x);
+        }
         albedo*=iris.rgb;
-        albedo+=irisControl.w*.8*(1-smoothstep(.036,.052,length(q-float2(-.11,.115))));
         tone=1;
-    }else if(kind==5)tone=1;
+    }else if(kind==5){
+        if(secondary.w>0)albedo=lerp(secondary.rgb,albedo,t.r);
+        tone=1;
+    }
     if(channels.w>0){
         float2 rampUV=float2(saturate(.5*light+2-channels.w),.5);
         float3 ramp=rampMap.Sample(rampSampler,rampUV*rampST.xy+rampST.zw).rgb;
@@ -174,6 +186,16 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
     // the nose and cheek glints, not a dye or a dark decal.
     float glint=saturate(detail.r*channels.z);
     albedo=lerp(albedo,over.rgb,saturate(layers.y)*over.a);
+    if(kind==6){
+        if(upperTint.a>0){
+            float4 h=upperMap.Sample(upperSampler,uv+glintOffset.xy);
+            albedo=lerp(albedo,h.rgb*upperTint.rgb,h.a*upperTint.a);
+        }
+        if(lowerTint.a>0){
+            float4 h=lowerMap.Sample(lowerSampler,uv+glintOffset.zw);
+            albedo=lerp(albedo,h.rgb*lowerTint.rgb,h.a*lowerTint.a);
+        }
+    }
     if(skinAndView.w==1)return float4(saturate(albedo),alpha);
     if(skinAndView.w==2)return float4(.5+.5*n,alpha);
     if(skinAndView.w==3)return float4(trim.w>0?m.rgb:.2,alpha);

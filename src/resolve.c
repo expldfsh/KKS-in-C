@@ -90,8 +90,14 @@ bool csv_match(Bytes csv,int cat,int id,Part *out) {
         if(numeric(cell(keys,data,n,"ID"))!=id)continue;
         Part p={.category=cat,.id=id};
         const char *ab=cell(keys,data,n,"MainAB"),*name=cell(keys,data,n,"MainData");
-        if(!*name){
-            const char *key=cat==414?"NoseTex":cat==404?"LiplineTex":cat==408?"EyeTex":cat==406?"EyebrowTex":cat==412?"EyelineUpTex":"EyelineDownTex";
+        if(cat==409){
+            ab=cell(keys,data,n,"ColorMaskAB");
+            if(!*ab)ab=cell(keys,data,n,"ColorMaskTexAB");
+            name=cell(keys,data,n,"ColorMaskTex");
+        }else if(!*name){
+            const char *key=cat==414?"NoseTex":cat==404?"LiplineTex":cat==408?"EyeTex":cat==406?"EyebrowTex":
+                cat==407?"EyeWhiteTex":cat==410?"EyeHiUpTex":cat==411?"EyeHiDownTex":
+                cat==412?"EyelineUpTex":"EyelineDownTex";
             name=cell(keys,data,n,key);
         }
         if(!safe_path(ab) || !*name || strlen(ab)>=sizeof(p.ab) || strlen(name)>=sizeof(p.name))break;
