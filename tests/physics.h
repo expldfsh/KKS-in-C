@@ -146,27 +146,18 @@ static int physics_test(const char *root,const char *path,int slot){
     Actor *a=&c->actor;
     Motion m=motion_start(a);
     printf("prefab chains=%d editor matches=%d colliders=%d\n",a->spring_roots,a->spring_edits,a->colliders);
-    m.paused=true;
-    play(a,&m,c->clips,0,false);
-    int count[2]={0},front[2]={0},back[2]={0};
+    play(a,&m,c->clips,0);
+    int count[2]={0};
     int selected=-1;
     for(int i=0;i<a->nb;i++){
         Bone *b=a->bones+i;
         if(!b->dynamic || !b->weighted)continue;
         int group=!strncmp(b->name,"cf_j_sk_",8);
         count[group]++;
-        for(int side=-1;side<=1;side+=2){
-            V3 ray=v(0,0,(float)side),eye=sub(position(a,i),mul(ray,2));
-            brush(a,eye,ray,v(.02f,0,0));
-            if(len(b->velocity)>.001f){
-                if(side<0)front[group]++;else back[group]++;
-                int picked=pick_strand(a,eye,ray);
-                if(picked>=0)selected=picked;
-            }
-            for(int j=0;j<a->nb;j++)a->bones[j].velocity=ZERO;
-        }
+        if(selected<0 && b->parent>=0 && !b->spring.root && !b->spring.axis && len(b->rest.t)>.001f)
+            selected=i;
     }
-    printf("weighted hair=%d skirt=%d, brush front=%d/%d back=%d/%d\n",count[0],count[1],front[0],front[1],back[0],back[1]);
+    printf("weighted hair=%d skirt=%d\n",count[0],count[1]);
     if(selected<0){candidate_free(c);return 2;}
     V3 *rest=calloc(a->nv,sizeof(V3));
     assert(rest);
@@ -176,17 +167,16 @@ static int physics_test(const char *root,const char *path,int slot){
     V3 *disabled=calloc(a->nv,sizeof(V3));
     assert(disabled);
     m.physics=false;
-    play(a,&m,c->clips,0,false);
+    play(a,&m,c->clips,0);
     mesh_travel(a,disabled,true);
     m.physics=true;
-    play(a,&m,c->clips,0,false);
+    play(a,&m,c->clips,0);
     assert(mesh_travel(a,rest,false)<.00001f);
     FaceSection before,after;
     assert(face_section(a,&before));
     V3 pivot=position(a,selected);
-    m.paused=false;
     m.blink=false;
-    for(int i=0;i<120;i++)play(a,&m,c->clips,1.f/60,false);
+    for(int i=0;i<120;i++)play(a,&m,c->clips,1.f/60);
     strand_widths(a,disabled);
     float idle=mesh_travel(a,rest,false);
     assert(face_section(a,&after));
@@ -201,37 +191,36 @@ static int physics_test(const char *root,const char *path,int slot){
     reset_dynamics(a);
     V3 baseline=ZERO;
     for(int rate=30;rate<=120;rate*=2){
-        m=motion_start(a);m.paused=true;
+        m=motion_start(a);
         reset_dynamics(a);
         Bone *b=a->bones+selected;
         b->velocity=v(.5f,0,0);
-        for(int i=0;i<rate/10;i++)play(a,&m,c->clips,1.f/rate,false);
-        assert(m.time==0 && len(b->swing)>.001f);
+        for(int i=0;i<rate/10;i++)play(a,&m,c->clips,1.f/rate);
+        assert(m.current==NEUTRAL_STAND && len(b->swing)>.001f);
         if(rate==30)baseline=b->swing;
         printf("fps=%d swing=%.6f diff=%.6f\n",rate,len(b->swing),len(sub(baseline,b->swing)));
         assert(len(sub(baseline,b->swing))<.001f);
-        for(int i=0;i<rate*2;i++)play(a,&m,c->clips,1.f/rate,false);
+        for(int i=0;i<rate*2;i++)play(a,&m,c->clips,1.f/rate);
         assert(len(b->swing)<.001f);
     }
-    m.strand=selected;m.pull=v(.06f,.04f,.03f);
-    for(int i=0;i<60;i++)play(a,&m,c->clips,1.f/60,false);
+    a->bones[selected].velocity=v(.8f,.7f,.5f);
+    for(int i=0;i<6;i++)play(a,&m,c->clips,1.f/60);
     float held=len(a->bones[selected].swing);
     assert(held>.001f && held<=.2401f);
     float travel=mesh_travel(a,rest,false),moved=len(sub(pivot,position(a,selected)));
-    printf("held endpoint=%.6f mesh travel=%.6f\n",moved,travel);
+    printf("dynamic endpoint=%.6f mesh travel=%.6f\n",moved,travel);
     assert(moved>.00001f && travel>.00001f && travel<.35f);
-    motion_release(&m,false);
-    for(int i=0;i<120;i++)play(a,&m,c->clips,1.f/60,false);
-    assert(m.strand<0 && len(a->bones[selected].swing)<.001f);
+    for(int i=0;i<120;i++)play(a,&m,c->clips,1.f/60);
+    assert(len(a->bones[selected].swing)<.001f);
     reset_dynamics(a);
-    play(a,&m,c->clips,0,false);
+    play(a,&m,c->clips,0);
     assert(mesh_travel(a,rest,false)<.00001f);
     m.physics=false;
-    play(a,&m,c->clips,.016f,false);
+    play(a,&m,c->clips,.016f);
     assert(mesh_travel(a,disabled,false)<.00001f);
     free(disabled);
     free(rest);
-    printf("drag=%.4f release OK\n",held);
+    printf("impulse=%.4f settling OK\n",held);
     candidate_free(c);
     return 0;
 }

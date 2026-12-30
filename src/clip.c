@@ -79,27 +79,19 @@ static bool unpack_clip(Clip *c,const Actor *a,Field obj) {
         values(&c->samples,array(field(dense,"m_SampleArray")),(size_t)c->frames*c->dense) &&
         values(&c->constant,constants,c->constants) && stream_keys(c,array(field(stream,"data")));
 }
-int stand_index(int number){
-    return number==1?0:number==2?3:number==0?4:number+2;
-}
 // Keep the relaxed display pose independent from the animated copy in the
 // stand picker. Only unpack_clip's fully matched tracks are eligible.
 const Clip *display_clip(const Clip *clips,int index){
     if(index==NEUTRAL_STAND){
-        int choices[]={stand_index(5),stand_index(15),STUDIO_POSE,0,1,2};
-        for(int i=0;i<6;i++)if(clips[choices[i]].tracks)return clips+choices[i];
+        if(clips[5].tracks)return clips+5;
+        if(clips[15].tracks)return clips+15;
+        for(int i=0;i<STAND_COUNT;i++)if(clips[i].tracks)return clips+i;
         return NULL;
     }
     return (unsigned)index<NATIVE_CLIPS?clips+index:NULL;
 }
 void load_stands(Clip *clips,const Actor *a,const char *root,SDL_AtomicInt *serial,int expected){
     Unity u;
-    if(open_resource(&u,root,"studio/anime/00.unity3d")){
-        Object *obj=find_object(&u,74,"Idle_00_00");
-        if(obj && obj->size<(2u<<20) && !unpack_clip(clips+STUDIO_POSE,a,fields(&u,obj)))
-            clip_free(clips+STUDIO_POSE);
-        unity_close(&u);
-    }
     if(!open_resource(&u,root,"custom/custompose.unity3d"))return;
     size_t budget=16u<<20;
     for(int i=0;i<STAND_COUNT;i++){
@@ -109,7 +101,7 @@ void load_stands(Clip *clips,const Actor *a,const char *root,SDL_AtomicInt *seri
         Object *obj=find_object(&u,74,name);
         if(!obj || obj->size>budget)continue;
         budget-=obj->size;
-        Clip *clip=clips+stand_index(i);
+        Clip *clip=clips+i;
         if(!unpack_clip(clip,a,fields(&u,obj)))clip_free(clip);
     }
     unity_close(&u);

@@ -89,10 +89,6 @@ static int SDLCALL load(void *data) {
         goto done;
     }
     load_stands(c->clips,&c->actor,q.root,&l->serial,q.serial);
-    for(int i=1;i<=2;i++){
-        if(q.serial!=SDL_GetAtomicInt(&l->serial))goto done;
-        clip_load(c->clips+i,&c->actor,q.root,"action/animator/00.unity3d",i==1?"ks_f_tachi_00":"f_tachi_00_00");
-    }
     c->error=NULL;
 done:
     card_free(&card);card_free(&costume);

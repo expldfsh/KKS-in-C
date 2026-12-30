@@ -296,10 +296,8 @@ int main(int argc, char **argv) {
         Actor a={.no_blink=true,.rest_lids=.08f,.lid_correction={0,.33f,.17f}};
         Motion m=motion_start(&a);
         assert(!m.blink);
-        m.tracking=true;m.gaze=m.look=v(0,.25f,0);
         motion_update(&a,&m,NULL,0);
-        assert(fabsf(a.eyelids[0]-.24f)<1e-5f && a.brow==0);
-        assert(a.eye_look.y==.25f);
+        assert(fabsf(a.eyelids[0]-.08f)<1e-5f && a.brow==0 && len(a.eye_look)==0);
     }
     {
         Bone b={.pose=REST,.shaped=true,.modified=true,.length=2,
@@ -377,18 +375,6 @@ int main(int argc, char **argv) {
         for(int i=0;i<8;i++)corners[i].pos.y-=.12f;
         assert(covers_torso(&a,0));
         upper.mesh.ni=6;assert(!covers_torso(&a,0));
-    }
-    {
-        Bone bones[6]={0};
-        for(int i=0;i<6;i++){
-            bones[i].world=identity();bones[i].world.m[14]=(float)(i/3);
-        }
-        Actor a={.bones=bones,.nb=6};
-        Motion motion=motion_start(&a);
-        motion.grip[0]=(Grip){.top=0,.mid=1,.end=2,.locked=true,.target={.2f,.4f,.6f}};
-        motion.grip[1]=(Grip){.top=3,.mid=4,.end=5};
-        assert(pick_limb(&a,&motion,v(0,0,3),v(0,0,-1))==1);
-        assert(motion.grip[0].locked && motion.grip[0].target.x==.2f);
     }
     {
         Gallery g={.dir=SDL_strdup("test"),.count=10};

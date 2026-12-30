@@ -15,16 +15,11 @@ typedef struct {
     char *failed_card,*failed_outfit;
     int failed_slot,failed_count;
     char failure[896];
-    Motion motion,undo;
-    bool can_undo;
+    Motion motion;
     Camera camera;
     char *root,*waiting,*settings;
-    int drag,w,h;
-    Grip before_drag;
-    V3 start;
-    float x,y;
-    Uint64 pressed;
-    bool orbit,pan,quit,keep,timeline,seeking;
+    int w,h;
+    bool orbit,pan,quit,keep;
     char message[384];
     Bytes preview;
     Gallery gallery;
@@ -37,21 +32,15 @@ static void status(Viewer *v,const char *text){
     SDL_SetWindowTitle(v->window,v->active && !v->gallery.dir?v->message:"");
     if(!v->active && !v->gallery.dir)welcome(&v->render,v->root!=NULL,text,v->preview);
 }
-static float duration(Viewer *v){
-    if(!v->active || v->motion.current==NEUTRAL_STAND || v->motion.current>=NATIVE_CLIPS)return 0;
-    return v->active->clips[v->motion.current].duration;
-}
 static void hint(Viewer *v){
     if(!v->active)status(v,"");
-    else if(v->timeline && duration(v)>0)
-        status(v,UI(v,"时间轴","Timeline"));
     else {
         Actor *a=&v->active->actor;
         char s[256];
         snprintf(s,sizeof(s),UI(v,"装扮 %d / %d   ·   %s   ·   %s","Outfit %d / %d   ·   %s   ·   %s"),
-            a->slot+1,a->slots,v->active->source.outfit?UI(v,"临时试穿","Try-on"):v->motion.paused?UI(v,"静态姿势","Paused"):
+            a->slot+1,a->slots,v->active->source.outfit?UI(v,"临时试穿","Try-on"):
             v->motion.current==NEUTRAL_STAND?UI(v,"自然站立","Relaxed stance"):
-            v->motion.current<NATIVE_CLIPS && v->active->clips[v->motion.current].tracks?(v->motion.automatic?UI(v,"自然待机","Auto idle"):UI(v,"原生动作","Animation")):UI(v,"备用待机","Idle"),
+            UI(v,"站姿","Standing pose"),
             a->legacy?UI(v,"旧卡兼容预览","Legacy card"):a->wear.off==ALL_LAYERS?UI(v,"全脱","Undressed"):
             a->partial?UI(v,"半穿","Half dressed"):a->wear.off?UI(v,"自选穿着","Custom clothing"):UI(v,"原装","As saved"));
         status(v,s);
@@ -123,15 +112,6 @@ static void select_root(Viewer *v,const char *path,bool save){
         SDL_free(v->waiting);v->waiting=NULL;
     }
 }
-static void snapshot_pose(Viewer *v){
-    v->undo=v->motion;v->can_undo=true;v->undo.strand=-1;v->undo.pull=ZERO;
-    for(int i=0;i<5;i++)v->undo.grip[i].held=false;
-}
-static void restore_pose(Viewer *v){
-    if(!v->can_undo)return;
-    v->motion=v->undo;v->can_undo=false;v->drag=-1;
-    hint(v);
-}
 static void drop(Viewer *v,const char *path){
     SDL_PathInfo info;
     if(SDL_GetPathInfo(path,&info) && info.type==SDL_PATHTYPE_DIRECTORY){select_root(v,path,true);return;}
@@ -180,12 +160,11 @@ static void swap(Viewer *v){
     bool same=v->active && !strcmp(c->source.card,v->active->source.card) &&
         !strcmp(c->source.root,v->active->source.root);
     if(!same){
-        v->can_undo=v->timeline=v->seeking=false;
         v->motion=motion_start(&c->actor);
         v->motion.lids.seed=SDL_rand_bits();
-        play(&c->actor,&v->motion,c->clips,0,false);
+        play(&c->actor,&v->motion,c->clips,0);
         if(!v->keep)camera_fit(&v->camera,&c->actor,v->w,v->h);
-        v->drag=-1;v->orbit=false;v->pan=false;
+        v->orbit=false;v->pan=false;
     }
     if(same && c->source.slot==v->active->source.slot){
         const Request *last=&v->active->source;
@@ -205,7 +184,6 @@ static void swap(Viewer *v){
     if(c->source.outfit)recent_selection(v,true,c->source.outfit);
     candidate_free(v->active);
     v->active=c;
-    v->motion.strand=-1;v->motion.pull=ZERO;
     if(v->render.panel)render_panel(&v->render,(Image){0});
     free((void*)v->preview.p);v->preview=(Bytes){0};
     hint(v);
@@ -230,63 +208,16 @@ static void dress(Viewer *v,int slot){
     if(v->active && slot>=0 && slot<v->active->actor.slots)
         enqueue(v,v->active->source.card,slot,NULL);
 }
-static V3 mouse_ray(Viewer *v,float x,float y,V3 *eye){
-    view(v->camera,v->w,v->h,eye);
-    V3 offset=camera_plane(v->camera,x-v->w*.5f,y-v->h*.5f,1,(float)v->h);
-    return unit(add(unit(sub(v->camera.target,*eye)),offset));
-}
-static void release_input(Viewer *v,bool cancel){
-    if(v->drag>=0){
-        Grip *g=v->motion.grip+v->drag;
-        if((cancel || !g->held) && v->before_drag.locked)*g=v->before_drag;
-        if(cancel)g->held=false;
-    }
-    if(!cancel && v->motion.pose && v->drag>=0 && v->motion.grip[v->drag].held){
-        snapshot_pose(v);
-        v->undo.grip[v->drag]=v->before_drag;
-    }
-    motion_release(&v->motion,false);
-    v->motion.gaze=ZERO;
-    v->drag=-1;v->orbit=false;v->pan=false;
-    v->seeking=false;
+static void release_input(Viewer *v){
+    v->orbit=false;v->pan=false;
     SDL_CaptureMouse(false);
-}
-static void scrub(Viewer *v,float x){
-    float t=clampf((x/v->w-.06f)/.88f,0,.99999f)*duration(v);
-    seek_motion(&v->active->actor,&v->motion,t);
-    char label[180];
-    snprintf(label,sizeof(label),UI(v,"%.2f / %.2f 秒","%.2f / %.2f s"),t,duration(v));
-    status(v,label);
 }
 static void pointer_move(Viewer *v,SDL_MouseMotionEvent e){
     Camera *c=&v->camera;
-    if(v->seeking && v->active){scrub(v,e.x);return;}
     if(v->pan)c->target=sub(c->target,camera_plane(*c,e.xrel,e.yrel,c->distance,(float)v->h));
     else if(v->orbit){
         c->yaw+=e.xrel*.008f;
         c->pitch=clampf(c->pitch+e.yrel*.008f,-1.45f,1.45f);
-    }else if(v->active){
-        Motion *m=&v->motion;
-        m->gaze=(V3){(.5f-e.x/v->w)*.6f,(e.y/v->h-.5f)*.36f,0};
-        V3 eye,ray=mouse_ray(v,e.x,e.y,&eye);
-        if(v->drag>=0){
-            Grip *g=m->grip+v->drag;
-            float dx=e.x-v->x,dy=e.y-v->y;
-            if(SDL_GetTicks()-v->pressed>=150 || dx*dx+dy*dy>16)g->held=true;
-            float depth=dot(sub(v->start,eye),unit(sub(c->target,eye)));
-            g->target=v->drag==4?add(v->start,(V3){-dx*.008f,dy*.008f,0}):add(v->start,camera_plane(*c,dx,dy,depth,(float)v->h));
-        }else if(m->strand>=0){
-            float depth=dot(sub(v->start,eye),unit(sub(c->target,eye)));
-            m->pull=camera_plane(*c,e.x-v->x,e.y-v->y,depth,(float)v->h);
-        }else if(m->physics){
-            V3 delta=camera_plane(*c,e.xrel,e.yrel,c->distance,(float)v->h);
-            int n=(int)clampf(ceilf(len(delta)/.03f),1,12);
-            for(int i=1;i<=n;i++){
-                float s=1-(float)i/n;
-                V3 dir=mouse_ray(v,e.x-e.xrel*s,e.y-e.yrel*s,&eye);
-                brush(&v->active->actor,eye,dir,mul(delta,1.f/n));
-            }
-        }
     }
 }
 static void close_gallery(Viewer *v){
@@ -299,7 +230,7 @@ static void close_gallery(Viewer *v){
 static void open_gallery(Viewer *v,bool outfit,bool defaults){
     if(!v->root){browse(v,true,false);return;}
     if(outfit && !v->active){status(v,UI(v,"请先打开角色卡，再选择服装","Open a character before choosing an outfit"));return;}
-    release_input(v,true);
+    release_input(v);
     loader_cancel(&v->loader,false);
     char *dir=NULL;
     SDL_asprintf(&dir,"%s\\%s\\%s",v->root,defaults?"DefaultData":"UserData",outfit?"coordinate":"chara");
@@ -395,11 +326,11 @@ static bool gallery_event(Viewer *v,SDL_Event *e){
     if(changed || page!=g->page)gallery_show(&v->render,g);
     return true;
 }
-enum { FOLDER=1,OPEN_CARD,OPEN_OUTFIT,UNDO,PAUSE,BLINK,GAZE,PHYSICS,POSE,RESET_POSE,RESET_CAMERA,
-    BACKGROUND,BRIGHTER,DIMMER,WIDER,NARROWER,KEEP,REPORT,RETRY,QUIT_APP,NATURAL,SLOW,REGULAR,FAST,STEP,CARDS,OUTFITS,FAILED,RELOAD,POSE_UNDO,TIMELINE,OUTLINE,RESET_LIGHT,LANGUAGE,MARK_IN,MARK_OUT,MARK_CLEAR,PREVIOUS_FRAME,
-    WEAR_FULL,WEAR_HALF,WEAR_OFF,WEAR_LAYER,EYE_MODE=WEAR_LAYER+LAYER_COUNT,UNLOCK=EYE_MODE+EYES_COUNT,CLIP=UNLOCK+5,STYLE=CLIP+NATIVE_CLIPS+1,SLOT=STYLE+IDLE_STYLES,
-    FAILED_SLOT=SLOT+1100,ITEM=FAILED_SLOT+1100 };
-enum { HOME=-20,LOOKS,WEAR_PAGE,PROPS,MOTIONS,STANDS,PACE,PLAYBACK,EYE_POSES,JOINTS,CAMERA,OTHER_SLOTS };
+enum { FOLDER=1,OPEN_CARD,OPEN_OUTFIT,UNDO,BLINK,PHYSICS,RESET_CAMERA,
+    BACKGROUND,BRIGHTER,DIMMER,WIDER,NARROWER,KEEP,REPORT,RETRY,QUIT_APP,CARDS,OUTFITS,FAILED,RELOAD,
+    OUTLINE,RESET_LIGHT,LANGUAGE,WEAR_FULL,WEAR_HALF,WEAR_OFF,WEAR_LAYER,EYE_MODE=WEAR_LAYER+LAYER_COUNT,
+    CLIP=EYE_MODE+EYES_COUNT,SLOT=CLIP+STAND_COUNT+1,FAILED_SLOT=SLOT+1100,ITEM=FAILED_SLOT+1100 };
+enum { HOME=-20,LOOKS,WEAR_PAGE,PROPS,MOTIONS,STANDS,EYE_POSES,CAMERA,OTHER_SLOTS };
 static void show_page(Viewer *v,int page){
     Menu *p=&v->menu;
     Motion *m=&v->motion;
@@ -423,7 +354,6 @@ static void show_page(Viewer *v,int page){
             LINK(LOOKS,"角色装扮","Outfits");
             LINK(MOTIONS,"动作与表情","Motion & expressions");
             ROW(PHYSICS,"头发与衣摆物理","Hair & cloth physics",m->physics);
-            LINK(JOINTS,"互动与摆姿","Interaction & posing");
             LINK(CAMERA,"镜头与灯光","Camera & light");
             ROW(REPORT,"部件信息","Part details",false);
             ROW(RETRY,"刷新角色","Reload character",false);
@@ -488,74 +418,29 @@ static void show_page(Viewer *v,int page){
     }
     case MOTIONS:{
         PAGE(HOME,"动作与表情","Motion & expressions");
-        const wchar_t *zh[]={NULL,L"日常 00",L"日常长循环"};
-        const wchar_t *eng[]={NULL,L"Everyday 00",L"Everyday loop"};
         ROW(CLIP+NEUTRAL_STAND,"自然站立","Relaxed stance",m->current==NEUTRAL_STAND);
-        if(v->active->clips[STUDIO_POSE].tracks)
-            ROW(CLIP+STUDIO_POSE,"工作室姿势 1","Studio pose 1",m->current==STUDIO_POSE);
-        ROW(NATURAL,"自然待机","Auto idle",m->automatic);
-        if(v->active->clips[0].tracks && v->active->clips[3].tracks)LINK(PACE,"待机节奏与视线","Idle style & gaze");
-        for(int n=0;n<STAND_COUNT;n++)if(v->active->clips[stand_index(n)].tracks){
-            LINK(STANDS,"站姿库","Standing poses");break;
-        }
-        for(int i=1;i<=2;i++)if(v->active->clips[i].tracks)
-            menu_add(p,CLIP+i,en?eng[i]:zh[i],!m->automatic && m->current==i,false);
-        ROW(CLIP+NATIVE_CLIPS,"程序待机","Procedural idle",m->current==NATIVE_CLIPS);
-        ROW(SLOW,"半速","0.5× speed",m->speed==.5f);
-        ROW(REGULAR,"原速","Normal speed",m->speed==1);
-        ROW(FAST,"加速 1.5×","1.5× speed",m->speed==1.5f);
-        if(duration(v)>0)LINK(PLAYBACK,"时间轴与循环","Timeline & loop");
-        ROW(PAUSE,"暂停","Pause",m->paused);
-        LINK(EYE_POSES,"眼部表情","Eye expressions");
+        LINK(STANDS,"站姿库","Standing poses");
         ROW(BLINK,"自动眨眼","Auto blink",m->blink && m->eyes==EYES_MOTION);
-        ROW(GAZE,"跟随视线","Follow pointer",m->tracking);
+        LINK(EYE_POSES,"眼部表情","Eye expressions");
         break;
     }
     case EYE_POSES:{
         PAGE(MOTIONS,"眼部表情","Eye expressions");
-        const wchar_t *zh[]={L"跟随动作",L"半闭眼",L"闭眼",L"闭左眼",L"闭右眼"};
-        const wchar_t *eng[]={L"Follow motion",L"Half closed",L"Closed",L"Close left eye",L"Close right eye"};
+        const wchar_t *zh[]={L"自然",L"半闭眼",L"闭眼",L"闭左眼",L"闭右眼"};
+        const wchar_t *eng[]={L"Natural",L"Half closed",L"Closed",L"Close left eye",L"Close right eye"};
         for(int i=0;i<EYES_COUNT;i++)menu_add(p,EYE_MODE+i,en?eng[i]:zh[i],m->eyes==i,false);
-        break;
-    }
-    case PLAYBACK:{
-        PAGE(MOTIONS,"时间轴与循环","Timeline & loop");
-        ROW(TIMELINE,"显示时间轴","Show timeline",v->timeline);
-        ROW(PAUSE,"暂停","Pause",m->paused);
-        ROW(PREVIOUS_FRAME,"上一帧","Previous frame",false);
-        ROW(STEP,"下一帧","Next frame",false);
-        ROW(MARK_IN,"设置起点","Set start",false);
-        ROW(MARK_OUT,"设置终点","Set end",false);
-        ROW(MARK_CLEAR,"清除区间","Clear loop",false);
         break;
     }
     case STANDS:{
         PAGE(MOTIONS,"站姿库","Standing poses");
         for(int n=0;n<STAND_COUNT;n++){
-            int i=stand_index(n);
+            int i=n;
             const Clip *c=v->active->clips+i;
             if(!c->tracks)continue;
             wchar_t name[64];
             swprintf(name,64,en?L"Stand %02d     %.1f s":L"站姿 %02d     %.1f 秒",n,c->duration);
-            menu_add(p,CLIP+i,name,!m->automatic && m->current==i,false);
+            menu_add(p,CLIP+i,name,m->current==i,false);
         }
-        break;
-    }
-    case PACE:{
-        PAGE(MOTIONS,"待机节奏与视线","Idle style & gaze");
-        const wchar_t *zh[]={L"中性",L"活泼",L"文静",L"优雅",L"害羞",L"慵懒"};
-        const wchar_t *eng[]={L"Neutral",L"Lively",L"Quiet",L"Elegant",L"Shy",L"Relaxed"};
-        for(int i=0;i<IDLE_STYLES;i++)menu_add(p,STYLE+i,en?eng[i]:zh[i],m->automatic && m->style==i,false);
-        break;
-    }
-    case JOINTS:{
-        PAGE(HOME,"互动与摆姿","Interaction & posing");
-        ROW(POSE,"摆姿锁定","Lock pose",m->pose);
-        const wchar_t *zh[]={L"释放左臂",L"释放右臂",L"释放左腿",L"释放右腿",L"释放头部"};
-        const wchar_t *eng[]={L"Free left arm",L"Free right arm",L"Free left leg",L"Free right leg",L"Free head"};
-        for(int i=0;i<5;i++)if(m->grip[i].locked)menu_add(p,UNLOCK+i,en?eng[i]:zh[i],false,false);
-        ROW(RESET_POSE,"释放所有关节","Free all joints",false);
-        if(v->can_undo)ROW(POSE_UNDO,"撤销摆姿","Undo pose",false);
         break;
     }
     case CAMERA:
@@ -577,7 +462,7 @@ static void show_page(Viewer *v,int page){
     menu_draw(p,&v->render,v->w,v->h);
 }
 static void open_menu(Viewer *v,float x,float y){
-    release_input(v,true);
+    release_input(v);
     v->menu.anchor_x=(int)x;v->menu.anchor_y=(int)y;
     show_page(v,HOME);
 }
@@ -606,10 +491,8 @@ static void command(Viewer *v,int id){
     else if(id>=ITEM)toggle_accessory(&v->active->actor,id-ITEM);
     else if(id>=FAILED_SLOT)enqueue(v,v->failed_card,id-FAILED_SLOT,NULL);
     else if(id>=SLOT)dress(v,id-SLOT);
-    else if(id>=STYLE){idle_style(m,id-STYLE,17);hint(v);}
-    else if(id>=CLIP){choose_clip(m,id-CLIP,false);hint(v);}
-    else if(id>=UNLOCK && id<UNLOCK+5){snapshot_pose(v);m->grip[id-UNLOCK].locked=false;}
-    else if(id>=EYE_MODE && id<EYE_MODE+EYES_COUNT){snapshot_pose(v);m->eyes=id-EYE_MODE;}
+    else if(id>=CLIP){choose_clip(m,id-CLIP);hint(v);}
+    else if(id>=EYE_MODE)m->eyes=id-EYE_MODE;
     else switch(id){
     case CARDS:case OUTFITS:open_gallery(v,id==OUTFITS,false);break;
     case FOLDER:case OPEN_CARD:case OPEN_OUTFIT:browse(v,id==FOLDER,id==OPEN_OUTFIT);break;
@@ -621,29 +504,8 @@ static void command(Viewer *v,int id){
     case RELOAD:enqueue(v,v->failed_card,v->failed_slot,v->failed_outfit);break;
     case RETRY:change_wear(v,RETRY);break;
     case UNDO:enqueue(v,v->active->source.card,v->active->actor.slot,NULL);break;
-    case NATURAL:idle_style(m,0,17);hint(v);break;
-    case SLOW:case REGULAR:case FAST:m->speed=id==SLOW?.5f:id==FAST?1.5f:1;break;
-    case TIMELINE:v->timeline=!v->timeline;hint(v);break;
-    case PREVIOUS_FRAME:case STEP:
-        seek_motion(&v->active->actor,m,m->time+(id==STEP?1.f:-1.f)/30);hint(v);break;
-    case MARK_IN:case MARK_OUT:case MARK_CLEAR:{
-        float length=duration(v);
-        if(!(length>0))break;
-        float t=fmodf(m->time,length);
-        v->timeline=true;
-        if(id==MARK_CLEAR){m->loop_start=m->loop_end=0;hint(v);}
-        else if(id==MARK_IN){m->loop_start=t;m->loop_end=0;status(v,UI(v,"已设起点","Loop start set"));}
-        else if(t>m->loop_start+.03f){m->automatic=false;m->loop_end=t;status(v,UI(v,"区间循环已启用","Loop enabled"));}
-        else status(v,UI(v,"终点须在起点之后","End must be after start"));
-        break;
-    }
-    case PAUSE:m->paused=!m->paused;hint(v);break;
     case BLINK:m->blink=m->eyes!=EYES_MOTION || !m->blink;m->eyes=EYES_MOTION;break;
-    case GAZE:m->tracking=!m->tracking;break;
     case PHYSICS:reset_dynamics(&v->active->actor);m->step=0;m->physics=!m->physics;break;
-    case POSE:snapshot_pose(v);m->pose=!m->pose;motion_release(m,true);break;
-    case RESET_POSE:snapshot_pose(v);motion_release(m,true);break;
-    case POSE_UNDO:restore_pose(v);break;
     case RESET_CAMERA:camera_fit(c,&v->active->actor,v->w,v->h);break;
     case KEEP:v->keep=!v->keep;break;
     case OUTLINE:c->outline=!c->outline;break;
@@ -691,7 +553,7 @@ static void event(Viewer *v,SDL_Event *e) {
             else if(id>0){
                 int page=v->menu.page,scroll=v->menu.scroll;
                 bool keep=id==LANGUAGE || id==BRIGHTER || id==DIMMER || id==WIDER || id==NARROWER ||
-                    id==OUTLINE || id==PHYSICS || id==GAZE || id==BLINK || id==STEP || id==PREVIOUS_FRAME || id>=ITEM;
+                    id==OUTLINE || id==PHYSICS || id==BLINK || id>=ITEM;
                 if(!keep)menu_close(&v->menu,&v->render);
                 command(v,id);
                 if(keep){show_page(v,page);v->menu.scroll=scroll;v->menu.dirty=true;}
@@ -710,8 +572,7 @@ static void event(Viewer *v,SDL_Event *e) {
             SDL_free(e->user.data1);
         }
         break;
-    case SDL_EVENT_WINDOW_FOCUS_LOST:release_input(v,true);break;
-    case SDL_EVENT_WINDOW_MOUSE_LEAVE:v->motion.gaze=ZERO;break;
+    case SDL_EVENT_WINDOW_FOCUS_LOST:release_input(v);break;
     case SDL_EVENT_MOUSE_MOTION:pointer_move(v,e->motion);break;
     case SDL_EVENT_MOUSE_WHEEL:
         v->camera.distance=clampf(v->camera.distance*expf(-e->wheel.y*.1f),.32f,12);
@@ -735,33 +596,12 @@ static void event(Viewer *v,SDL_Event *e) {
             }
             break;
         }
-        if(v->timeline && duration(v)>0 && fabsf(e->button.y/v->h-.95f)<.036f){
-            release_input(v,true);v->seeking=true;SDL_CaptureMouse(true);scrub(v,e->button.x);break;
-        }
-        V3 eye,ray=mouse_ray(v,e->button.x,e->button.y,&eye);
-        Grip prior[5];memcpy(prior,v->motion.grip,sizeof(prior));
-        v->drag=pick_limb(&v->active->actor,&v->motion,eye,ray);
-        if(v->motion.physics && (v->drag<0 || v->drag==4)){
-            int picked=pick_strand(&v->active->actor,eye,ray);
-            if(picked>=0){
-                if(v->drag>=0)v->motion.grip[v->drag]=prior[v->drag];
-                v->drag=-1;v->motion.strand=picked;v->motion.pull=ZERO;
-                v->start=position(&v->active->actor,picked);
-                v->x=e->button.x;v->y=e->button.y;
-                SDL_CaptureMouse(true);break;
-            }
-        }
-        if(v->drag>=0){
-            v->x=e->button.x;v->y=e->button.y;v->pressed=SDL_GetTicks();
-            v->before_drag=prior[v->drag];
-            v->start=v->motion.grip[v->drag].target;
-        }else if(e->button.clicks==2){
-            camera_fit(&v->camera,&v->active->actor,v->w,v->h);
-        }else v->orbit=true;
+        if(e->button.clicks==2)camera_fit(&v->camera,&v->active->actor,v->w,v->h);
+        else v->orbit=true;
         SDL_CaptureMouse(true);
         break;
     case SDL_EVENT_MOUSE_BUTTON_UP:
-        if(e->button.button==SDL_BUTTON_LEFT)release_input(v,false);
+        if(e->button.button==SDL_BUTTON_LEFT)release_input(v);
         if(e->button.button==SDL_BUTTON_MIDDLE)v->pan=false;
         break;
     case SDL_EVENT_KEY_DOWN:
@@ -769,19 +609,9 @@ static void event(Viewer *v,SDL_Event *e) {
         // a pending load. Menu and library input are handled above.
         if(e->key.repeat || (!v->active && e->key.key!=SDLK_ESCAPE))break;
         if(e->key.key==SDLK_ESCAPE){
-            if(v->drag>=0 || v->motion.strand>=0 || v->seeking)release_input(v,true);
-            else if(v->timeline){v->timeline=false;hint(v);}
-            else{loader_cancel(&v->loader,false);hint(v);}
-        }else if(e->key.key==SDLK_SPACE){v->motion.paused=!v->motion.paused;hint(v);}
-        else if(e->key.key==SDLK_T && duration(v)>0){v->timeline=!v->timeline;hint(v);}
-        else if(v->timeline && duration(v)>0 && (e->key.key==SDLK_I || e->key.key==SDLK_O || e->key.key==SDLK_C)){
-            command(v,e->key.key==SDLK_C?MARK_CLEAR:e->key.key==SDLK_I?MARK_IN:MARK_OUT);
-        }
-        else if(v->active && (e->key.key==SDLK_RIGHT || e->key.key==SDLK_LEFT)){
-            command(v,e->key.key==SDLK_RIGHT?STEP:PREVIOUS_FRAME);
+            loader_cancel(&v->loader,false);hint(v);
         }
         else if(e->key.key>=SDLK_1 && e->key.key<=SDLK_9)dress(v,e->key.key-SDLK_1);
-        else if(e->key.key==SDLK_Z && (e->key.mod & SDL_KMOD_CTRL))restore_pose(v);
         else if(e->key.key==SDLK_F2 || e->key.key==SDLK_F3)open_gallery(v,e->key.key==SDLK_F3,false);
         else if(e->key.key==SDLK_O)browse(v,false,false);
         else if(e->key.key==SDLK_R)browse(v,true,false);
@@ -794,14 +624,7 @@ static bool frame(Viewer *v,float dt){
     while(SDL_PollEvent(&e))event(v,&e);
     if(!v->w || !v->h){SDL_Delay(20);return true;}
     swap(v);
-    if(v->active)play(&v->active->actor,&v->motion,v->active->clips,dt,busy(&v->loader));
-    float seconds=duration(v);
-    v->render.timeline=v->timeline && seconds>0;
-    if(v->render.timeline){
-        v->render.progress=fmodf(v->motion.time,seconds)/seconds;
-        v->render.mark_in=v->motion.loop_start/seconds;
-        v->render.mark_out=v->motion.loop_end/seconds;
-    }
+    if(v->active)play(&v->active->actor,&v->motion,v->active->clips,dt);
     menu_draw(&v->menu,&v->render,v->w,v->h);
     return render_frame(&v->render,v->active?&v->active->actor:NULL,v->camera,NULL,0,0);
 }
@@ -822,7 +645,7 @@ static bool initialize(Viewer *v,bool hidden){
     v->window=SDL_CreateWindow("",840,900,SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY|(hidden?SDL_WINDOW_HIDDEN:0));
     if(!v->window || !render_open(&v->render,v->window))return false;
     SDL_SetWindowMinimumSize(v->window,420,400);
-    v->camera=camera_default();v->drag=-1;
+    v->camera=camera_default();
     hint(v);
     return true;
 }

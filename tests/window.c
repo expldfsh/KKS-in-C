@@ -32,14 +32,14 @@ static void benchmark(Viewer *v){
     assert(pixels);
     for(int i=-5;i<120;i++){
         Uint64 start=SDL_GetTicksNS();
-        play(a,&v->motion,v->active->clips,1.f/60,false);
+        play(a,&v->motion,v->active->clips,1.f/60);
         assert(render_frame(&v->render,a,v->camera,pixels,w,h));
         if(i>=0)ns[i]=SDL_GetTicksNS()-start;
     }
     qsort(ns,120,sizeof(Uint64),by_elapsed);
     printf("640x880 update + GPU + synchronous readback, 120 frames p50=%.3f p95=%.3f max=%.3f ms\n",
            ns[59]/1e6,ns[113]/1e6,ns[119]/1e6);
-    v->motion=saved;play(a,&v->motion,v->active->clips,0,false);
+    v->motion=saved;play(a,&v->motion,v->active->clips,0);
     free(pixels);
 }
 static void click_ui(Viewer *v,int button,float x,float y){
@@ -73,7 +73,7 @@ static void menu_test(Viewer *v){
     menu_choose(v,LANGUAGE);assert(!v->render.english);
     if(v->active){
         float t=v->motion.time;
-        menu_choose(v,MOTIONS);assert(v->menu.page==MOTIONS);
+        menu_choose(v,MOTIONS);assert(v->menu.page==MOTIONS && v->menu.count==4);
         assert(frame(v,1.f/60) && v->motion.time!=t);
         bool old=v->motion.blink;menu_choose(v,BLINK);assert(old!=v->motion.blink);
         menu_choose(v,BLINK);assert(old==v->motion.blink);
@@ -102,15 +102,15 @@ static void menu_test(Viewer *v){
         }
         printf("lid vertices %d/%d in %d expression meshes\n",moved[0],moved[1],a->blink_meshes);
         assert(moved[0] && moved[1]);
-        restore_pose(v);assert(v->motion.eyes==EYES_MOTION);
+        command(v,EYE_MODE+EYES_MOTION);assert(v->motion.eyes==EYES_MOTION);
         open_menu(v,25,35);menu_choose(v,MOTIONS);menu_choose(v,STANDS);
         assert(v->menu.count==STAND_COUNT && v->menu.visible<v->menu.count);
         SDL_Event wheel={.type=SDL_EVENT_MOUSE_WHEEL};wheel.wheel.y=-20;
         event(v,&wheel);assert(frame(v,0));
         assert(v->menu.scroll==STAND_COUNT-v->menu.visible);
         Motion saved=v->motion;
-        menu_choose(v,CLIP+stand_index(39));
-        assert(!v->menu.page && v->motion.current==stand_index(39));
+        menu_choose(v,CLIP+39);
+        assert(!v->menu.page && v->motion.current==39);
         assert(frame(v,1.f/60));v->motion=saved;
         open_menu(v,50,60);menu_choose(v,MOTIONS);
         click_ui(v,SDL_BUTTON_LEFT,v->menu.x+18,v->menu.y+24);
@@ -120,7 +120,7 @@ static void menu_test(Viewer *v){
         assert(v->menu.h<=380);
     }
     click_ui(v,SDL_BUTTON_LEFT,0,0);
-    assert(!v->menu.page && !v->render.overlay && !v->orbit && v->drag<0);
+    assert(!v->menu.page && !v->render.overlay && !v->orbit);
     puts("client menu: bounds, language, outside dismiss verified");
 }
 static void library_click(Viewer *v,const char *target,int slot){
@@ -193,7 +193,6 @@ int main(int argc,char **argv){
     click_ui(&v,SDL_BUTTON_LEFT,0,0);assert(!v.menu.page);
     SDL_Event shortcut={.type=SDL_EVENT_KEY_DOWN};
     shortcut.key.key=SDLK_F2;event(&v,&shortcut);assert(!v.gallery.dir);
-    shortcut.key.key=SDLK_SPACE;event(&v,&shortcut);assert(!v.motion.paused);
     click_panel(&v,false,360,470);assert(v.gallery.dir);
     if(argc==5 && !strcmp(argv[3],"library")){
         library_click(&v,argv[2],atoi(argv[4]));
@@ -237,7 +236,7 @@ int main(int argc,char **argv){
     Uint64 loaded=SDL_GetTicksNS();
     printf("drop to preview submitted=%.1f, request through model submission=%.1f ms\n",
         (preview-start)/1e6,(loaded-preview)/1e6);
-    assert(v.motion.current==NEUTRAL_STAND && !v.motion.automatic && !v.motion.tracking);
+    assert(v.motion.current==NEUTRAL_STAND);
     menu_test(&v);
     benchmark(&v);
     if(argc==4 && !strcmp(argv[3],"wear")){
@@ -319,45 +318,6 @@ int main(int argc,char **argv){
         puts("accessory group toggled and restored");
         break;
     }
-    V3 eye,p=position(a,v.motion.grip[0].end);
-    Mat vp=view(v.camera,v.w,v.h,&eye);
-    V3 ndc=point(vp,p);
-    float depth=vp.m[3]*p.x+vp.m[7]*p.y+vp.m[11]*p.z+vp.m[15];
-    SDL_Event e={.type=SDL_EVENT_MOUSE_BUTTON_DOWN};
-    e.button.button=SDL_BUTTON_LEFT;
-    e.button.x=(ndc.x/depth+1)*v.w/2;e.button.y=(1-ndc.y/depth)*v.h/2;
-    float x=e.button.x,y=e.button.y;
-    event(&v,&e);
-    printf("selected limb %d\n",v.drag);
-    assert(v.drag==0);
-    e.type=SDL_EVENT_MOUSE_MOTION;
-    e.motion.x=x-60;e.motion.y=y-30;
-    event(&v,&e);
-    for(int i=0;i<30;i++)assert(frame(&v,1.f/60));
-    float travel=len(sub(position(a,v.motion.grip[0].end),p));
-    assert(travel>.04f);
-    e.type=SDL_EVENT_WINDOW_FOCUS_LOST;
-    event(&v,&e);
-    assert(v.drag<0 && !v.motion.grip[0].held);
-    if(v.motion.current==NEUTRAL_STAND)choose_clip(&v.motion,0,false);
-    open_menu(&v,20,50);menu_choose(&v,MOTIONS);menu_choose(&v,PLAYBACK);
-    menu_choose(&v,TIMELINE);assert(v.timeline && !v.menu.page);
-    SDL_Event down={.type=SDL_EVENT_MOUSE_BUTTON_DOWN};down.button.button=SDL_BUTTON_LEFT;
-    down.button.x=.28f*v.w;down.button.y=.95f*v.h;event(&v,&down);
-    assert(v.seeking && v.motion.paused);
-    key.key.key=SDLK_I;event(&v,&key);
-    SDL_Event move={.type=SDL_EVENT_MOUSE_MOTION};move.motion.x=.72f*v.w;event(&v,&move);
-    down.type=SDL_EVENT_MOUSE_BUTTON_UP;event(&v,&down);
-    click_ui(&v,SDL_BUTTON_RIGHT,20,50);menu_choose(&v,MOTIONS);menu_choose(&v,PLAYBACK);
-    menu_choose(&v,STEP);menu_choose(&v,PREVIOUS_FRAME);menu_choose(&v,MARK_OUT);
-    assert(frame(&v,.016f) && fabsf(v.render.mark_in-.25f)<.001f && fabsf(v.render.mark_out-.75f)<.001f);
-    key.key.key=SDLK_SPACE;event(&v,&key);
-    assert(frame(&v,.016f) && v.render.progress<.3f);
-    open_menu(&v,20,50);menu_choose(&v,MOTIONS);menu_choose(&v,PLAYBACK);menu_choose(&v,MARK_CLEAR);
-    assert(!v.motion.loop_end && !v.motion.loop_start);
-    key.key.key=SDLK_ESCAPE;event(&v,&key);
-    assert(!v.timeline && !v.motion.loop_end && !v.seeking);
-    puts("timeline 25% to 75% and loop wrap OK");
     float t=v.motion.time;
     v.camera.yaw=.32f;
     int target=argc>3?atoi(argv[3]):2;
@@ -366,7 +326,7 @@ int main(int argc,char **argv){
     Candidate *saved=v.active;
     push_file("does-not-exist.png");wait_load(&v);
     assert(v.active==saved);
-    printf("drop -> grip %.3f -> focus loss -> slot %d -> failed drop retained OK\n",travel,v.active->actor.slot);
+    printf("drop -> slot %d -> failed drop retained OK\n",v.active->actor.slot);
     if(argc>5){
         int count=saved->actor.ns;
         push_file(argv[5]);wait_load(&v);
@@ -387,7 +347,7 @@ int main(int argc,char **argv){
     int cycles=argc>4?atoi(argv[4]):0;
     if(cycles<0){
         int slots=v.active->actor.slots,accepted=0,rejected=0;
-        choose_clip(&v.motion,0,false);
+        choose_clip(&v.motion,0);
         for(int i=0;i<slots;i++){
             Candidate *before=v.active;
             float time=v.motion.time;

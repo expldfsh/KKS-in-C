@@ -56,10 +56,10 @@ static bool inspect_bounds(const Actor *a,int index,int slot){
 
 static Motion settle_stand(Actor *a,Clip c){
     Clip clips[NATIVE_CLIPS]={0};
-    clips[stand_index(5)]=c;
+    clips[5]=c;
     Motion motion=motion_start(a);
     motion.blink=false; // Compare the same expression while settling physics.
-    for(int i=0;i<120;i++)play(a,&motion,clips,1.f/60,false);
+    for(int i=0;i<120;i++)play(a,&motion,clips,1.f/60);
     return motion;
 }
 typedef bool (*FrameProbe)(void *state,Actor *actor);
@@ -105,8 +105,8 @@ static int batch(const char *root,const char *dir,int per_group,bool all,FramePr
                     Motion m=motion_start(&a);
                     if(settle){m=settle_stand(&a,c);settled++;}
                     else sample(&a,&c,.45f*c.duration);
-                    V3 wrist=position(&a,m.grip[0].end);
-                    if(m.grip[0].end>=0 && len(wrist)>.1f && len(wrist)<5)stats->motion++;
+                    V3 wrist=position(&a,m.limbs[0].end);
+                    if(m.limbs[0].end>=0 && len(wrist)>.1f && len(wrist)<5)stats->motion++;
                 }
                 if(trace){
                     printf("sampled=%d/%d/%d tracks=%d\n",i,group,slot,c.matched);
