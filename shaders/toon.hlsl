@@ -57,6 +57,9 @@ float3 materialNormal(float3 n,float4 tangent,float3 world,float2 uv){
     t=normalize(t);
     return normalize(t*xy.x+cross(n,t)*handed*xy.y+n*sqrt(max(.04,1-dot(xy,xy))));
 }
+bool facePaint(int kind){
+    return kind==1 || (kind>=4 && kind<=7) || kind==9 || kind==10 || kind==12 || kind==13;
+}
 float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangent){
     int kind=(int)color.w;
     if(kind==6){
@@ -194,6 +197,11 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
         float3 shadow=lerp(dark,mid,smoothstep(steps.z-steps.w,steps.z,l));
         tone=lerp(shadow,1,smoothstep(steps.x-steps.y,steps.x,l));
     }
+    // The face shader has a material shadow color. Its white setting is
+    // neutral, including on painted eyelids. Do not multiply a second
+    // default pink shadow into it, or discard an explicit ramp.
+    bool tinted=facePaint(kind) && shadowTint.a>0;
+    if(tinted && !channels.w && !shade1.a && !shade2.a)tone=1;
     if(shadowTint.a>0)tone*=lerp(shadowTint.rgb,1,shade);
     // Detail red selects highlights. In skin atlases it marks the bridge of
     // the nose and cheek glints, not a dye or a dark decal.
@@ -228,9 +236,9 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
         albedo+=ambient*(1-saturate(luma))*lerp(.3,1,darkness);
         rim=properties.w*float3(.92,.82,1)*pow(1-facing,finish.x)*(.5+.5*shade);
     }else if(skin){
-        tone*=float3(1.025,.982,1.014);
+        if(!style.w)tone*=float3(1.025,.982,1.014);
         rim=properties.w*float3(1,.65,.65)*(1-facing);
-    }else if(kind==5 || kind==6){
+    }else if((kind==5 || kind==6) && !tinted){
         tone*=lerp(float3(.76,.66,.74),float3(.99,.965,.98),smoothstep(-.25,.75,light));
     }
     float spec=properties.z*pow(saturate(dot(n,normalize(eye+key))),32)*.22;
@@ -281,6 +289,10 @@ Shaded main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
     // Store the signed distance from the focal plane. Absolute camera
     // distances lose millimeters in half floats, producing contour rings
     // on smooth faces when the screen-space sample step is smaller.
-    o.guide=float4(rcp(position.w)-depthOrigin.x,1,0,o.color.a);
+    // Carry the receiver's neutral shadow contribution through MSAA and
+    // transparent layers. A bang can shade the collar while the painted
+    // lash directly underneath it keeps the shadow specified by its author.
+    float neutral=facePaint((int)color.w)?shadowTint.a*saturate(min(shadowTint.r,min(shadowTint.g,shadowTint.b))):0;
+    o.guide=float4(rcp(position.w)-depthOrigin.x,1,neutral,o.color.a);
     return o;
 }

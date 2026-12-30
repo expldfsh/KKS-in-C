@@ -24,7 +24,9 @@ float contact(float z,float2 sampleZ,float bias){
 float4 main(float4 position:SV_Position,float2 uv:TEXCOORD0):SV_Target {
     float4 c=scene.Load(int3(position.xy,0));
     if(c.a>0 && screen.w>0){
-        float z=depthAt(uv,0).x;
+        float3 receiver=guide.Load(int3(position.xy,0)).rgb;
+        float z=depthOrigin.x+receiver.x/max(receiver.y,.0001);
+        float neutral=saturate(receiver.z/max(receiver.y,.0001));
         float unit=z/screen.z;
         float edge=0,shadow=0;
         float radius=clamp(.012/max(unit,.00001),1.5,16);
@@ -35,6 +37,10 @@ float4 main(float4 position:SV_Position,float2 uv:TEXCOORD0):SV_Target {
             edge+=contour(z,depthAt(uv+dir*screen.xy,0),bias);
             shadow+=contact(z,depthAt(uv+dir*screen.xy*radius*.55,max(0,level-1)),max(bias,.65*radius*unit));
         }
+        // Retain local crevice contact even for unlit face paint. Only
+        // the directional term is modulated by the material shadow.
+        float ambient=shadow;
+        shadow=0;
         // Short upper-hemisphere contacts darken bangs, collars and folds
         // without casting a shadow from distant limbs or the backdrop.
         [unroll] for(int j=-1;j<=1;j++){
@@ -42,7 +48,7 @@ float4 main(float4 position:SV_Position,float2 uv:TEXCOORD0):SV_Target {
             shadow+=contact(z,depthAt(uv+delta,level),max(bias,radius*unit));
             shadow+=.6*contact(z,depthAt(uv+delta*1.85,min(3,level+1)),max(bias,1.6*radius*unit));
         }
-        float occlusion=saturate(shadow*.14);
+        float occlusion=saturate((ambient+shadow*(1-neutral))*.14);
         c.rgb*=1-float3(.35,.43,.29)*occlusion;
         c.rgb*=1-float3(.36,.40,.31)*saturate(.54*edge*screen.w);
     }

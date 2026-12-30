@@ -115,7 +115,7 @@ static bool pipeline(Render *r){
         {8,0,SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,offsetof(Vertex,brow)},
         {9,0,SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,offsetof(Vertex,brow_normal)}
     };
-    SDL_GPUColorTargetDescription color[]={{.format=r->format},{.format=SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT}};
+    SDL_GPUColorTargetDescription color[]={{.format=r->format},{.format=SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT}};
     SDL_GPUGraphicsPipelineCreateInfo info={
         .vertex_shader=vs,.fragment_shader=ps,
         .vertex_input_state={&layout,1,attrs,SDL_arraysize(attrs)},
@@ -197,7 +197,7 @@ bool render_open(Render *r,SDL_Window *window){
     r->window=window;
     r->format=window?SDL_GetGPUSwapchainTextureFormat(r->gpu,window):SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
     if(SDL_GPUTextureSupportsSampleCount(r->gpu,r->format,SDL_GPU_SAMPLECOUNT_4) &&
-       SDL_GPUTextureSupportsSampleCount(r->gpu,SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT,SDL_GPU_SAMPLECOUNT_4) &&
+       SDL_GPUTextureSupportsSampleCount(r->gpu,SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT,SDL_GPU_SAMPLECOUNT_4) &&
        SDL_GPUTextureSupportsSampleCount(r->gpu,SDL_GPU_TEXTUREFORMAT_D32_FLOAT,SDL_GPU_SAMPLECOUNT_4))
         r->samples=SDL_GPU_SAMPLECOUNT_4;
     if(!pipeline(r))return false;
@@ -504,14 +504,14 @@ static bool scene_targets(Render *r){
     SDL_GPUTextureUsageFlags usage=SDL_GPU_TEXTUREUSAGE_SAMPLER|SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
     r->scene=texture(r,r->w,r->h,r->format,usage);
     SDL_GPUTextureCreateInfo guide=info;
-    guide.format=SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT;guide.usage=usage;
+    guide.format=SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;guide.usage=usage;
     guide.sample_count=SDL_GPU_SAMPLECOUNT_1;
     guide.num_levels=SDL_min(r->w,r->h)>=8?4:1;
     r->guide=SDL_CreateGPUTexture(r->gpu,&guide);
     if(r->samples){
         info.usage=SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;info.format=r->format;
         r->msaa=SDL_CreateGPUTexture(r->gpu,&info);
-        info.format=SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT;
+        info.format=SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
         r->guide_ms=SDL_CreateGPUTexture(r->gpu,&info);
     }
     if(r->depth && r->scene && r->guide && (!r->samples || (r->msaa && r->guide_ms)))return true;
