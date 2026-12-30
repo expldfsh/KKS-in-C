@@ -71,7 +71,7 @@ typedef struct {
     Redirects redirects;
     int accessory,clothing,hair;
     Editor editor;
-    bool override;
+    bool override,onepiece;
     SDL_AtomicInt *serial;
     int expected;
 } Build;
@@ -132,6 +132,8 @@ static void material(Build *ctx,Unity *u,Surface *s,Object *renderer,Value spec,
 static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value spec,const Part *part) {
     Prefab p;
     Actor *a=ctx->a;
+    if(kind==CLOTH && ctx->clothing==0 && part && part->coordinate>0 && part->coordinate<=2)
+        ctx->onepiece=true;
     if(!prefab_read(&p,u,name))return 0;
     int *map=calloc(p.count,sizeof(int));
     int before=a->ns;
@@ -267,10 +269,12 @@ static bool build_actor(Build *job,Outfit *override){
         if(id>=0)piece(&ctx,101+i,id,HAIR,crown>=0?crown:head,item(card->hair,i));
     }
     // Do not publish incomplete outfits. A missing outer layer keeps the previous actor.
+    int first_garment=a->ns;
     for(int i=0;i<9;i++){
         if(i==2 || i==3 || i==7)continue;
         ctx.clothing=i;
         int id=piece_id(o.clothes,i);
+        if(i==1 && id==0 && ctx.onepiece && covers_hips(a,first_garment))continue;
         bool found=false;
         if(!i && (id==1 || id==2) && o.sub.count>=3 &&
            (override || !redirect(&ctx.redirects,105,id,a->slot,-1))){

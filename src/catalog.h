@@ -3,7 +3,7 @@
 #include "unity.h"
 
 typedef struct {
-    int category,id;
+    int category,id,coordinate;
     char ab[160],name[120],texture[120],mask[120],tex_ab[160],parent[80];
 } Part;
 typedef struct {

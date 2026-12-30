@@ -33,6 +33,7 @@ typedef struct {
     char report[512];
 } Actor;
 
+bool covers_hips(Actor *a,int first);
 int bone(const Actor *a,const char *name);
 void shape_read(Actor *a,Unity *u,const char *root,const char *curve_name,Value sliders,bool head);
 void abmx(Actor *a,Value plugins);

@@ -78,6 +78,27 @@ int main(int argc, char **argv) {
     if(argc>=5 && !strcmp(argv[1],"batch"))return batch(argv[2],argv[3],atoi(argv[4]),argc==6 && !strcmp(argv[5],"all"));
     card_test();
     {
+        Bone bones[3]={
+            {.name="cf_j_thigh00_L",.parent=-1,.pose=REST},
+            {.name="cf_j_thigh00_R",.parent=-1,.pose=REST},
+            {.name="cf_j_leg01_L",.parent=-1,.pose=REST}
+        };
+        bones[2].pose.t.y=-.5f;
+        Vertex corners[8]={0};
+        for(int i=0;i<8;i++){
+            corners[i].pos=v(i&1?.15f:-.15f,i&2?.15f:-.15f,i&4?.1f:-.1f);
+            corners[i].weights[0]=1;
+        }
+        uint32_t indices[]={0,1,2,1,2,3,4,5,6,5,6,7};
+        Binding binding={0,identity()};
+        Surface upper={.kind=CLOTH,.mesh={corners,indices,&binding,8,12,1}};
+        Actor a={.bones=bones,.nb=3,.surfaces=&upper,.ns=1};
+        assert(covers_hips(&a,0));
+        upper.mesh.ni=6;assert(!covers_hips(&a,0));
+        upper.mesh.ni=12;for(int i=0;i<8;i++)corners[i].pos.y+=.12f;
+        assert(!covers_hips(&a,0));
+    }
+    {
         Bone bones[6]={0};
         for(int i=0;i<6;i++){
             bones[i].world=identity();bones[i].world.m[14]=(float)(i/3);
