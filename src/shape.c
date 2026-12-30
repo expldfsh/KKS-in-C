@@ -13,7 +13,7 @@ static bool frame(const Shape *s,int k,float values[9]){
     for(int i=0;i<9;i++)if(!(fabsf(values[i])<1000))return false;
     return true;
 }
-static bool apply(Bone *b,const Shape *s,float value,const int flags[9],bool height,bool head){
+static bool apply(Bone *b,const Shape *s,float value,const int flags[9],bool absolute_scale,bool head){
     float x=clampf(value,-.5f,1.5f)*(s->count-1);
     int k=(int)clampf(floorf(x),0,(float)s->count-2);
     float a[9],z[9],mid[9];
@@ -31,7 +31,7 @@ static bool apply(Bone *b,const Shape *s,float value,const int flags[9],bool hei
         }
         if(flags[6+i] && mid[i+6]>.001f){
             float v=mixf(a[i+6],z[i+6],x-k);
-            scale[i]=clampf(height?v:v/mid[i+6],.45f,1.8f);
+            scale[i]=clampf(absolute_scale?v:v/mid[i+6],.45f,1.8f);
         }
     }
     b->shape.t=add(b->shape.t,v(t[0],t[1],t[2]));
@@ -112,6 +112,37 @@ static int body_control(Actor *a,const char *key,TRS d){
     return n;
 }
 
+// The height curve scales the entire rig. A second curve compensates
+// selected cross-sections, without changing the length of the limbs.
+static int height_aid(Actor *a,V3 scale){
+    const char *body[]={"cf_s_neck","cf_s_spine01","cf_s_spine02","cf_s_spine03","cf_s_waist01","cf_s_waist02"};
+    const char *arm[]={"s_shoulder02","s_arm01","s_arm02","s_arm03","s_forearm01","s_forearm02","s_wrist"};
+    const char *leg[]={"s_thigh01","s_thigh02","s_thigh03","s_leg01","s_leg02"};
+    const char *uniform[]={"cf_s_head","cf_d_sk_top"};
+    int n=0;
+    for(int group=0;group<2;group++){
+        const char **names=group?uniform:body;
+        int count=group?SDL_arraysize(uniform):SDL_arraysize(body);
+        for(int i=0;i<count;i++){
+            int k=bone(a,names[i]);
+            if(k<0 || k>=a->base)continue;
+            Bone *b=a->bones+k;
+            b->shape.s.x*=scale.x;
+            if(group)b->shape.s.y*=scale.y;
+            b->shape.s.z*=scale.z;
+            b->shaped=true;n++;
+        }
+    }
+    for(int side=0;side<2;side++){
+        TRS d=REST;d.s=scale;
+        n+=contribute(a,"s_hand",side,d);
+        d.s.x=1;
+        for(int j=0;j<SDL_arraysize(arm);j++)n+=contribute(a,arm[j],side,d);
+        d.s=v(scale.x,1,scale.z);
+        for(int j=0;j<SDL_arraysize(leg);j++)n+=contribute(a,leg[j],side,d);
+    }
+    return n;
+}
 static void mapping(Actor *a,Shape *curves,int count,Value sliders,char *text,bool head) {
     char *last=NULL;
     for(char *row=strtok_s(text,"\r\n",&last);row;row=strtok_s(NULL,"\r\n",&last)){
@@ -128,6 +159,19 @@ static void mapping(Actor *a,Shape *curves,int count,Value sliders,char *text,bo
         bool height=!strcmp(key,"cf_a_height");
         if(head)strcpy(base,key);
         else if(height)strcpy(base,"cf_n_height");
+        else if(!strcmp(key,"cf_a_height_aid")){
+            Bone control={.shape=REST};
+            if(apply(&control,s,(float)slider.number,flags,true,false))
+                a->shape_rows+=height_aid(a,control.shape.s);
+            continue;
+        }
+        else if(!strncmp(key,"cf_a_thigh0",11) && (strstr(key,"_blend") || strstr(key,"_aid"))){
+            // Upper and lower thigh controls both contribute to the
+            // middle section. The pelvis supplies a separate upper offset.
+            if(!strncmp(key,"cf_a_thigh01_",13) || !strncmp(key,"cf_a_thigh02_",13))
+                snprintf(base,sizeof(base),"cf_s_%.9s",key+5);
+            else continue;
+        }
         else if(!strncmp(key,"cf_a_",5) && (strstr(key,"bust") || strstr(key,"shoulder") ||
                 strstr(key,"_aid03") || strstr(key,"_blend") || !strcmp(key,"cf_a_farm03"))){
             Bone control={.shape=REST};
@@ -140,7 +184,8 @@ static void mapping(Actor *a,Shape *curves,int count,Value sliders,char *text,bo
         else continue;
         int target=bone(a,base);
         if(target>=0){
-            if(apply(a->bones+target,s,(float)slider.number,flags,height,head))a->shape_rows++;
+            bool absolute=height || !strcmp(key,"cf_a_head");
+            if(apply(a->bones+target,s,(float)slider.number,flags,absolute,head))a->shape_rows++;
         }else if(!head){
             for(int side=0;side<2;side++){
                 char full[144];
