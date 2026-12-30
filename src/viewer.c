@@ -2,12 +2,14 @@
 #include "pose.h"
 #include "desktop.h"
 #include "render.h"
+#include "menu.h"
 #include <SDL3/SDL_main.h>
 #include <windows.h>
 
 typedef struct {
     SDL_Window *window;
     Render render;
+    Menu menu;
     Desktop desktop;
     Loader loader;
     Candidate *active;
@@ -199,6 +201,7 @@ static void drop(Viewer *v,const char *path){
 static void swap(Viewer *v){
     Candidate *c=poll_result(&v->loader);
     if(!c)return;
+    menu_close(&v->menu,&v->render);
     clear_failure(v);
     if(c->error || !render_model(&v->render,&c->actor)){
         const char *reason=c->error?c->error:"图形资源上传失败，保留原角色";
@@ -422,123 +425,159 @@ static bool gallery_event(Viewer *v,SDL_Event *e){
 }
 enum { FOLDER=1,OPEN_CARD,OPEN_OUTFIT,UNDO,PAUSE,BLINK,GAZE,PHYSICS,POSE,RESET_POSE,RESET_CAMERA,
     BACKGROUND,BRIGHTER,DIMMER,WIDER,NARROWER,KEEP,REPORT,RETRY,QUIT_APP,NATURAL,SLOW,REGULAR,FAST,STEP,CARDS,OUTFITS,FAILED,RELOAD,PHOTO,ALPHA_PHOTO,POSE_OPEN,POSE_WRITE,POSE_UNDO,TIMELINE,VMD_OPEN,DESK_TOGGLE,DESK_TOP,DESK_PASS,OUTLINE,RESET_LIGHT,UNLOCK=44,CLIP=50,STYLE=60,SLOT=100,FAILED_SLOT=1200,ITEM=2300 };
-static void option(HMENU menu,int id,const wchar_t *label,bool checked){
-    AppendMenuW(menu,MF_STRING|(checked?MF_CHECKED:0),id,label);
-}
 static void toggle_desktop(Viewer *v){
     if(v->desktop.hwnd){desktop_close(&v->desktop,&v->render);hint(v);}
     else if(v->active){
         status(v,desktop_open(&v->desktop,false)?"左键拖动小窗   ·   主窗口 F8 关闭":"无法建立透明小窗");
     }
 }
-static void menu(Viewer *v){
-    release_input(v,true);
+enum { HOME=-20,LOOKS,PROPS,MOTIONS,PACE,JOINTS,CAMERA,PHOTOS,DESK,OTHER_SLOTS };
+enum { LANGUAGE=49 };
+static void show_page(Viewer *v,int page){
+    Menu *p=&v->menu;
     Motion *m=&v->motion;
-    HMENU menu=CreatePopupMenu();
-    if(v->failed_card){
-        option(menu,FAILED,L"上次加载失败的详情",false);
-        option(menu,RELOAD,L"重新加载失败项",false);
-        if(v->failed_count>1){
-            HMENU other=CreatePopupMenu();
-            for(int i=0;i<v->failed_count;i++){
-                wchar_t label[48];swprintf(label,48,L"装扮 %d",i+1);
-                option(other,FAILED_SLOT+i,label,false);
-            }
-            AppendMenuW(menu,MF_POPUP,(UINT_PTR)other,L"选择失败卡片的其他装扮");
+    Actor *a=v->active?&v->active->actor:NULL;
+    bool en=v->render.english;
+    if(!a && page!=HOME && page!=OTHER_SLOTS)page=HOME;
+    #define PAGE(parent,zh,eng) menu_page(p,page,parent,en?L##eng:L##zh)
+    #define LINK(cmd,zh,eng) menu_add(p,cmd,en?L##eng:L##zh,false,true)
+    #define ROW(cmd,zh,eng,check) menu_add(p,cmd,en?L##eng:L##zh,check,false)
+    switch(page){
+    case HOME:
+        PAGE(0,"菜单","Menu");
+        if(v->root)ROW(CARDS,"角色库","Library",false);
+        if(v->root)ROW(OPEN_CARD,"打开角色卡…","Open card…",false);
+        if(v->failed_card){
+            ROW(FAILED,"加载详情","Load details",false);
+            ROW(RELOAD,"重试","Retry",false);
+            if(v->failed_count>1)LINK(OTHER_SLOTS,"尝试其他装扮","Try another outfit");
         }
-        AppendMenuW(menu,MF_SEPARATOR,0,NULL);
+        if(a){
+            LINK(LOOKS,"角色装扮","Outfits");
+            LINK(MOTIONS,"动作与表情","Motion & expressions");
+            ROW(PHYSICS,"头发与衣摆物理","Hair & cloth physics",m->physics);
+            LINK(JOINTS,"互动与摆姿","Interaction & posing");
+            LINK(CAMERA,"镜头与灯光","Camera & light");
+            LINK(PHOTOS,"拍照","Photo");
+            LINK(DESK,"桌面小窗","Desktop companion");
+            ROW(REPORT,"部件信息","Part details",false);
+            ROW(RETRY,"刷新角色","Reload character",false);
+        }
+        ROW(FOLDER,"选择 KKS 文件夹…","Choose KKS folder…",false);
+        ROW(LANGUAGE,"English","中文",false);
+        ROW(QUIT_APP,"退出","Quit",false);
+        break;
+    case OTHER_SLOTS:case LOOKS:{
+        bool retry=page==OTHER_SLOTS;
+        if(retry)PAGE(HOME,"尝试其他装扮","Try another outfit");
+        else PAGE(HOME,"角色装扮","Outfits");
+        int count=retry?v->failed_count:a->slots;
+        for(int i=0;i<count;i++){
+            wchar_t s[48];swprintf(s,48,en?L"Outfit %d":L"装扮 %d",i+1);
+            menu_add(p,(retry?FAILED_SLOT:SLOT)+i,s,!retry && a->slot==i && !v->active->source.outfit,false);
+        }
+        if(retry)break;
+        ROW(OUTFITS,"服装库","Outfit library",false);
+        ROW(OPEN_OUTFIT,"试穿服装卡…","Try outfit card…",false);
+        if(v->active->source.outfit)ROW(UNDO,"恢复原装","Restore outfit",false);
+        for(int i=0;i<a->ns;i++)if(a->surfaces[i].kind==ACCESSORY){
+            LINK(PROPS,"饰品","Accessories");break;
+        }
+        break;
     }
-    if(v->root)option(menu,CARDS,L"角色库     F2",false);
-    option(menu,OPEN_CARD,L"打开角色卡…",false);
-    if(v->active){
-        Actor *a=&v->active->actor;
-        HMENU clothes=CreatePopupMenu(),clips=CreatePopupMenu(),camera=CreatePopupMenu();
-        for(int i=0;i<a->slots;i++){
-            wchar_t label[48];swprintf(label,48,L"装扮 %d",i+1);
-            option(clothes,SLOT+i,label,i==a->slot && !v->active->source.outfit);
-        }
-        option(clothes,OUTFITS,L"服装库     F3",false);
-        option(clothes,OPEN_OUTFIT,L"试穿服装卡…",false);
-        if(v->active->source.outfit)option(clothes,UNDO,L"恢复原装",false);
-        HMENU items=CreatePopupMenu();
+    case PROPS:{
+        PAGE(LOOKS,"饰品","Accessories");
         int last=-1;
         for(int i=0;i<a->ns;i++){
             Surface *s=a->surfaces+i;
             if(s->kind!=ACCESSORY || s->accessory==last)continue;
-            wchar_t label[72];
+            wchar_t name[72];
             last=s->accessory;
-            swprintf(label,72,L"饰品 %d    ·    类别 %d",last+1,s->category);
-            option(items,ITEM+last,label,!s->hidden);
+            swprintf(name,72,en?L"Accessory %d  ·  %d":L"饰品 %d  ·  %d",last+1,s->category);
+            menu_add(p,ITEM+last,name,!s->hidden,false);
         }
-        if(last>=0)AppendMenuW(clothes,MF_POPUP,(UINT_PTR)items,L"饰品可见性");
-        else DestroyMenu(items);
-        AppendMenuW(menu,MF_POPUP,(UINT_PTR)clothes,L"角色装扮");
-        const wchar_t *names[]={L"站姿 01",L"日常 00",L"日常长循环",L"站姿 02",L"程序待机"};
-        option(clips,NATURAL,L"自然待机",m->automatic);
-        if(v->active->clips[0].tracks && v->active->clips[3].tracks){
-            HMENU styles=CreatePopupMenu();
-            const wchar_t *modes[]={L"中性",L"活泼",L"文静",L"优雅",L"害羞",L"慵懒"};
-            for(int i=0;i<IDLE_STYLES;i++)option(styles,STYLE+i,modes[i],m->automatic && m->style==i);
-            AppendMenuW(clips,MF_POPUP,(UINT_PTR)styles,L"待机节奏与视线");
-        }
+        break;
+    }
+    case MOTIONS:{
+        PAGE(HOME,"动作与表情","Motion & expressions");
+        const wchar_t *zh[]={L"站姿 01",L"日常 00",L"日常长循环",L"站姿 02",L"程序待机"};
+        const wchar_t *eng[]={L"Stand 01",L"Everyday 00",L"Everyday loop",L"Stand 02",L"Procedural idle"};
+        ROW(NATURAL,"自然待机","Auto idle",m->automatic);
+        if(v->active->clips[0].tracks && v->active->clips[3].tracks)LINK(PACE,"待机节奏与视线","Idle style & gaze");
         for(int i=0;i<=NATIVE_CLIPS;i++)if(i==NATIVE_CLIPS || v->active->clips[i].tracks)
-            option(clips,CLIP+i,names[i],!m->automatic && !m->external && m->current==i);
-        AppendMenuW(clips,MF_SEPARATOR,0,NULL);
-        option(clips,SLOW,L"半速",m->speed==.5f);
-        option(clips,REGULAR,L"原速",m->speed==1);
-        option(clips,FAST,L"加速 1.5×",m->speed==1.5f);
-        option(clips,VMD_OPEN,L"打开 VMD 上身动作…",m->external!=NULL);
-        if(duration(v)>0)option(clips,TIMELINE,L"时间轴与区间循环     T",v->timeline);
-        option(clips,STEP,L"下一帧     →",false);
-        option(clips,PAUSE,L"静态姿势     空格",m->paused);
-        option(clips,BLINK,L"自动眨眼",m->blink);
-        option(clips,GAZE,L"跟随视线",m->tracking);
-        AppendMenuW(menu,MF_POPUP,(UINT_PTR)clips,L"待机与表情");
-        option(menu,PHYSICS,L"头发与衣摆物理",m->physics);
-        HMENU pose=CreatePopupMenu();
-        option(pose,POSE,L"摆姿锁定",m->pose);
-        const wchar_t *joints[]={L"释放左臂",L"释放右臂",L"释放左腿",L"释放右腿",L"释放头部"};
-        for(int i=0;i<5;i++)if(m->grip[i].locked)option(pose,UNLOCK+i,joints[i],false);
-        option(pose,RESET_POSE,L"释放所有关节",false);
-        if(v->can_undo)option(pose,POSE_UNDO,L"撤销摆姿     Ctrl+Z",false);
-        AppendMenuW(pose,MF_SEPARATOR,0,NULL);
-        if(!m->external)option(pose,POSE_WRITE,L"保存姿势…",false);
-        option(pose,POSE_OPEN,L"载入姿势…",false);
-        AppendMenuW(menu,MF_POPUP,(UINT_PTR)pose,L"互动与摆姿");
-        option(camera,RESET_CAMERA,L"恢复构图",false);
-        option(camera,KEEP,L"切换角色保留镜头",v->keep);
-        option(camera,WIDER,L"扩大视场角",false);
-        option(camera,NARROWER,L"缩小视场角",false);
-        option(camera,BRIGHTER,L"调亮",false);
-        option(camera,DIMMER,L"调暗",false);
-        option(camera,OUTLINE,L"加深轮廓",v->camera.outline);
-        option(camera,RESET_LIGHT,L"恢复灯光、轮廓与背景",false);
-        option(camera,BACKGROUND,L"切换背景",false);
-        AppendMenuW(menu,MF_POPUP,(UINT_PTR)camera,L"镜头与灯光");
-        HMENU photo=CreatePopupMenu();
-        option(photo,PHOTO,L"保存当前背景 PNG…",false);
-        option(photo,ALPHA_PHOTO,L"保存透明背景 PNG…",false);
-        AppendMenuW(menu,MF_POPUP,(UINT_PTR)photo,L"拍照");
-        HMENU desk=CreatePopupMenu();
-        option(desk,DESK_TOGGLE,L"显示透明小窗     F8",v->desktop.hwnd!=NULL);
+            menu_add(p,CLIP+i,en?eng[i]:zh[i],!m->automatic && !m->external && m->current==i,false);
+        ROW(SLOW,"半速","0.5× speed",m->speed==.5f);
+        ROW(REGULAR,"原速","Normal speed",m->speed==1);
+        ROW(FAST,"加速 1.5×","1.5× speed",m->speed==1.5f);
+        ROW(VMD_OPEN,"打开 VMD 动作…","Open VMD…",m->external!=NULL);
+        if(duration(v)>0)ROW(TIMELINE,"时间轴与循环","Timeline & loop",v->timeline);
+        ROW(STEP,"下一帧","Next frame",false);
+        ROW(PAUSE,"暂停","Pause",m->paused);
+        ROW(BLINK,"自动眨眼","Auto blink",m->blink);
+        ROW(GAZE,"跟随视线","Follow pointer",m->tracking);
+        break;
+    }
+    case PACE:{
+        PAGE(MOTIONS,"待机节奏与视线","Idle style & gaze");
+        const wchar_t *zh[]={L"中性",L"活泼",L"文静",L"优雅",L"害羞",L"慵懒"};
+        const wchar_t *eng[]={L"Neutral",L"Lively",L"Quiet",L"Elegant",L"Shy",L"Relaxed"};
+        for(int i=0;i<IDLE_STYLES;i++)menu_add(p,STYLE+i,en?eng[i]:zh[i],m->automatic && m->style==i,false);
+        break;
+    }
+    case JOINTS:{
+        PAGE(HOME,"互动与摆姿","Interaction & posing");
+        ROW(POSE,"摆姿锁定","Lock pose",m->pose);
+        const wchar_t *zh[]={L"释放左臂",L"释放右臂",L"释放左腿",L"释放右腿",L"释放头部"};
+        const wchar_t *eng[]={L"Free left arm",L"Free right arm",L"Free left leg",L"Free right leg",L"Free head"};
+        for(int i=0;i<5;i++)if(m->grip[i].locked)menu_add(p,UNLOCK+i,en?eng[i]:zh[i],false,false);
+        ROW(RESET_POSE,"释放所有关节","Free all joints",false);
+        if(v->can_undo)ROW(POSE_UNDO,"撤销摆姿","Undo pose",false);
+        if(!m->external)ROW(POSE_WRITE,"保存姿势…","Save pose…",false);
+        ROW(POSE_OPEN,"载入姿势…","Load pose…",false);
+        break;
+    }
+    case CAMERA:
+        PAGE(HOME,"镜头与灯光","Camera & light");
+        ROW(RESET_CAMERA,"恢复构图","Frame character",false);
+        ROW(KEEP,"切换角色保留镜头","Keep camera on switch",v->keep);
+        ROW(WIDER,"扩大视场角","Wider field of view",false);
+        ROW(NARROWER,"缩小视场角","Narrower field of view",false);
+        ROW(BRIGHTER,"调亮","Brighter",false);
+        ROW(DIMMER,"调暗","Dimmer",false);
+        ROW(OUTLINE,"加深轮廓","Darken outlines",v->camera.outline);
+        ROW(RESET_LIGHT,"恢复默认光照与背景","Reset lighting & background",false);
+        ROW(BACKGROUND,"切换背景","Change background",false);
+        break;
+    case PHOTOS:
+        PAGE(HOME,"拍照","Photo");
+        ROW(PHOTO,"保存 PNG…","Save PNG…",false);
+        ROW(ALPHA_PHOTO,"保存透明 PNG…","Save transparent PNG…",false);
+        break;
+    case DESK:
+        PAGE(HOME,"桌面小窗","Desktop companion");
+        ROW(DESK_TOGGLE,"显示透明小窗","Show companion",v->desktop.hwnd!=NULL);
         if(v->desktop.hwnd){
             LONG_PTR style=GetWindowLongPtrW(v->desktop.hwnd,GWL_EXSTYLE);
-            option(desk,DESK_TOP,L"小窗置顶",(style&WS_EX_TOPMOST)!=0);
-            option(desk,DESK_PASS,L"鼠标穿透（主窗口 F8 关闭）",(style&WS_EX_TRANSPARENT)!=0);
+            ROW(DESK_TOP,"置顶","Always on top",(style&WS_EX_TOPMOST)!=0);
+            ROW(DESK_PASS,"鼠标穿透","Click through",(style&WS_EX_TRANSPARENT)!=0);
         }
-        AppendMenuW(menu,MF_POPUP,(UINT_PTR)desk,L"桌面小窗");
-        option(menu,REPORT,L"部件信息",false);
-        option(menu,RETRY,L"刷新当前角色",false);
+        break;
     }
-    AppendMenuW(menu,MF_SEPARATOR,0,NULL);
-    option(menu,FOLDER,L"选择 KKS 文件夹…",false);
-    option(menu,QUIT_APP,L"退出",false);
-    HWND hwnd=SDL_GetPointerProperty(SDL_GetWindowProperties(v->window),SDL_PROP_WINDOW_WIN32_HWND_POINTER,NULL);
-    POINT p;GetCursorPos(&p);
-    int id=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,p.x,p.y,0,hwnd,NULL);
-    DestroyMenu(menu);
+    #undef PAGE
+    #undef LINK
+    #undef ROW
+    menu_draw(p,&v->render,v->w,v->h);
+}
+static void open_menu(Viewer *v,float x,float y){
+    release_input(v,true);
+    v->menu.anchor_x=(int)x;v->menu.anchor_y=(int)y;
+    show_page(v,HOME);
+}
+static void command(Viewer *v,int id){
+    Motion *m=&v->motion;
     Camera *c=&v->camera;
-    if(id>=ITEM)toggle_accessory(&v->active->actor,id-ITEM);
+    if(id==LANGUAGE)switch_language(v);
+    else if(id>=ITEM)toggle_accessory(&v->active->actor,id-ITEM);
     else if(id>=FAILED_SLOT)enqueue(v,v->failed_card,id-FAILED_SLOT,NULL);
     else if(id>=SLOT)dress(v,id-SLOT);
     else if(id>=STYLE){idle_style(m,id-STYLE,17);hint(v);}
@@ -608,6 +647,27 @@ static void menu(Viewer *v){
     }
 }
 static void event(Viewer *v,SDL_Event *e) {
+    if(v->menu.page){
+        if(e->type==SDL_EVENT_DROP_FILE || e->type==SDL_EVENT_USER || e->type==SDL_EVENT_WINDOW_FOCUS_LOST){
+            menu_close(&v->menu,&v->render);
+        }else if(e->type==SDL_EVENT_MOUSE_WHEEL || e->type==SDL_EVENT_MOUSE_MOTION ||
+                 e->type==SDL_EVENT_MOUSE_BUTTON_DOWN || e->type==SDL_EVENT_MOUSE_BUTTON_UP ||
+                 e->type==SDL_EVENT_KEY_DOWN){
+            int id=menu_input(&v->menu,e);
+            if(id==MENU_BACK)show_page(v,v->menu.parent);
+            else if(id<=OTHER_SLOTS)show_page(v,id);
+            else if(id==MENU_CLOSE)menu_close(&v->menu,&v->render);
+            else if(id>0){
+                int page=v->menu.page,scroll=v->menu.scroll;
+                bool keep=id==LANGUAGE || id==BRIGHTER || id==DIMMER || id==WIDER || id==NARROWER ||
+                    id==OUTLINE || id==PHYSICS || id==GAZE || id==BLINK || id==STEP || id>=ITEM;
+                if(!keep)menu_close(&v->menu,&v->render);
+                command(v,id);
+                if(keep){show_page(v,page);v->menu.scroll=scroll;v->menu.dirty=true;}
+            }
+            return;
+        }
+    }
     if(v->gallery.dir && gallery_event(v,e))return;
     switch(e->type){
     case SDL_EVENT_QUIT:case SDL_EVENT_WINDOW_CLOSE_REQUESTED:v->quit=true;break;
@@ -635,7 +695,7 @@ static void event(Viewer *v,SDL_Event *e) {
         v->camera.distance=clampf(v->camera.distance*expf(-e->wheel.y*.1f),.32f,12);
         break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
-        if(e->button.button==SDL_BUTTON_RIGHT){menu(v);break;}
+        if(e->button.button==SDL_BUTTON_RIGHT){open_menu(v,e->button.x,e->button.y);break;}
         if(e->button.button==SDL_BUTTON_MIDDLE)v->pan=true;
         if(e->button.button!=SDL_BUTTON_LEFT)break;
         if(!v->active){
@@ -649,7 +709,7 @@ static void event(Viewer *v,SDL_Event *e) {
             case START_FOLDER:browse(v,true,false);break;
             case START_CARD:browse(v,false,false);break;
             case START_LIBRARY:open_gallery(v,false,false);break;
-            case START_MENU:menu(v);break;
+            case START_MENU:open_menu(v,e->button.x,e->button.y);break;
             }
             break;
         }
@@ -730,9 +790,11 @@ static bool frame(Viewer *v,float dt){
         desktop_close(&v->desktop,&v->render);
         status(v,"小窗绘制失败，已恢复普通模式");
     }
+    menu_draw(&v->menu,&v->render,v->w,v->h);
     return render_frame(&v->render,v->active?&v->active->actor:NULL,v->camera,NULL,0,0);
 }
 static void shutdown_viewer(Viewer *v){
+    menu_close(&v->menu,&v->render);
     loader_cancel(&v->loader,true);
     vmd_free(&v->vmd);
     gallery_free(&v->gallery);

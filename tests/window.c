@@ -42,6 +42,41 @@ static void benchmark(Viewer *v){
     v->motion=saved;play(a,&v->motion,v->active->clips,0,false);
     free(pixels);
 }
+static void click_ui(Viewer *v,int button,float x,float y){
+    SDL_Event e={.type=SDL_EVENT_MOUSE_BUTTON_DOWN};
+    e.button.button=button;e.button.x=x;e.button.y=y;event(v,&e);
+    e.type=SDL_EVENT_MOUSE_BUTTON_UP;event(v,&e);
+}
+static void menu_choose(Viewer *v,int action){
+    Menu *p=&v->menu;
+    for(int i=0;i<p->count;i++)if(p->rows[i].command==action){
+        assert(i>=p->scroll && i<p->scroll+p->visible);
+        click_ui(v,SDL_BUTTON_LEFT,p->x+52,p->y+MENU_TOP+(i-p->scroll)*MENU_ROW+16);
+        return;
+    }
+    assert(0);
+}
+static void menu_test(Viewer *v){
+    click_ui(v,SDL_BUTTON_RIGHT,v->w-1,v->h-1);
+    assert(v->menu.page==HOME && v->render.overlay && v->menu.x+MENU_W<=v->w);
+    menu_choose(v,LANGUAGE);assert(v->render.english && !wcscmp(v->menu.title,L"Menu"));
+    menu_choose(v,LANGUAGE);assert(!v->render.english);
+    if(v->active){
+        float t=v->motion.time;
+        menu_choose(v,MOTIONS);assert(v->menu.page==MOTIONS);
+        assert(frame(v,1.f/60) && v->motion.time!=t);
+        bool old=v->motion.blink;menu_choose(v,BLINK);assert(old!=v->motion.blink);
+        menu_choose(v,BLINK);assert(old==v->motion.blink);
+        click_ui(v,SDL_BUTTON_LEFT,v->menu.x+18,v->menu.y+24);
+        assert(v->menu.page==HOME);
+        menu_choose(v,LOOKS);assert(v->menu.page==LOOKS);
+        menu_draw(&v->menu,&v->render,420,400);
+        assert(v->menu.h<=380);
+    }
+    click_ui(v,SDL_BUTTON_LEFT,0,0);
+    assert(!v->menu.page && !v->render.overlay && !v->orbit && v->drag<0);
+    puts("client menu: bounds, language, outside dismiss verified");
+}
 int main(int argc,char **argv){
     if(argc<3)return 2;
     Viewer v={0};
@@ -63,6 +98,7 @@ int main(int argc,char **argv){
     v.render.english=false;restore_language(&v);assert(v.render.english);
     switch_language(&v);assert(!v.render.english);
     SDL_free(v.settings);v.settings=NULL;
+    menu_test(&v);
     select_root(&v,"missing",false);assert(!v.root);
     SDL_asprintf(&v.settings,"%skks-window.exe/invalid.ini",SDL_GetBasePath());
     select_root(&v,argv[1],true);
@@ -88,6 +124,7 @@ int main(int argc,char **argv){
     Uint64 loaded=SDL_GetTicksNS();
     printf("drop to preview submitted=%.1f, request through model submission=%.1f ms\n",
         (preview-start)/1e6,(loaded-preview)/1e6);
+    menu_test(&v);
     benchmark(&v);
     char *last=recent_selection(&v,false,NULL);
     assert(last && !strcmp(last,argv[2]));SDL_free(last);
