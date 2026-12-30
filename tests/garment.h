@@ -70,6 +70,7 @@ static int garment_test(const char *root,const char *dir,int index,int slot,bool
             for(int j=0;j<3;j++)garment_probe(root,&db,&mods,&refs,slot,(id==1?200:210)+j,integer(item(o.sub,j),-1),-1);
     }
     if(extras){
+        garment_probe(root,&db,&mods,&refs,slot,100,integer(member(c.face,"headId"),-1),-1);
         garment_probe(root,&db,&mods,&refs,slot,104,piece_id(c.hair,3),-1);
         garment_probe(root,&db,&mods,&refs,slot,406,integer(member(c.face,"eyebrowId"),0),-1);
         garment_probe(root,&db,&mods,&refs,slot,412,integer(member(c.face,"eyelineUpId"),0),-1);
