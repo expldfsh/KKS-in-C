@@ -43,14 +43,13 @@ static bool apply(Bone *b,Shape *s,float value,const int flags[9],bool absolute_
     }
     b->shape.t=add(b->shape.t,v(t[0],t[1],t[2]));
     if(flags[3] || flags[4] || flags[5]){
-        V4 turn=angles(r[0],r[1],r[2]);
+        for(int i=0;i<3;i++)if(flags[3+i])s->euler[i]=r[i];
         if(head){
             V4 rest=b->rest.r;
             V4 undo={-rest.x,-rest.y,-rest.z,rest.w};
             // Preserve axes from previous rows of the same facial pivot.
-            for(int i=0;i<3;i++)if(flags[3+i])s->euler[i]=r[i];
             b->shape.r=qmul(undo,angles(s->euler[0],s->euler[1],s->euler[2]));
-        }else b->shape.r=qmul(b->shape.r,turn);
+        }else b->shape.r=qmul(b->shape.r,angles(r[0],r[1],r[2]));
     }
     b->shape.s.x*=scale[0];b->shape.s.y*=scale[1];b->shape.s.z*=scale[2];
     b->shaped=true;
@@ -153,7 +152,58 @@ static int height_aid(Actor *a,V3 scale){
     }
     return n;
 }
+// Garment roots are eight sectors around the waist. Two translation
+// controls and a local flare angle feed each sector before simulation.
+typedef struct {
+    V3 offset[8][2],front,rear;
+    float angle[8],width,depth,back;
+    bool active[8];
+} Skirt;
+static void skirt_control(Skirt *sk,Shape *s,const int flags[9],V3 delta){
+    const char *key=s->name+8; // cf_a_sk_
+    if(!strcmp(key,"thigh01_sx"))sk->width=s->euler[0];
+    else if(!strcmp(key,"thigh01_sz"))sk->depth=s->euler[0];
+    else if(!strcmp(key,"berry"))sk->front=delta;
+    else if(!strcmp(key,"siri")){
+        if(flags[3])sk->back=s->euler[0];
+        else sk->rear=delta;
+    }else if(strlen(key)==5 && key[0]=='0' && key[1]>='0' && key[1]<='7' &&
+             key[2]=='_' && key[3]=='0' && (key[4]=='0' || key[4]=='1')){
+        int i=key[1]-'0',j=key[4]-'0';
+        sk->active[i]=true;
+        if(flags[0])sk->offset[i][j].x=delta.x;
+        if(flags[2])sk->offset[i][j].z=delta.z;
+        if(j)sk->angle[i]=s->euler[0]+s->euler[2];
+    }
+}
+static void fit_skirt(Actor *a,const Skirt *sk){
+    for(int i=0;i<8;i++)if(sk->active[i]){
+        int sector=i<=4?i:8-i;
+        float side=i<=4?1.f:-1.f;
+        TRS d=REST;
+        d.t=add(sk->offset[i][0],sk->offset[i][1]);
+        float tilt=sk->angle[i];
+        if(sector==2){
+            d.t.x+=side*(.5f*sk->rear.x-sk->front.x);
+            tilt+=sk->width;
+        }else{
+            bool rear=sector>2;
+            V3 offset=rear?sk->rear:sk->front;
+            d.t.z+=offset.z;
+            if(rear)tilt+=sk->back;
+            if(sector%2){
+                d.t.x+=side*(rear?1.f:-.5f)*offset.x;
+                tilt+=.6f*(sk->width+sk->depth);
+            }else tilt+=sk->depth;
+        }
+        d.r=axis(v(1,0,0),tilt);
+        char name[32];
+        snprintf(name,sizeof(name),"cf_d_sk_%02d_00",i);
+        a->shape_rows+=accumulate(a,name,d);
+    }
+}
 static void mapping(Actor *a,Shape *curves,int count,Value sliders,char *text,bool head) {
+    Skirt skirt={0};
     float hip_width=0,hip_depth=0,hip_offset=0;
     char *last=NULL;
     for(char *row=strtok_s(text,"\r\n",&last);row;row=strtok_s(NULL,"\r\n",&last)){
@@ -174,6 +224,12 @@ static void mapping(Actor *a,Shape *curves,int count,Value sliders,char *text,bo
             Bone control={.shape=REST};
             if(apply(&control,s,(float)slider.number,flags,true,false))
                 a->shape_rows+=height_aid(a,control.shape.s);
+            continue;
+        }
+        else if(!strncmp(key,"cf_a_sk_",8)){
+            Bone control={.shape=REST};
+            if(apply(&control,s,(float)slider.number,flags,false,false))
+                skirt_control(&skirt,s,flags,control.shape.t);
             continue;
         }
         else if(!strncmp(key,"cf_a_thigh0",11) && (strstr(key,"_blend") || strstr(key,"_aid"))){
@@ -221,7 +277,9 @@ static void mapping(Actor *a,Shape *curves,int count,Value sliders,char *text,bo
             }
         }
     }
-    if(!head)for(int side=0;side<2;side++){
+    if(head)return;
+    fit_skirt(a,&skirt);
+    for(int side=0;side<2;side++){
         int i=bone(a,side?"cf_s_siri_R":"cf_s_siri_L");
         if(i<0 || i>=a->base)continue;
         Bone *b=a->bones+i;
