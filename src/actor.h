@@ -8,7 +8,9 @@ enum { BODY, FACE, HAIR, CLOTH, EYELINE, WHITE, IRIS, BROW, ACCESSORY };
 typedef struct {
     char name[128];
     int parent;
-    TRS rest,pose;
+    TRS rest,pose,adjust;
+    float length;
+    bool modified;
     Mat world;
     uint32_t path;
     bool dynamic,weighted;
@@ -25,12 +27,14 @@ typedef struct {
     Bone *bones;
     Surface *surfaces;
     size_t texture_bytes;
-    int nb,base,ns,slots,slot,missing,custom,conflicts,nv,ni;
+    int nb,base,ns,slots,slot,missing,custom,conflicts,modifiers,ignored,nv,ni;
     V3 skin;
     char report[512];
 } Actor;
 
 int bone(const Actor *a,const char *name);
+void abmx(Actor *a,Value plugins);
+void customize_pose(Actor *a);
 void world_pose(Actor *a);
 void actor_free(Actor *a);
 bool assemble_job(Actor *a,const char *root,const Catalog *db,Card *card,int slot,Outfit *override,

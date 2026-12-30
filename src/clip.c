@@ -129,5 +129,6 @@ void sample(Actor *a,const Clip *c,float time) {
             else pose->s=lerp(p,q,f-left);
         }
     }
+    customize_pose(a);
     world_pose(a);
 }

@@ -261,6 +261,8 @@ static bool build_actor(Build *job,Outfit *override){
         ctx.accessory=(int)i;
         piece(&ctx,cat,integer(member(spec,"id"),-1),ACCESSORY,parent,spec);
     }
+    abmx(a,card->plugins);
+    customize_pose(a);
     world_pose(a);
     return !cancelled(&ctx);
 }
