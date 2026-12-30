@@ -13,6 +13,16 @@ int main(int argc,char **argv){
     int result=1;
     if(!SDL_Init(SDL_INIT_VIDEO) || !render_open(&r,NULL))goto done;
     printf("driver: %s samples=%d\n",SDL_GetGPUDeviceDriver(r.gpu),1<<r.samples);
+    if(!strcmp(argv[2],"overlay")){
+        uint8_t tex[]={255,0,0,128},pixels[64*64*4];
+        render_overlay(&r,(Image){1,1,4,sizeof(tex),tex},(SDL_FRect){.25f,.25f,.5f,.5f});
+        if(render_frame(&r,NULL,camera_default(),pixels,64,64)){
+            const uint8_t *mid=pixels+(32*64+32)*4;
+            if(mid[0]>pixels[0] && abs(mid[1]*2-pixels[1])<4 && pixels[0]>200 && mid[3]==255)result=0;
+        }
+        render_overlay(&r,(Image){0},(SDL_FRect){0});
+        goto done;
+    }
     if(!strcmp(argv[2],"empty") || !strcmp(argv[2],"ready")){
         r.english=atoi(argv[3])!=0;
         welcome(&r,!strcmp(argv[2],"ready"),"",(Bytes){0});

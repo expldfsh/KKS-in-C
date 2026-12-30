@@ -19,7 +19,7 @@ typedef struct {
     SDL_GPUDevice *gpu;
     SDL_Window *window;
     SDL_GPUTextureFormat format;
-    SDL_GPUGraphicsPipeline *pipeline,*translucent;
+    SDL_GPUGraphicsPipeline *pipeline,*translucent,*composite;
     SDL_GPUSampler *sampler;
     SDL_GPUTexture *depth,*white,*panel,*msaa;
     SDL_GPUSampleCount samples;
@@ -27,9 +27,11 @@ typedef struct {
     Model model;
     bool gallery,timeline,english;
     float progress,mark_in,mark_out;
-    SDL_GPUTexture *swatches;
+    SDL_GPUTexture *swatches,*overlay;
+    SDL_FRect overlay_rect;
 } Render;
 
+void render_overlay(Render *r,Image image,SDL_FRect rect);
 void render_panel(Render *r,Image panel);
 void gallery_show(Render *r,const Gallery *g);
 float panel_scale(bool gallery,int w,int h);

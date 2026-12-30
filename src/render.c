@@ -3,6 +3,10 @@
 #include "skin.spv.h"
 #include "toon.dxil.h"
 #include "toon.spv.h"
+#include "quad.spv.h"
+#include "quad.dxil.h"
+#include "composite.spv.h"
+#include "composite.dxil.h"
 
 Camera camera_default(void) {
     return (Camera){.target={0,.88f,0},.distance=3.6f,.fov=31,.light=1};
@@ -40,6 +44,31 @@ static SDL_GPUShader *shader(Render *r,bool vertex){
     };
     return SDL_CreateGPUShader(r->gpu,&info);
 }
+static bool overlay_pipeline(Render *r,SDL_GPUColorTargetDescription *target){
+    bool spv=SDL_GetGPUShaderFormats(r->gpu)&SDL_GPU_SHADERFORMAT_SPIRV;
+    SDL_GPUShaderCreateInfo shader_info={
+        .code=spv?quad_spv:quad_dxil,.code_size=spv?sizeof(quad_spv):sizeof(quad_dxil),
+        .format=spv?SDL_GPU_SHADERFORMAT_SPIRV:SDL_GPU_SHADERFORMAT_DXIL,
+        .stage=SDL_GPU_SHADERSTAGE_VERTEX,.entrypoint="main",.num_uniform_buffers=1
+    };
+    SDL_GPUShader *vs=SDL_CreateGPUShader(r->gpu,&shader_info);
+    shader_info.code=spv?composite_spv:composite_dxil;
+    shader_info.code_size=spv?sizeof(composite_spv):sizeof(composite_dxil);
+    shader_info.num_uniform_buffers=0;shader_info.num_samplers=1;
+    shader_info.stage=SDL_GPU_SHADERSTAGE_FRAGMENT;
+    SDL_GPUShader *ps=SDL_CreateGPUShader(r->gpu,&shader_info);
+    SDL_GPUGraphicsPipelineCreateInfo info={
+        .vertex_shader=vs,.fragment_shader=ps,
+        .primitive_type=SDL_GPU_PRIMITIVETYPE_TRIANGLESTRIP,
+        .rasterizer_state={.enable_depth_clip=true},
+        .depth_stencil_state={.compare_op=SDL_GPU_COMPAREOP_ALWAYS},
+        .target_info={.color_target_descriptions=target,.num_color_targets=1}
+    };
+    if(vs && ps)r->composite=SDL_CreateGPUGraphicsPipeline(r->gpu,&info);
+    if(vs)SDL_ReleaseGPUShader(r->gpu,vs);
+    if(ps)SDL_ReleaseGPUShader(r->gpu,ps);
+    return r->composite!=NULL;
+}
 static bool pipeline(Render *r){
     SDL_GPUShader *vs=shader(r,true),*ps=shader(r,false);
     SDL_GPUVertexBufferDescription layout={.pitch=sizeof(Vertex)};
@@ -76,7 +105,7 @@ static bool pipeline(Render *r){
     }
     if(vs)SDL_ReleaseGPUShader(r->gpu,vs);
     if(ps)SDL_ReleaseGPUShader(r->gpu,ps);
-    return r->pipeline && r->translucent;
+    return r->pipeline && r->translucent && overlay_pipeline(r,&color);
 }
 static SDL_GPUTexture *texture(Render *r,int w,int h,SDL_GPUTextureFormat fmt,SDL_GPUTextureUsageFlags usage){
     SDL_GPUTextureCreateInfo info={.type=SDL_GPU_TEXTURETYPE_2D,.format=fmt,.usage=usage,
@@ -142,6 +171,8 @@ void render_close(Render *r){
     release(r,&r->model);
     if(r->depth)SDL_ReleaseGPUTexture(r->gpu,r->depth);
     if(r->msaa)SDL_ReleaseGPUTexture(r->gpu,r->msaa);
+    if(r->overlay)SDL_ReleaseGPUTexture(r->gpu,r->overlay);
+    if(r->composite)SDL_ReleaseGPUGraphicsPipeline(r->gpu,r->composite);
     if(r->panel)SDL_ReleaseGPUTexture(r->gpu,r->panel);
     if(r->swatches)SDL_ReleaseGPUTexture(r->gpu,r->swatches);
     if(r->white)SDL_ReleaseGPUTexture(r->gpu,r->white);
@@ -212,16 +243,35 @@ fail:
     return false;
 }
 
-void render_panel(Render *r,Image panel){
-    if(r->panel)SDL_ReleaseGPUTexture(r->gpu,r->panel);
-    r->panel=NULL;
+static void replace_texture(Render *r,SDL_GPUTexture **slot,Image panel){
+    if(*slot)SDL_ReleaseGPUTexture(r->gpu,*slot);
+    *slot=NULL;
     if(!panel.pixels)return;
     SDL_GPUCommandBuffer *cmd=SDL_AcquireGPUCommandBuffer(r->gpu);
     if(!cmd)return;
     SDL_GPUCopyPass *pass=SDL_BeginGPUCopyPass(cmd);
-    r->panel=upload_image(r,pass,panel);
+    *slot=upload_image(r,pass,panel);
     SDL_EndGPUCopyPass(pass);
     SDL_SubmitGPUCommandBuffer(cmd);
+}
+void render_panel(Render *r,Image panel){
+    replace_texture(r,&r->panel,panel);
+}
+void render_overlay(Render *r,Image image,SDL_FRect rect){
+    r->overlay_rect=rect;
+    replace_texture(r,&r->overlay,image);
+}
+static void composite(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPUTexture *target){
+    SDL_GPUColorTargetInfo color={.texture=target,.load_op=SDL_GPU_LOADOP_LOAD,.store_op=SDL_GPU_STOREOP_STORE};
+    SDL_GPURenderPass *pass=SDL_BeginGPURenderPass(cmd,&color,1,NULL);
+    SDL_BindGPUGraphicsPipeline(pass,r->composite);
+    SDL_GPUTextureSamplerBinding map={r->overlay,r->sampler};
+    SDL_BindGPUFragmentSamplers(pass,0,&map,1);
+    SDL_FRect b=r->overlay_rect;
+    float rect[]={b.x*2-1,1-b.y*2,b.w*2,-b.h*2};
+    SDL_PushGPUVertexUniformData(cmd,0,rect,sizeof(rect));
+    SDL_DrawGPUPrimitives(pass,4,1,0,0);
+    SDL_EndGPURenderPass(pass);
 }
 static bool palette(Render *r,SDL_GPUCommandBuffer *cmd,const Actor *a){
     Model *m=&r->model;
@@ -341,6 +391,8 @@ bool render_frame(Render *r,const Actor *a,Camera cam,void *capture,int width,in
             bar(r,cmd,target,3,x+(int)(n*r->mark_out)-k,y-3*k,2*k,6*k);
         bar(r,cmd,target,2,x+(int)(n*r->progress)-k,y-3*k,2*k,6*k);
     }
+    // Keep menus out of photos and the transparent desktop companion.
+    if(r->overlay && (!capture || !r->window))composite(r,cmd,target);
     if(!capture)return SDL_SubmitGPUCommandBuffer(cmd);
     SDL_GPUTransferBuffer *buf=transfer(r,w*h*4,true);
     if(!buf){SDL_CancelGPUCommandBuffer(cmd);SDL_ReleaseGPUTexture(r->gpu,target);return false;}
