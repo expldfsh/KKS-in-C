@@ -83,7 +83,7 @@ typedef struct {
     int spring_roots,spring_edits,uv_edits,float_edits,reduced,reused,retries;
     V3 skin;
     bool legacy;
-    int blink_meshes;
+    int blink_meshes,hair_pivots;
     float eyelids[2],rest_lids,brow,rest_brow;
     bool hide_eye_glint,no_blink;
     V3 eye_look,lid_correction;

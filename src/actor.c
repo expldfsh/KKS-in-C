@@ -361,6 +361,34 @@ static void place_accessory(Actor *a,const Prefab *p,const int *map,Value move){
                    vector(item(move,k+1),ZERO),vector(item(move,k+2),ONE));
     }
 }
+// The front length slider addresses only the serialized length pivots.
+// These offsets are absolute local Y assignments relative to the component's
+// captured base, not a scale on the complete hairstyle.
+static void hair_length(Actor *a,Prefab *p,const int *map,Value spec){
+    float rate=unit_value(member(spec,"length"),0);
+    if(!rate)return;
+    for(int j=0;j<p->count;j++){
+        Array parts=array(field(fields(p->u,p->j[j].go),"m_Component"));
+        while(parts.n){
+            Object *o=object(p->u,pointer(next_field(&parts)));
+            if(!o || o->type->id!=114)continue;
+            Field f=fields(p->u,o);
+            if(!field(f,"addLength").node)continue;
+            Array refs=array(field(f,"trfLength")),base=array(field(f,"baseLength"));
+            float offset=real(field(f,"addLength"))*rate;
+            if(refs.n!=base.n || refs.n>p->count || !(fabsf(offset)<1))continue;
+            for(int k=0;k<refs.n;k++){
+                int index=joint_id(p,pointer(element(refs,k)));
+                if(index<0 || map[index]<a->base)continue;
+                float y=real(element(base,k))+offset;
+                if(!(fabsf(y)<2))continue;
+                Bone *b=&a->bones[map[index]];
+                b->rest.t.y=b->pose.t.y=y;
+                a->hair_pivots++;
+            }
+        }
+    }
+}
 static Field face_controller(Prefab *p){
     for(int i=0;i<p->count;i++){
         Array parts=array(field(fields(p->u,p->j[i].go),"m_Component"));
@@ -407,7 +435,11 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
     if(kind<0){a->base=a->nb;read_colliders(a,&p,map);goto done;}
     if(kind==HAIR || kind==ACCESSORY || kind==CLOTH){
         Editor *e=ctx->override && kind!=HAIR?&ctx->trial_editor:&ctx->editor;
+        if(kind==HAIR)hair_length(a,&p,map,spec);
         read_dynamics(a,&p,map,e->dynamics,e->standalone?-1:a->slot,kind==ACCESSORY?ctx->accessory:-1);
+        if(kind!=CLOTH && integer(member(spec,"noShake"),0)){
+            for(int i=0;i<p.count;i++)if(map[i]>=a->base)a->bones[map[i]].dynamic=false;
+        }
     }
     Field controller=kind==FACE?face_controller(&p):(Field){0};
     if(controller.node)a->lid_correction=v(clampf(real(field(controller,"EyeLookUpCorrect")),0,1),

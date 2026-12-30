@@ -12,7 +12,7 @@ static int actor_test(const char *root,const char *path,int slot,const char *tri
     printf("textureBytes=%zu shared=%d budget=%zu\n",a.texture_bytes,a.reused,a.texture_limit);
     int copies=0;
     for(int i=0;i<a.ns;i++)copies+=a.surfaces[i].copy;
-    printf("restLids=%f blinkMeshes=%d materialCopies=%d\n",a.rest_lids,a.blink_meshes,copies);
+    printf("restLids=%f blinkMeshes=%d materialCopies=%d hairPivots=%d\n",a.rest_lids,a.blink_meshes,copies,a.hair_pivots);
     for(int i=0;i<a.ns;i++){
         Surface s=a.surfaces[i];
         Mesh m=s.mesh;
