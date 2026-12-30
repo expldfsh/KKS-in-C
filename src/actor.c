@@ -272,6 +272,10 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
     int type=kind==ACCESSORY?2:kind==CLOTH?1:kind==HAIR?3:4;
     int slot=type==2?ctx->accessory:type==1?ctx->clothing:type==3?ctx->hair:0;
     Editor *active_editor=ctx->override && type<=2?&ctx->trial_editor:&ctx->editor;
+    // Hair meshes can be mounted in accessory slots without any explicit
+    // shader edit. Keep the accessory slot, tint and visibility semantics.
+    if(style==ACCESSORY && !strncmp(j->name,"cf_hair_",8) && s->mask.pixels)
+        s->shader=SHADER_HAIR;
     bool show=editor_apply(active_editor,a,s,material_name,type,slot);
     s->lens=kind==ACCESSORY && SDL_strcasestr(j->name,"glasses_lends");
     bool decal=kind==ACCESSORY && !s->edited && !s->lens &&

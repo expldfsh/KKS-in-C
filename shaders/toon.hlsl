@@ -111,15 +111,24 @@ float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
         if(trim.w>0)albedo=lerp(albedo,trim.rgb,m.a);
         tone=lerp(float3(.93,.83,.85),1,smoothstep(-.65,-.05,light));
     }else if(kind==2 || style.x==1){
-        if(kind==2 && trim.w>0)clip(m.a-.38);
-        albedo=kind==2 && !style.w?lerp(color.rgb,secondary.rgb,.46):color.rgb;
+        if(trim.w>0){
+            if(!blendAlpha && !opaque)clip(m.a-.38);
+            // Hair masks put the root in G and the ends in B. R is often
+            // 1 across the entire strand and is not an additional dye.
+            if(!style.w){
+                albedo=lerp(albedo,secondary.rgb,m.g);
+                albedo=lerp(albedo,trim.rgb,m.b);
+            }
+        }
         if(secondary.w>0){
             if(!blendAlpha && !opaque)clip(t.a-properties.x);
             albedo*=t.rgb;
         }
-        tone=lerp(float3(.69,.64,.72),1,shade);
-        float glossBand=dot(n,normalize(float3(.12,.38,.92)));
-        if(!skinAndView.w)albedo+=lerp(.11,.045,style.w)*pow(saturate(glossBand),24);
+        tone=lerp(float3(.66,.59,.78),1,smoothstep(-.05,.22,light));
+        float3 axis=normalize(eye+float3(-.18,.62,0));
+        float band=pow(saturate(1-abs(dot(n,float3(0,1,0))-axis.y)),14);
+        float gloss=band*smoothstep(.2,.9,facing)*smoothstep(.05,.75,light);
+        if(!skinAndView.w)albedo+=float3(.92,.92,1)*lerp(.19,.048,style.w)*gloss;
     }else if(kind==3 || kind==8){
         if(kind==3 && layers.y<0){
             clip(over.a-properties.x);
