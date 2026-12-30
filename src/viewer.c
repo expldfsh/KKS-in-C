@@ -12,6 +12,8 @@ typedef struct {
     Menu menu;
     Loader loader;
     Candidate *active;
+    Wear requested_wear;
+    int wear_serial;
     char *failed_card,*failed_outfit;
     int failed_slot,failed_count;
     char failure[896];
@@ -337,6 +339,11 @@ enum { FOLDER=1,OPEN_CARD,OPEN_OUTFIT,UNDO,BLINK,PHYSICS,RESET_CAMERA,
     RESET_LIGHT,LANGUAGE,WEAR_FULL,WEAR_HALF,WEAR_OFF,WEAR_LAYER,EYE_MODE=WEAR_LAYER+LAYER_COUNT,
     CLIP=EYE_MODE+EYES_COUNT,SLOT=CLIP+STAND_COUNT+1,FAILED_SLOT=SLOT+1100,ITEM=FAILED_SLOT+1100 };
 enum { HOME=-20,LOOKS,WEAR_PAGE,PROPS,MOTIONS,STANDS,EYE_POSES,CAMERA,BACKGROUND,OTHER_SLOTS };
+// The menu stays open during assembly. Compose consecutive clicks on
+// the latest request, discarding it on cancellation or a different load.
+static bool changing_wear(Viewer *v){
+    return busy(&v->loader) && v->wear_serial==SDL_GetAtomicInt(&v->loader.serial);
+}
 static void show_page(Viewer *v,int page){
     Menu *p=&v->menu;
     Motion *m=&v->motion;
@@ -391,7 +398,8 @@ static void show_page(Viewer *v,int page){
     }
     case WEAR_PAGE:{
         PAGE(LOOKS,"穿着状态","Clothing state");
-        Wear w=a->wear;
+        bool pending=changing_wear(v);
+        Wear w=pending?v->requested_wear:a->wear;
         ROW(WEAR_FULL,"全穿","Fully dressed",!w.half && !w.off);
         ROW(WEAR_HALF,"半穿","Half dressed",w.half==ALL_LAYERS);
         ROW(WEAR_OFF,"全脱","Remove all clothing",w.off==ALL_LAYERS);
@@ -402,7 +410,9 @@ static void show_page(Viewer *v,int page){
         for(int i=0;i<LAYER_COUNT;i++){
             unsigned bit=1u<<i;
             if(!((a->configured|a->garments)&bit))continue;
-            const wchar_t *state=w.off&bit?(en?L"Off":L"脱下"):
+            unsigned changed=(w.off^a->wear.off)|(w.half^a->wear.half);
+            const wchar_t *state=pending && (changed&bit)?L"…":
+                w.off&bit?(en?L"Off":L"脱下"):
                 a->partial&bit?(en?L"Half":L"半穿"):
                 a->garments&bit?(en?L"On":L"穿上"):(en?L"Auto":L"自动");
             wchar_t label[48];swprintf(label,48,L"%ls   ·   %ls",names[i][en],state);
@@ -471,6 +481,9 @@ static void show_page(Viewer *v,int page){
     menu_draw(p,&v->render,v->w,v->h);
 }
 static void refresh_menu(Viewer *v){
+    // These two pages hold stable camera pointers. Async model completion
+    // must not release a slider or color picker while the button is down.
+    if(menu_dragging(&v->menu) && (v->menu.page==CAMERA || v->menu.page==BACKGROUND))return;
     if(v->menu.page)show_page(v,v->menu.page);
 }
 static void toggle_menu(Viewer *v,float x,float y){
@@ -486,7 +499,7 @@ static void toggle_menu(Viewer *v,float x,float y){
 }
 static void change_wear(Viewer *v,int id){
     Request *q=&v->active->source;
-    Wear w=q->wear;
+    Wear w=changing_wear(v)?v->requested_wear:q->wear;
     if(id==WEAR_FULL)w=(Wear){0};
     else if(id==WEAR_HALF)w=(Wear){ALL_LAYERS,0};
     else if(id==WEAR_OFF)w=(Wear){0,ALL_LAYERS};
@@ -497,9 +510,11 @@ static void change_wear(Viewer *v,int id){
         else if((v->active->actor.has_half&bit) && !(w.half&bit))w.half|=bit;
         else{w.half&=~bit;w.off|=bit;}
     }
-    if(request_wear(&v->loader,q->root,q->card,q->slot,q->outfit,w))
+    if(request_wear(&v->loader,q->root,q->card,q->slot,q->outfit,w)){
+        v->requested_wear=w;
+        v->wear_serial=SDL_GetAtomicInt(&v->loader.serial);
         status(v,UI(v,"正在加载…","Loading…"));
-    else status(v,UI(v,"无法开始加载","Could not start loading"));
+    }else status(v,UI(v,"无法开始加载","Could not start loading"));
 }
 static void command(Viewer *v,int id){
     Motion *m=&v->motion;

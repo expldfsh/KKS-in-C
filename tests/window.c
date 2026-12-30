@@ -334,7 +334,16 @@ int main(int argc,char **argv){
             if(i==4)assert(model->wear.off==2 && !(model->garments&2));
             if(i==3 || i==5)assert(model->nv==original && !model->wear.off && !model->wear.half);
         }
-        puts("clothing menu: half / off / individual / full roundtrip OK");
+        menu_choose(&v,WEAR_OFF);
+        menu_choose(&v,WEAR_LAYER);
+        menu_choose(&v,WEAR_LAYER+1);
+        assert(changing_wear(&v) && v.requested_wear.off==(ALL_LAYERS&~3u));
+        wait_load(&v);
+        assert(!changing_wear(&v) && v.menu.page==WEAR_PAGE);
+        assert(v.active->actor.wear.off==(ALL_LAYERS&~3u));
+        menu_choose(&v,WEAR_FULL);wait_load(&v);
+        assert(v.active->actor.nv==original);
+        puts("clothing menu: half / off / individual / full / rapid edits OK");
         shutdown_viewer(&v);return 0;
     }
     char *last=recent_selection(&v,false,NULL);
