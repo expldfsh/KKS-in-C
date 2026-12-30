@@ -253,7 +253,7 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
     int vi=0,ii=0;
     for(int i=0;i<a->ns;i++){
         Surface *s=a->surfaces+i;
-        if(s->lens!=lenses){vi+=s->mesh.nv;ii+=s->mesh.ni;continue;}
+        if(s->hidden || s->lens!=lenses){vi+=s->mesh.nv;ii+=s->mesh.ni;continue;}
         SDL_GPUTexture **images=m->images+4*i;
         SDL_GPUTextureSamplerBinding maps[4];
         for(int j=0;j<4;j++)maps[j]=(SDL_GPUTextureSamplerBinding){images[j]?images[j]:r->white,r->sampler};

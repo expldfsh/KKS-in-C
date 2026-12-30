@@ -379,7 +379,7 @@ static bool gallery_event(Viewer *v,SDL_Event *e){
     return true;
 }
 enum { FOLDER=1,OPEN_CARD,OPEN_OUTFIT,UNDO,PAUSE,BLINK,GAZE,PHYSICS,POSE,RESET_POSE,RESET_CAMERA,
-    BACKGROUND,BRIGHTER,DIMMER,WIDER,NARROWER,KEEP,REPORT,RETRY,QUIT_APP,NATURAL,SLOW,REGULAR,FAST,STEP,CARDS,OUTFITS,FAILED,RELOAD,PHOTO,ALPHA_PHOTO,POSE_OPEN,POSE_WRITE,POSE_UNDO,TIMELINE,VMD_OPEN,DESK_TOGGLE,DESK_TOP,DESK_PASS,UNLOCK=44,CLIP=50,STYLE=60,SLOT=100,FAILED_SLOT=1200 };
+    BACKGROUND,BRIGHTER,DIMMER,WIDER,NARROWER,KEEP,REPORT,RETRY,QUIT_APP,NATURAL,SLOW,REGULAR,FAST,STEP,CARDS,OUTFITS,FAILED,RELOAD,PHOTO,ALPHA_PHOTO,POSE_OPEN,POSE_WRITE,POSE_UNDO,TIMELINE,VMD_OPEN,DESK_TOGGLE,DESK_TOP,DESK_PASS,UNLOCK=44,CLIP=50,STYLE=60,SLOT=100,FAILED_SLOT=1200,ITEM=2300 };
 static void option(HMENU menu,int id,const wchar_t *label,bool checked){
     AppendMenuW(menu,MF_STRING|(checked?MF_CHECKED:0),id,label);
 }
@@ -418,6 +418,18 @@ static void menu(Viewer *v){
         option(clothes,OUTFITS,L"服装库     F3",false);
         option(clothes,OPEN_OUTFIT,L"试穿服装卡…",false);
         if(v->active->source.outfit)option(clothes,UNDO,L"恢复原装",false);
+        HMENU items=CreatePopupMenu();
+        int last=-1;
+        for(int i=0;i<a->ns;i++){
+            Surface *s=a->surfaces+i;
+            if(s->kind!=ACCESSORY || s->accessory==last)continue;
+            wchar_t label[72];
+            last=s->accessory;
+            swprintf(label,72,L"饰品 %d    ·    类别 %d",last+1,s->category);
+            option(items,ITEM+last,label,!s->hidden);
+        }
+        if(last>=0)AppendMenuW(clothes,MF_POPUP,(UINT_PTR)items,L"饰品可见性");
+        else DestroyMenu(items);
         AppendMenuW(menu,MF_POPUP,(UINT_PTR)clothes,L"角色装扮");
         const wchar_t *names[]={L"站姿 01",L"日常 00",L"日常长循环",L"站姿 02",L"程序待机"};
         option(clips,NATURAL,L"自然待机",m->automatic);
@@ -482,7 +494,8 @@ static void menu(Viewer *v){
     int id=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,p.x,p.y,0,hwnd,NULL);
     DestroyMenu(menu);
     Camera *c=&v->camera;
-    if(id>=FAILED_SLOT)enqueue(v,v->failed_card,id-FAILED_SLOT,NULL);
+    if(id>=ITEM)toggle_accessory(&v->active->actor,id-ITEM);
+    else if(id>=FAILED_SLOT)enqueue(v,v->failed_card,id-FAILED_SLOT,NULL);
     else if(id>=SLOT)dress(v,id-SLOT);
     else if(id>=STYLE){idle_style(m,id-STYLE,17);hint(v);}
     else if(id>=CLIP){choose_clip(m,id-CLIP,false);hint(v);}

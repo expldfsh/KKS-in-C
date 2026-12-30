@@ -24,6 +24,25 @@ void actor_free(Actor *a){
     *a=(Actor){0};
 }
 
+static void mark_weights(Actor *a,const Mesh *mesh){
+    for(int j=0;j<mesh->nv;j++){
+        const Vertex *p=mesh->vertices+j;
+        for(int k=0;k<4;k++)if(p->weights[k]>.001f)
+            a->bones[mesh->bones[p->joints[k]].joint].weighted=true;
+    }
+}
+void toggle_accessory(Actor *a,int slot){
+    if(slot<0)return;
+    for(int i=0;i<a->ns;i++){
+        Surface *s=a->surfaces+i;
+        if(s->kind==ACCESSORY && s->accessory==slot)s->hidden=!s->hidden;
+    }
+    for(int i=a->base;i<a->nb;i++)if(a->bones[i].dynamic)a->bones[i].weighted=false;
+    for(int i=0;i<a->ns;i++){
+        Surface *s=a->surfaces+i;
+        if(!s->hidden)mark_weights(a,&s->mesh);
+    }
+}
 static bool join(Actor *a,Prefab *p,int parent,bool shared,int *map,int kind){
     if(a->nb+p->count>16384)return false;
     Bone *more=realloc(a->bones,(a->nb+p->count)*sizeof(Bone));
@@ -177,7 +196,7 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
             m.bones[k].joint=map[m.bones[k].joint];
         }
         Surface *s=surfaces+a->ns++;
-        *s=(Surface){.kind=style,.mesh=m};
+        *s=(Surface){.kind=style,.mesh=m,.accessory=ctx->accessory,.category=part?part->category:0};
         strcpy(s->name,j->name);
         material(ctx,u,s,j->renderer,spec,part);
         for(int k=0;k<3;k++){
@@ -209,11 +228,7 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
             if(decal)missing(a,part?part->category:0,part?part->id:0,NULL,"缺失贴花纹理");
             continue;
         }
-        for(int j=0;j<m.nv;j++){
-            Vertex *vertex=m.vertices+j;
-            for(int k=0;k<4;k++)if(vertex->weights[k]>.001f)
-                a->bones[m.bones[vertex->joints[k]].joint].weighted=true;
-        }
+        mark_weights(a,&m);
         a->nv+=m.nv;a->ni+=m.ni;
     }
 done:

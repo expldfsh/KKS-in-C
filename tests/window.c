@@ -60,6 +60,17 @@ int main(int argc,char **argv){
     printf("library: wheel, search, refresh, outfits=%d\n",v.gallery.found);
     close_gallery(&v);
     Actor *a=&v.active->actor;
+    for(int i=0;i<a->ns;i++)if(a->surfaces[i].kind==ACCESSORY){
+        int index=a->surfaces[i].accessory;
+        toggle_accessory(a,index);
+        for(int j=0;j<a->ns;j++)assert(a->surfaces[j].hidden==
+            (a->surfaces[j].kind==ACCESSORY && a->surfaces[j].accessory==index));
+        assert(frame(&v,0));
+        toggle_accessory(a,index);
+        assert(!a->surfaces[i].hidden);
+        puts("accessory group toggled and restored");
+        break;
+    }
     if(argc>7){
         for(int mode=0;mode<4;mode++){
             char *path=NULL;
