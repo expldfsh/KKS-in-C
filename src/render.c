@@ -62,9 +62,21 @@ static bool pipeline(Render *r){
             .has_depth_stencil_target=true,.depth_stencil_format=SDL_GPU_TEXTUREFORMAT_D32_FLOAT}
     };
     if(vs && ps)r->pipeline=SDL_CreateGPUGraphicsPipeline(r->gpu,&info);
+    if(r->pipeline){
+        info.depth_stencil_state.enable_depth_write=false;
+        color.blend_state=(SDL_GPUColorTargetBlendState){
+            .enable_blend=true,
+            .src_color_blendfactor=SDL_GPU_BLENDFACTOR_SRC_ALPHA,
+            .dst_color_blendfactor=SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
+            .color_blend_op=SDL_GPU_BLENDOP_ADD,
+            .src_alpha_blendfactor=SDL_GPU_BLENDFACTOR_ONE,
+            .dst_alpha_blendfactor=SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
+            .alpha_blend_op=SDL_GPU_BLENDOP_ADD};
+        r->translucent=SDL_CreateGPUGraphicsPipeline(r->gpu,&info);
+    }
     if(vs)SDL_ReleaseGPUShader(r->gpu,vs);
     if(ps)SDL_ReleaseGPUShader(r->gpu,ps);
-    return r->pipeline!=NULL;
+    return r->pipeline && r->translucent;
 }
 static SDL_GPUTexture *texture(Render *r,int w,int h,SDL_GPUTextureFormat fmt,SDL_GPUTextureUsageFlags usage){
     SDL_GPUTextureCreateInfo info={.type=SDL_GPU_TEXTURETYPE_2D,.format=fmt,.usage=usage,
@@ -134,6 +146,7 @@ void render_close(Render *r){
     if(r->swatches)SDL_ReleaseGPUTexture(r->gpu,r->swatches);
     if(r->white)SDL_ReleaseGPUTexture(r->gpu,r->white);
     if(r->sampler)SDL_ReleaseGPUSampler(r->gpu,r->sampler);
+    if(r->translucent)SDL_ReleaseGPUGraphicsPipeline(r->gpu,r->translucent);
     if(r->pipeline)SDL_ReleaseGPUGraphicsPipeline(r->gpu,r->pipeline);
     if(r->window)SDL_ReleaseWindowFromGPUDevice(r->gpu,r->window);
     SDL_DestroyGPUDevice(r->gpu);
@@ -228,11 +241,11 @@ static bool palette(Render *r,SDL_GPUCommandBuffer *cmd,const Actor *a){
     SDL_EndGPUCopyPass(copy);
     return true;
 }
-static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,const Actor *a,Camera cam){
+static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,const Actor *a,Camera cam,bool lenses){
     Model *m=&r->model;
     V3 eye;
     struct {Mat vp;V4 options;} scene={view(cam,r->w,r->h,&eye)};
-    SDL_BindGPUGraphicsPipeline(pass,r->pipeline);
+    SDL_BindGPUGraphicsPipeline(pass,lenses?r->translucent:r->pipeline);
     SDL_GPUBufferBinding vertices={m->vertices},indices={m->indices};
     SDL_BindGPUVertexBuffers(pass,0,&vertices,1);
     SDL_BindGPUIndexBuffer(pass,&indices,SDL_GPU_INDEXELEMENTSIZE_32BIT);
@@ -240,6 +253,7 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
     int vi=0,ii=0;
     for(int i=0;i<a->ns;i++){
         Surface *s=a->surfaces+i;
+        if(s->lens!=lenses){vi+=s->mesh.nv;ii+=s->mesh.ni;continue;}
         SDL_GPUTexture **images=m->images+4*i;
         SDL_GPUTextureSamplerBinding maps[4];
         for(int j=0;j<4;j++)maps[j]=(SDL_GPUTextureSamplerBinding){images[j]?images[j]:r->white,r->sampler};
@@ -247,7 +261,7 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
         scene.options.x=(float)s->kind;
         SDL_PushGPUVertexUniformData(cmd,0,&scene,sizeof(scene));
         V4 settings[]={v4(s->colors[0],(float)s->kind),v4(s->colors[1],images[0]!=NULL),v4(s->colors[2],images[1]!=NULL),v4(eye,cam.light),
-            {(float)(images[2]!=NULL),(float)(images[3]!=NULL),0,0}};
+            {(float)(images[2]!=NULL),(float)(images[3]!=NULL),(float)lenses,0}};
         SDL_PushGPUFragmentUniformData(cmd,0,settings,sizeof(settings));
         SDL_DrawGPUIndexedPrimitives(pass,s->mesh.ni,1,ii,vi,0);
         vi+=s->mesh.nv;ii+=s->mesh.ni;
@@ -303,7 +317,10 @@ bool render_frame(Render *r,const Actor *a,Camera cam,void *capture,int width,in
     SDL_GPUDepthStencilTargetInfo z={.texture=r->depth,.load_op=SDL_GPU_LOADOP_CLEAR,
         .store_op=SDL_GPU_STOREOP_DONT_CARE,.clear_depth=1,.cycle=true};
     SDL_GPURenderPass *pass=SDL_BeginGPURenderPass(cmd,&color,1,&z);
-    if(a)draw(r,cmd,pass,a,cam);
+    if(a){
+        draw(r,cmd,pass,a,cam,false);
+        for(int i=0;i<a->ns;i++)if(a->surfaces[i].lens){draw(r,cmd,pass,a,cam,true);break;}
+    }
     SDL_EndGPURenderPass(pass);
     if(r->panel && (!a || r->gallery)){
         float scale=panel_scale(r->gallery,w,h);

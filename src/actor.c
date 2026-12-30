@@ -199,13 +199,14 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
         int type=kind==ACCESSORY?2:kind==CLOTH?1:kind==HAIR?3:4;
         int slot=type==2?ctx->accessory:type==1?ctx->clothing:type==3?ctx->hair:0;
         bool show=(ctx->override && type<=2) || editor_apply(&ctx->editor,a,s,material_name,type,slot);
-        bool decal=kind==ACCESSORY && !s->edited && (strstr(j->name,"glasses_lends") ||
-            (!s->tex.pixels && (m.ni<=12 || !SDL_strcasecmp(s->name,"O_nosetama"))));
+        s->lens=kind==ACCESSORY && SDL_strcasestr(j->name,"glasses_lends");
+        bool decal=kind==ACCESSORY && !s->edited && !s->lens &&
+            !s->tex.pixels && (m.ni<=12 || !SDL_strcasecmp(s->name,"O_nosetama"));
         if(!show || decal){
             a->texture_bytes-=s->tex.size+s->mask.size;
             free(s->tex.pixels);free(s->mask.pixels);
             mesh_free(&s->mesh);a->ns--;
-            if(decal)missing(a,part?part->category:0,part?part->id:0,NULL,"透明材质未实现");
+            if(decal)missing(a,part?part->category:0,part?part->id:0,NULL,"缺失贴花纹理");
             continue;
         }
         for(int j=0;j<m.nv;j++){

@@ -22,7 +22,7 @@ typedef struct {
     Mesh mesh;
     V3 colors[3];
     Image tex,mask,under,over;
-    bool edited;
+    bool edited,lens;
 } Surface;
 typedef struct {
     Bone *bones;

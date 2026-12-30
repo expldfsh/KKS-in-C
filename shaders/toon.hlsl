@@ -21,6 +21,12 @@ float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
     albedo=lerp(albedo,under.rgb,layers.x*under.a);
     float3 n=normalize(normal),eye=normalize(camera.xyz-world);
     float facing=saturate(abs(dot(n,eye)));
+    if(layers.z>0){
+        float edge=pow(1-facing,3);
+        float highlight=pow(saturate(dot(n,normalize(float3(-.42,.3,.91)))),32);
+        return float4(lerp(float3(.70,.82,.91),saturate(color.rgb),.16)+highlight*.24,
+                      .065+edge*.22+highlight*.14);
+    }
     float light=dot(n,normalize(float3(-.45,.65,.66)));
     float shade=smoothstep(-.1,.02,light);
     float3 tone=lerp(float3(.79,.73,.81),float3(1,.99,.98),shade);
