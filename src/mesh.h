@@ -14,7 +14,7 @@ typedef struct {
     int nv,ni,nb,submeshes;
 } Mesh;
 
-bool legacy_residuals(Vertex *vtx);
+bool repair_residuals(Vertex *vtx);
 bool normalize_weights(Vertex *vtx,int bones);
 void repair_normals(Mesh *m);
 bool mesh_read(Mesh *m,Prefab *p,int node);

@@ -31,7 +31,7 @@ bool normalize_weights(Vertex *vtx,int bones){
     for(int k=0;k<4;k++)vtx->weights[k]/=total;
     return true;
 }
-bool legacy_residuals(Vertex *vtx){
+bool repair_residuals(Vertex *vtx){
     float total=0,negative=0;
     for(int i=0;i<4;i++){
         float w=vtx->weights[i];
@@ -39,10 +39,11 @@ bool legacy_residuals(Vertex *vtx){
         if(w<0)negative-=w;
     }
     if(negative<=.005f)return true;
-    // A legacy BoneWeights4 record can contain a negative remainder.
+    // Both v17 BoneWeights4 and v21 four-lane float streams can carry
+    // signed residuals from the exporter.
     // Require a unit sum before dropping it. normalize_weights still
     // checks every positive index and scales the survivors to one.
-    // Some v17 meshes have two valid influences and a signed pair in
+    // Some meshes have two valid influences and a signed pair in
     // the tail. Limit each correction and their sum, retaining the tighter
     // single-remainder limit for every other layout.
     bool pair=vtx->weights[0]>0 && vtx->weights[1]>0 &&
@@ -131,8 +132,8 @@ static bool vertices(Mesh *m,Field mesh,Unity *source) {
             Field weights=element(skin,i);
             memcpy(vtx->weights,weights.bytes.p,16);
             memcpy(vtx->joints,weights.bytes.p+16,16);
-            if(!legacy_residuals(vtx))return false;
         }else if(!desc[12].dims)vtx->weights[0]=1;
+        if((skin.n || desc[12].dims==4) && !repair_residuals(vtx))return false;
         if(!normalize_weights(vtx,m->nb) || !(len(vtx->pos)<100))return false;
         float n=len(vtx->normal);
         if(!(n>1e-6f && n<10))vtx->normal=ZERO;
