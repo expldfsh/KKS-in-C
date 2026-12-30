@@ -122,6 +122,13 @@ void brush(Actor *a,V3 eye,V3 ray,V3 delta) {
         }
     }
 }
+void reset_dynamics(Actor *a){
+    for(int i=0;i<a->nb;i++){
+        Bone *b=a->bones+i;
+        b->swing=b->velocity=ZERO;
+        b->anchored=false;
+    }
+}
 static void dynamics(Actor *a,Motion *m,float dt) {
     m->step+=dt;
     while(m->step>=1.f/60){
@@ -132,7 +139,7 @@ static void dynamics(Actor *a,Motion *m,float dt) {
             V3 p=position(a,i);
             for(int h=0;h<2;h++){
                 V3 to=sub(p,position(a,m->grip[h].end));
-                if(len(to)<.065f)b->velocity=add(b->velocity,mul(cross(v(0,-1,0),unit(to)),.15f));
+                if(len(to)<.065f+fminf(b->spring.radius,.035f))b->velocity=add(b->velocity,mul(cross(v(0,-1,0),unit(to)),.15f));
             }
             V3 goal=ZERO;
             if(i==m->strand && b->parent>=0){
@@ -140,7 +147,26 @@ static void dynamics(Actor *a,Motion *m,float dt) {
                 goal=mul(cross(unit(link),m->pull),1/fmaxf(.055f,len(link)));
                 if(len(goal)>.22f)goal=mul(unit(goal),.22f);
             }
-            b->velocity=mul(sub(b->velocity,mul(sub(b->swing,goal),2.8f)),.82f);
+            float spring=2.8f,retention=.82f;
+            if(b->spring.authored){
+                Spring s=b->spring;
+                spring=2.f+2.8f*s.elasticity+1.4f*s.stiffness;
+                retention=.86f-.23f*s.damping;
+                // Parent translation drives lag in world space. Ignore
+                // teleports and reset the history on timeline jumps.
+                V3 anchor=position(a,b->parent),delta=sub(anchor,b->anchor);
+                if(b->anchored && !m->paused && len(delta)<.06f){
+                    V3 lag=cross(unit(sub(p,anchor)),delta);
+                    b->velocity=sub(b->velocity,mul(lag,24*(1-s.inertia)));
+                }
+                b->anchor=anchor;b->anchored=true;
+                if(s.axis>=1 && s.axis<=3){
+                    V3 axis=unit(column(a->bones[b->parent].world,s.axis-1));
+                    goal=mul(axis,dot(goal,axis));
+                    b->velocity=mul(axis,dot(b->velocity,axis));
+                }
+            }
+            b->velocity=mul(sub(b->velocity,mul(sub(b->swing,goal),spring)),retention);
             b->swing=add(b->swing,mul(b->velocity,1.f/60));
             if(len(b->swing)>.24f)b->swing=mul(unit(b->swing),.24f);
         }
@@ -149,7 +175,8 @@ static void dynamics(Actor *a,Motion *m,float dt) {
         Bone *b=a->bones+i;
         if(!b->dynamic || !b->weighted || len(b->swing)<.0001f)continue;
         V3 axis_local=dir(inverse(a->bones[b->parent].world),b->swing);
-        b->pose.r=qmul(axis(axis_local,len(b->swing)),b->pose.r);
+        float weight=b->spring.authored?b->spring.weight:1;
+        b->pose.r=qmul(axis(axis_local,len(b->swing)*weight),b->pose.r);
     }
     world_pose(a);
 }
@@ -171,7 +198,7 @@ static void tick(Actor *a,Motion *m,const Clip *clip,const Clip *prior,float dt)
         m->time+=dt*m->speed*(m->automatic?m->cadence:1);
         if(m->loop_end>m->loop_start && (m->time>=m->loop_end || m->time<m->loop_start)){
             m->time=m->loop_start+fmodf(fmaxf(0,m->time-m->loop_start),m->loop_end-m->loop_start);
-            for(int i=0;i<a->nb;i++)a->bones[i].swing=a->bones[i].velocity=ZERO;
+            reset_dynamics(a);
             m->step=0;
         }
     }
@@ -228,7 +255,7 @@ void motion_update(Actor *a,Motion *m,const Clip *clip,float dt){
 void seek_motion(Actor *a,Motion *m,float time){
     m->time=fmaxf(0,time);m->paused=true;m->automatic=false;
     m->transition=m->step=0;
-    for(int i=0;i<a->nb;i++)a->bones[i].swing=a->bones[i].velocity=ZERO;
+    reset_dynamics(a);
 }
 void choose_clip(Motion *m,int next,bool automatic){
     m->loop_start=m->loop_end=0;

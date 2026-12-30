@@ -1,0 +1,76 @@
+#include "editor.h"
+
+// Dynamics are scoped to the prefab that supplied the component. Matching
+// a generic joint name against the whole actor would modify other slots.
+static float scalar(Field component,const char *name,float fallback){
+    Field f=field(component,name);
+    float x=real(f);
+    return f.node && x>=0 && x<=1?x:fallback;
+}
+static float edited_value(Value row,const char *name,float fallback){
+    Value x=member(row,name);
+    return x.kind==NUMBER && x.number>=0 && x.number<=1?(float)x.number:fallback;
+}
+static int end_of_chain(const Prefab *p,int root){
+    int i=root+1;
+    while(i<p->count && p->j[i].depth>p->j[root].depth)i++;
+    return i;
+}
+static void assign_chain(Actor *a,Prefab *p,int *map,int root,Spring param,Array excludes){
+    int end=end_of_chain(p,root);
+    for(int i=root;i<end;i++){
+        Bone *b=a->bones+map[i];
+        if(map[i]<a->base || b->parent<0)continue;
+        bool skip=false;
+        for(int j=0;j<excludes.n && j<128;j++){
+            if(pointer(element(excludes,j))==p->j[i].transform->id){skip=true;break;}
+        }
+        if(skip){i=end_of_chain(p,i)-1;continue;}
+        b->spring=param;
+        b->dynamic=param.weight>0;
+    }
+}
+void read_dynamics(Actor *a,Prefab *p,int *map,Value edits,int outfit,int accessory){
+    int count=0;
+    for(int j=0;j<p->count && count<256;j++){
+        Array parts=array(field(fields(p->u,p->j[j].go),"m_Component"));
+        while(parts.n && count<256){
+            Object *obj=object(p->u,pointer(next_field(&parts)));
+            if(!obj || obj->type->id!=114)continue;
+            Field f=fields(p->u,obj);
+            if(!field(f,"m_Damping").node || !field(f,"m_Stiffness").node)continue;
+            int root=joint_id(p,pointer(field(f,"m_Root")));
+            if(root<0 || map[root]<a->base)continue;
+            Spring param={.authored=true,.weight=number(field(f,"m_Enabled"))?1.f:0.f,
+                .damping=scalar(f,"m_Damping",.2f),.elasticity=scalar(f,"m_Elasticity",.1f),
+                .stiffness=scalar(f,"m_Stiffness",.1f),.inertia=scalar(f,"m_Inert",0),
+                .radius=scalar(f,"m_Radius",0),.axis=number(field(f,"m_FreezeAxis"))};
+            assign_chain(a,p,map,root,param,array(field(f,"m_Exclusions")));
+            a->spring_roots++;count++;
+        }
+    }
+    if(accessory<0 || edits.kind!=LIST)return;
+    for(int i=0;i<4096 && edits.raw.n;i++){
+        Value row=unpack(&edits.raw);
+        if(integer(member(row,"Slot"),-1)!=accessory ||
+           (outfit>=0 && integer(member(row,"CoordinateIndex"),-1)!=outfit))continue;
+        Bytes name=member(row,"BoneName").raw;
+        int root=-1;
+        for(int j=0;j<p->count;j++)if(eq(name,p->j[j].name)){
+            if(root>=0){root=-1;break;}
+            root=j;
+        }
+        if(root<0){a->ignored++;continue;}
+        Spring param=a->bones[map[root]].spring;
+        if(!param.authored)param=(Spring){.authored=true,.damping=.2f,.elasticity=.1f,.stiffness=.1f,.weight=1};
+        param.damping=edited_value(row,"Damping",param.damping);
+        param.elasticity=edited_value(row,"Elasticity",param.elasticity);
+        param.stiffness=edited_value(row,"Stiffness",param.stiffness);
+        param.inertia=edited_value(row,"Inertia",param.inertia);
+        param.weight=edited_value(row,"Weight",param.weight);
+        param.radius=edited_value(row,"Radius",param.radius);
+        param.axis=integer(member(row,"FreezeAxis"),param.axis);
+        assign_chain(a,p,map,root,param,(Array){0});
+        a->spring_edits++;
+    }
+}

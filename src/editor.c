@@ -22,6 +22,9 @@ Editor editor_read(Value plugins,int outfit){
         e.colors=embedded(member(fields,"MaterialColorPropertyList"));
         e.renderers=embedded(member(fields,"RendererPropertyList"));
     }
+    Value physics=member(plugins,"com.deathweasel.bepinex.dynamicboneeditor");
+    if(integer(item(physics,0),-1)==0)
+        e.dynamics=embedded(member(item(physics,1),"AccessoryDynamicBoneData"));
     if(integer(item(hair,0),-1)==0)
         e.hair=map_index(embedded(member(item(hair,1),"HairAccessories")),outfit);
     return e;

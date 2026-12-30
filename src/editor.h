@@ -1,7 +1,7 @@
 #pragma once
 #include "actor.h"
 
-typedef struct {Value images,textures,colors,renderers,hair;bool standalone;} Editor;
+typedef struct {Value images,textures,colors,renderers,hair,dynamics;bool standalone;} Editor;
 void clothes_overlays(Actor *a,Value plugins,int outfit);
 void apply_overlays(Actor *a,Value plugins);
 Editor editor_read(Value plugins,int outfit);

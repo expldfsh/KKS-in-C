@@ -28,6 +28,7 @@ Motion motion_start(Actor *a);
 enum { NATIVE_CLIPS=4 };
 enum { IDLE_STYLES=6 };
 void idle_style(Motion *m,int style,uint32_t seed);
+void reset_dynamics(Actor *a);
 void seek_motion(Actor *a,Motion *m,float time);
 void choose_clip(Motion *m,int next,bool automatic);
 void play(Actor *a,Motion *m,const Clip clips[NATIVE_CLIPS],float elapsed,bool switching);

@@ -174,6 +174,10 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
         chain=HAIR;
     if(!map || !join(a,&p,parent,kind==BODY || kind==CLOTH,map,chain))goto done;
     if(kind<0){a->base=a->nb;goto done;}
+    if(kind==HAIR || kind==ACCESSORY || kind==CLOTH){
+        Editor *e=ctx->override && kind!=HAIR?&ctx->trial_editor:&ctx->editor;
+        read_dynamics(a,&p,map,e->dynamics,e->standalone?-1:a->slot,kind==ACCESSORY?ctx->accessory:-1);
+    }
     if(kind==BODY)shape_read(a,u,ctx->root,"cf_anmShapeBody",member(spec,"shapeValueBody"),false);
     if(kind==FACE){
         char curve[160];

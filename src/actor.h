@@ -6,6 +6,11 @@
 
 enum { BODY, FACE, HAIR, CLOTH, EYELINE, WHITE, IRIS, BROW, ACCESSORY };
 typedef struct {
+    float damping,elasticity,stiffness,inertia,weight,radius;
+    int axis;
+    bool authored;
+} Spring;
+typedef struct {
     char name[128];
     int parent;
     TRS rest,pose,adjust,shape,previous;
@@ -14,7 +19,9 @@ typedef struct {
     Mat world;
     uint32_t path;
     bool dynamic,weighted;
-    V3 swing,velocity;
+    Spring spring;
+    V3 swing,velocity,anchor;
+    bool anchored;
 } Bone;
 typedef struct {
     char name[128];
@@ -30,11 +37,13 @@ typedef struct {
     Surface *surfaces;
     size_t texture_bytes;
     int nb,base,ns,slots,slot,missing,custom,conflicts,modifiers,ignored,shape_rows,edited,overlays,body_masks,cloth_maps,loose,cross_maps,nv,ni;
+    int spring_roots,spring_edits;
     V3 skin;
     bool legacy;
     char report[512];
 } Actor;
 
+void read_dynamics(Actor *a,Prefab *p,int *map,Value edits,int outfit,int accessory);
 void toggle_accessory(Actor *a,int slot);
 bool clothing_variant(const char *name);
 bool covers_torso(Actor *a,int first);

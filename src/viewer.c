@@ -602,7 +602,7 @@ static void command(Viewer *v,int id){
     case PAUSE:m->paused=!m->paused;hint(v);break;
     case BLINK:m->blink=!m->blink;break;
     case GAZE:m->tracking=!m->tracking;break;
-    case PHYSICS:m->physics=!m->physics;break;
+    case PHYSICS:reset_dynamics(&v->active->actor);m->step=0;m->physics=!m->physics;break;
     case POSE:snapshot_pose(v);m->pose=!m->pose;motion_release(m,true);break;
     case RESET_POSE:snapshot_pose(v);motion_release(m,true);break;
     case POSE_UNDO:restore_pose(v);break;

@@ -6,6 +6,7 @@ static int physics_test(const char *root,const char *path,int slot){
     if(!c || c->error){candidate_free(c);return 2;}
     Actor *a=&c->actor;
     Motion m=motion_start(a);
+    printf("prefab chains=%d editor matches=%d\n",a->spring_roots,a->spring_edits);
     m.paused=true;
     play(a,&m,c->clips,0,false);
     int count[2]={0},front[2]={0},back[2]={0};
