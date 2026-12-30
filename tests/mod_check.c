@@ -1,5 +1,5 @@
 #include "resolve.h"
-#include "prefab.h"
+#include "mesh.h"
 #include <SDL3/SDL_main.h>
 #undef NDEBUG
 #include <assert.h>
@@ -43,6 +43,24 @@ int main(int argc,char **argv) {
             if(ok){
                 ok=prefab_read(&prefab,&m.unity,m.part.name);
                 printf("prefab %d nodes\n",prefab.count);
+                int total=0,loaded=0;
+                for(int j=0;j<prefab.count;j++)if(prefab.j[j].mesh){
+                    Mesh mesh;
+                    total++;
+                    if(mesh_read(&mesh,&prefab,j)){loaded++;mesh_free(&mesh);}
+                    else if(total==2){
+                        Field root=fields(&m.unity,prefab.j[j].mesh);
+                        for(Node *k=root.node+1;k<root.node->end;k=k->end)printf("%s ",k->name);
+                        Field vd=field(root,"m_VertexData");
+                        Array ch=array(field(vd,"m_Channels")),skin=array(field(root,"m_Skin"));
+                        printf("\nv=%d skin=%d/%d data=%d binds=%d bones=%d ",number(field(vd,"m_VertexCount")),
+                            skin.n,skin.stride,array(field(vd,"m_DataSize")).n,array(field(root,"m_BindPose")).n,
+                            array(field(fields(&m.unity,prefab.j[j].renderer),"m_Bones")).n);
+                        while(ch.n)printf("%x ",number(next_field(&ch)));
+                        puts("");
+                    }
+                }
+                printf("meshes=%d/%d\n",loaded,total);
                 prefab_free(&prefab);
             }
             unmount_part(&m);

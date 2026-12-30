@@ -16,7 +16,8 @@ static float half_float(const uint8_t *p){
     if(e==31)return 0;
     return ldexpf((x&32768?-1.f:1.f)*(m+(e?1024:0)),e?e-25:-24);
 }
-static bool vertices(Mesh *m,Field mesh) {
+static bool vertices(Mesh *m,Field mesh,bool legacy) {
+    Array skin=legacy?array(field(mesh,"m_Skin")):(Array){0};
     Field data=field(mesh,"m_VertexData");
     m->nv=number(field(data,"m_VertexCount"));
     Array channels=array(field(data,"m_Channels")),raw=array(field(data,"m_DataSize"));
@@ -29,6 +30,7 @@ static bool vertices(Mesh *m,Field mesh) {
         Channel *c=desc+i;
         if(!load_raw(element(channels,i),c,4))return false;
         c->dims&=15;
+        if(legacy && c->format==2)c->dims=4;
         if(c->stream>=16 || c->dims>4 || c->format>=12)return false;
         if(!c->dims)continue;
         size_t end=c->offset+c->dims*width[c->format];
@@ -42,8 +44,14 @@ static bool vertices(Mesh *m,Field mesh) {
         if(pos>raw.n)return false;
         pos=(pos+15)&~15ull;
     }
+    if(legacy){
+        // Version 17 has color at channel 2, UV0 at 3, tangents at 7
+        // and an independent BoneWeights4 vector rather than streams 12/13.
+        if(skin.n && (skin.n!=m->nv || skin.stride!=32))return false;
+        desc[5]=desc[4];desc[4]=desc[3];
+    }
     if(desc[0].dims!=3 || desc[0].format || (desc[12].dims && desc[12].dims!=desc[13].dims) ||
-       (m->nb>1 && !desc[12].dims))return false;
+       (m->nb>1 && !desc[12].dims && !skin.n))return false;
     m->vertices=calloc(m->nv,sizeof(Vertex));
     if(!m->vertices)return false;
     for(int i=0;i<m->nv;i++){
@@ -67,7 +75,11 @@ static bool vertices(Mesh *m,Field mesh) {
                 if(j==12)memcpy(vtx->weights,ptr,4*c.dims);
             }
         }
-        if(!desc[12].dims)vtx->weights[0]=1;
+        if(skin.n){
+            Field weights=element(skin,i);
+            memcpy(vtx->weights,weights.bytes.p,16);
+            memcpy(vtx->joints,weights.bytes.p+16,16);
+        }else if(!desc[12].dims)vtx->weights[0]=1;
         float total=0;
         for(int k=0;k<4;k++){
             if(!vtx->weights[k])vtx->joints[k]=0;
@@ -129,7 +141,7 @@ bool mesh_read(Mesh *m,Prefab *p,int node){
     Joint *j=p->j+node;
     if(!j->mesh || !j->renderer || j->mesh->type->id!=43)return false;
     Field mesh=fields(p->u,j->mesh);
-    if(bind(m,p,node,mesh) && vertices(m,mesh) && triangles(m,mesh))return true;
+    if(bind(m,p,node,mesh) && vertices(m,mesh,p->u->version==17) && triangles(m,mesh))return true;
     mesh_free(m);
     return false;
 }
