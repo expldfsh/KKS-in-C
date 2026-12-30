@@ -37,19 +37,12 @@ static bool controller(EyeRig *rig,Actor *a,Prefab *p,Field f,int pattern){
     *rig=g;
     return true;
 }
-void read_eye_rig(Actor *a,const char *root,int pattern){
-    Unity u;
-    if(!open_resource(&u,root,"studio/base/00.unity3d"))return;
-    Prefab p;
-    if(prefab_read(&p,&u,"p_cf_head_bone")){
-        Array parts=array(field(fields(&u,p.j[0].go),"m_Component"));
-        while(parts.n){
-            Object *obj=object(&u,pointer(next_field(&parts)));
-            if(obj && obj->type->id==114 && controller(&a->eyes,a,&p,fields(&u,obj),pattern))break;
-        }
-        prefab_free(&p);
+void read_eye_rig(Actor *a,Unity *u,Prefab *p,int pattern){
+    Array parts=array(field(fields(u,p->j[0].go),"m_Component"));
+    while(parts.n){
+        Object *obj=object(u,pointer(next_field(&parts)));
+        if(obj && obj->type->id==114 && controller(&a->eyes,a,p,fields(u,obj),pattern))break;
     }
-    unity_close(&u);
 }
 // Directions use rotation only. Eye locations must include non-uniform
 // scale from head customization and any per-coordinate bone edits.

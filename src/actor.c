@@ -64,8 +64,21 @@ static bool join(Actor *a,Prefab *p,int parent,bool shared,int *map,int kind){
     Bone *more=realloc(a->bones,(a->nb+p->count)*sizeof(Bone));
     if(!more)return false;
     a->bones=more;
+    // The Studio head is a separate rig. Custom meshes supply the bind
+    // pose for matching joints and can add their own extra controls.
+    // Never bind to a namesake in the body, another renderer or garment.
+    int head=kind==FACE?bone(a,"p_cf_head_bone"):-1,stop=a->nb;
     for(int i=0;i<p->count;i++){
         Joint *j=p->j+i;
+        if(head>=0 && i && !j->renderer){
+            int k=head+1;
+            while(k<stop && strcmp(a->bones[k].name,j->name))k++;
+            if(k<stop){
+                map[i]=k;
+                a->bones[k].pose=a->bones[k].rest=j->rest;
+                continue;
+            }
+        }
         int index=shared?bone(a,j->name):-1;
         if(index>=0 && index<a->base){
             // The animation rig contains zeroed deformation pivots. The body
@@ -680,10 +693,34 @@ static float opening(Value status,const char *key,float limit){
     Value x=member(status,key);
     return x.kind==NUMBER && x.number>=0 && x.number<=1?fminf((float)x.number,limit):limit;
 }
+static bool body_and_rig(Build *ctx){
+    Actor *a=ctx->a;
+    Unity u;
+    bool studio=open_resource(&u,ctx->root,"studio/base/00.unity3d");
+    bool rig=studio && attach(ctx,&u,"p_cf_body_bone",-1,-1,(Value){0},NULL);
+    Unity base;
+    bool ok=open_resource(&base,ctx->root,"chara/oo_base.unity3d");
+    if(ok){
+        // Non-Studio installations retain the character rig fallback.
+        if(!rig)rig=attach(ctx,&base,"p_cf_body_bone",-1,-1,(Value){0},NULL)!=0;
+        ok=rig && attach(ctx,&base,"p_cf_body_00",BODY,0,ctx->card->body,NULL);
+        unity_close(&base);
+    }
+    int parent=bone(a,"cf_s_head");
+    Prefab p;
+    if(studio && ok && parent>=0 && prefab_read(&p,&u,"p_cf_head_bone")){
+        int *map=calloc(p.count,sizeof(int));
+        if(map && join(a,&p,parent,false,map,FACE))
+            read_eye_rig(a,&u,&p,integer(member(ctx->card->status,"eyesLookPtn"),0));
+        free(map);
+        prefab_free(&p);
+    }
+    if(studio)unity_close(&u);
+    return ok && parent>=0;
+}
 static bool build_actor(Build *job,Outfit *override){
     Build ctx=*job;
     Actor *a=ctx.a;
-    const char *root=ctx.root;
     Card *card=ctx.card;
     Outfit o=override?*override:card->slots[a->slot];
     // ChaControl caps only the eye controller's OpenMax. Brows have
@@ -703,14 +740,9 @@ static bool build_actor(Build *job,Outfit *override){
     a->brow=1-face_open(brow,1);
     a->hide_eye_glint=integer(member(card->status,"hideEyesHighlight"),0)!=0;
     a->skin=vector(member(card->body,"skinMainColor"),v(1,.84f,.77f));
-    Unity u;
     a->failure=BAD_BODY;
-    if(!open_resource(&u,root,"chara/oo_base.unity3d"))return false;
-    bool ok=attach(&ctx,&u,"p_cf_body_bone",-1,-1,(Value){0},NULL) &&
-        attach(&ctx,&u,"p_cf_body_00",BODY,0,card->body,NULL);
-    unity_close(&u);
+    if(!body_and_rig(&ctx))return false;
     int head=bone(a,"cf_s_head");
-    if(!ok || head<0)return false;
     a->failure=BAD_HEAD;
     if(!piece(&ctx,100,integer(member(card->face,"headId"),-1),FACE,head,card->face))return false;
     bool face=false;
@@ -771,7 +803,6 @@ static bool build_actor(Build *job,Outfit *override){
     abmx(a,card->plugins);
     customize_pose(a);
     world_pose(a);
-    read_eye_rig(a,root,integer(member(card->status,"eyesLookPtn"),0));
     update_gaze(a,ZERO,1);
     refresh_visibility(a);
     fit_crown(a);

@@ -104,7 +104,7 @@ typedef struct {
     AssemblyFailure failure;
 } Actor;
 
-void read_eye_rig(Actor *a,const char *root,int pattern);
+void read_eye_rig(Actor *a,Unity *u,Prefab *p,int pattern);
 V3 forward_gaze(const Actor *a);
 void update_gaze(Actor *a,V3 look,float blink);
 V4 eye_offset(V4 control,V4 uv,V3 gaze);
