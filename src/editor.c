@@ -122,7 +122,7 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
         if(!matches(row,type,slot,e->standalone?-1:a->slot) || !same(member(row,"MaterialName").raw,material))continue;
         Bytes key=member(row,"Property").raw;
         int id=integer(member(row,"TexID"),-1);
-        Image *map=eq(key,"MainTex")?&s->tex:eq(key,"ColorMask")?&s->mask:NULL;
+        Image *map=eq(key,"MainTex")?&s->tex:eq(key,"ColorMask") && s->kind!=FACE?&s->mask:NULL;
         if(map){
             V4 *transform=map==&s->tex?&s->uv:&s->mask_uv;
             bool scale=pair(member(row,"Scale"),&transform->x,&transform->y);

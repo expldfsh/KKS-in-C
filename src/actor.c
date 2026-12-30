@@ -104,6 +104,7 @@ bool clothing_variant(const char *name){
 }
 static int face_kind(const char *n) {
     if(!strcmp(n,"cf_O_face"))return FACE;
+    if(!strcmp(n,"cf_O_noseline"))return NOSE;
     if(strstr(n,"eyeline"))return EYELINE;
     if(strstr(n,"mayuge"))return BROW;
     if(strstr(n,"hitomi"))return strstr(n,"02")?IRIS:WHITE;
@@ -142,6 +143,28 @@ static void linked_map(Build *ctx,Unity *source,Unity *owner,Object *mat,Image *
     Object *obj=linked_object(ctx->mount,owner,material_map(owner,mat,key),&file);
     if(texture_read(image,file,obj) && file!=source)ctx->a->cross_maps++;
 }
+static void face_texture(Build *ctx,Image *out,int cat,int id){
+    if(id<0)return;
+    const Reference *ref=redirect(&ctx->redirects,cat,id,ctx->a->slot,-1);
+    if(ref){
+        Mounted m;
+        bool packed=mount_part(&m,&ctx->index,ref);
+        if(mounted_png(&m,out,m.part.ab,m.part.name))ctx->a->loose++;
+        else if(packed)texture_read(out,&m.unity,find_asset(&m.unity,28,m.part.name));
+        if(m.matches>1)ctx->a->conflicts++;
+        if(!out->pixels)missing(ctx->a,cat,ref->slot,ref->guid,m.issue);
+        unmount_part(&m);
+        if(out->pixels || cat==414 || cat==404)return;
+        // A marked generic lash/brow texture prevents solid black quads.
+        id=0;
+    }
+    const Part *map=lookup(ctx->db,cat,id);
+    Unity source;
+    if(map && strcmp(map->ab,"0") && open_resource(&source,ctx->root,map->ab)){
+        texture_read(out,&source,find_asset(&source,28,map->name));
+        unity_close(&source);
+    }
+}
 static void material(Build *ctx,Unity *u,Surface *s,Unity *owner,Object *mat,Value spec,const Part *part){
     if(ctx->a->texture_bytes>(192u<<20))return;
     int cat=0,id=0;
@@ -149,35 +172,22 @@ static void material(Build *ctx,Unity *u,Surface *s,Unity *owner,Object *mat,Val
         cat=408;
         id=piece_id(member(spec,"pupil"),strstr(s->name,"_R")?1:0);
     }
+    if(s->kind==NOSE){cat=414;id=integer(member(spec,"noseId"),-1);}
     if(s->kind==BROW){cat=406;id=integer(member(spec,"eyebrowId"),0);}
     if(s->kind==EYELINE){
         cat=strstr(s->name,"low")?413:412;
         id=integer(member(spec,cat==412?"eyelineUpId":"eyelineDownId"),0);
     }
     if(cat) {
-        const Reference *ref=redirect(&ctx->redirects,cat,id,ctx->a->slot,-1);
-        if(ref){
-            Mounted m;
-            bool packed=mount_part(&m,&ctx->index,ref);
-            if(mounted_png(&m,&s->tex,m.part.ab,m.part.name))ctx->a->loose++;
-            else if(packed)texture_read(&s->tex,&m.unity,find_asset(&m.unity,28,m.part.name));
-            if(m.matches>1)ctx->a->conflicts++;
-            if(!s->tex.pixels)missing(ctx->a,cat,ref->slot,ref->guid,m.issue);
-            unmount_part(&m);
-            if(s->tex.pixels){ctx->a->texture_bytes+=s->tex.size;return;}
-            // A marked generic lash/brow texture prevents solid black quads.
-            id=0;
-        }
-        const Part *map=lookup(ctx->db,cat,id);
-        Unity source;
-        if(map && open_resource(&source,ctx->root,map->ab)){
-            texture_read(&s->tex,&source,find_asset(&source,28,map->name));
-            unity_close(&source);
-        }
+        face_texture(ctx,&s->tex,cat,id);
     }else if(s->kind==CLOTH || s->kind==FACE){
         if(part){
             named_texture(&s->tex,u,ctx->mount,ctx->root,part,false,&ctx->a->cross_maps,&ctx->a->loose);
-            named_texture(&s->mask,u,ctx->mount,ctx->root,part,true,&ctx->a->cross_maps,&ctx->a->loose);
+            if(s->kind==FACE){
+                // The face uses its own line atlas. A zero selection has no overlay.
+                int line=integer(member(spec,"lipLineId"),0);
+                face_texture(ctx,&s->mask,404,line);
+            }else named_texture(&s->mask,u,ctx->mount,ctx->root,part,true,&ctx->a->cross_maps,&ctx->a->loose);
         }
     }
     if(s->kind==HAIR || s->kind==CLOTH || s->kind==ACCESSORY){
@@ -190,7 +200,11 @@ static void material(Build *ctx,Unity *u,Surface *s,Unity *owner,Object *mat,Val
 // canvas. Estimate only centered, compact images. Leave full, off-center
 // or compressed artwork alone and let explicit editor UVs take precedence.
 static V4 iris_uv(Image image,Value face){
-    V4 uv={1,1,0,0};
+    Value x=member(face,"pupilWidth"),y=member(face,"pupilHeight");
+    float sx=x.kind==NUMBER?clampf((float)x.number,0,1):.85f;
+    float sy=y.kind==NUMBER?clampf((float)y.number,0,1):.85f;
+    float scaleX=2.8f-2*sx,scaleY=2.8f-2*sy;
+    V4 uv={scaleX,scaleY,(1-scaleX)*.5f,(1-scaleY)*.5f};
     int w=image.w,h=image.h;
     if(!image.pixels || image.format!=4 || w<32 || h<32)return uv;
     int step=SDL_max(1,SDL_max(w,h)/512);
@@ -202,11 +216,8 @@ static V4 iris_uv(Image image,Value face){
     float width=(r-l+step)/(float)w,height=(b-t+step)/(float)h;
     if(width<.11f || height<.15f || width>.28f || height>.42f ||
        abs(l+r-w)>w/10 || abs(t+b-h)>h/10)return uv;
-    Value x=member(face,"pupilWidth"),y=member(face,"pupilHeight");
-    float sx=x.kind==NUMBER?clampf((float)x.number,0,1):.5f;
-    float sy=y.kind==NUMBER?clampf((float)y.number,0,1):.5f;
-    uv.x=clampf(width/(.24f+.14f*sx),.45f,1);
-    uv.y=clampf(height/(.36f+.22f*sy),.45f,1);
+    uv.x=clampf(scaleX*width/.36f,.44f,1.4f);
+    uv.y=clampf(scaleY*height/.48f,.48f,1.4f);
     uv.z=(1-uv.x)*.5f;uv.w=(1-uv.y)*.5f;
     return uv;
 }
@@ -233,6 +244,8 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
         V3 color=a->skin;
         switch(style){
             case HAIR:color=vector(member(spec,k==0?"baseColor":k==1?"startColor":"endColor"),v(.2f,.16f,.2f));break;
+            case FACE:if(k==2)color=vector(member(spec,"lipLineColor"),v(.49f,.24f,.21f));break;
+            case NOSE:color=v(.43f,.23f,.19f);break;
             case WHITE:color=ONE;break;
             case IRIS:color=vector(member(item(member(spec,"pupil"),strstr(s->name,"_R")?1:0),"baseColor"),v(.25f,.3f,.4f));break;
             case EYELINE:case BROW:color=vector(member(spec,style==BROW?"eyebrowColor":"eyelineColor"),v(.15f,.1f,.1f));break;
@@ -250,7 +263,7 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
     s->lens=kind==ACCESSORY && SDL_strcasestr(j->name,"glasses_lends");
     bool decal=kind==ACCESSORY && !s->edited && !s->lens &&
         !s->tex.pixels && (m.ni<=12 || !SDL_strcasecmp(s->name,"O_nosetama"));
-    if(!show || decal || s->opacity<=0){
+    if(!show || decal || s->opacity<=0 || (style==NOSE && !s->tex.pixels)){
         a->texture_bytes-=s->tex.size+s->mask.size+s->under.size;
         free(s->under.pixels);
         free(s->tex.pixels);free(s->mask.pixels);

@@ -91,7 +91,7 @@ bool csv_match(Bytes csv,int cat,int id,Part *out) {
         Part p={.category=cat,.id=id};
         const char *ab=cell(keys,data,n,"MainAB"),*name=cell(keys,data,n,"MainData");
         if(!*name){
-            const char *key=cat==408?"EyeTex":cat==406?"EyebrowTex":cat==412?"EyelineUpTex":"EyelineDownTex";
+            const char *key=cat==414?"NoseTex":cat==404?"LiplineTex":cat==408?"EyeTex":cat==406?"EyebrowTex":cat==412?"EyelineUpTex":"EyelineDownTex";
             name=cell(keys,data,n,key);
         }
         if(!safe_path(ab) || !*name || strlen(ab)>=sizeof(p.ab) || strlen(name)>=sizeof(p.name))break;

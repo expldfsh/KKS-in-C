@@ -34,7 +34,7 @@ static void read_table(Catalog *c,Bytes src) {
             if(eq(key,"Coordinate"))p.coordinate=eq(value,"2")?2:eq(value,"1")?1:0;
             if(eq(key,"MainAB"))copy_text(p.ab,sizeof(p.ab),value);
             if(eq(key,"MainData") || eq(key,"EyeTex") || eq(key,"EyebrowTex") ||
-               eq(key,"EyelineUpTex") || eq(key,"EyelineDownTex"))copy_text(p.name,sizeof(p.name),value);
+               eq(key,"EyelineUpTex") || eq(key,"EyelineDownTex") || eq(key,"NoseTex") || eq(key,"LiplineTex"))copy_text(p.name,sizeof(p.name),value);
             if(eq(key,"MainTex"))copy_text(p.texture,sizeof(p.texture),value);
             if(eq(key,"ColorMaskTex"))copy_text(p.mask,sizeof(p.mask),value);
             if(eq(key,"MainTexAB"))copy_text(p.tex_ab,sizeof(p.tex_ab),value);

@@ -15,7 +15,7 @@ float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
     int kind=(int)color.w;
     float2 baseUV=uv*texST.xy+texST.zw;
     float2 maskUV=uv*maskST.xy+maskST.zw;
-    if(any(texST!=float4(1,1,0,0)))baseUV=frac(baseUV);
+    if(kind!=6 && any(texST!=float4(1,1,0,0)))baseUV=frac(baseUV);
     if(any(maskST!=float4(1,1,0,0)))maskUV=frac(maskUV);
     float4 t=baseMap.Sample(tex,baseUV);
     float4 m=maskMap.Sample(maskSampler,maskUV);
@@ -41,13 +41,14 @@ float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
         if(trim.w>0)clip(m.r-.5);
     }else if(kind==1){
         albedo*=lerp(1,t.rgb,.65);
-        // Delicate seam around the neutral lip opening in head bind space.
-        if(bind.z>.076){
-            float mouth=abs(bind.y-.0102-12*bind.x*bind.x);
-            float lip=(1-smoothstep(.00032,.0012,mouth))*(1-smoothstep(.009,.013,abs(bind.x)));
-            float nose=1-smoothstep(.00055,.0016,length(float2(bind.x+.001,bind.y-.038)));
-            albedo=lerp(albedo,float3(.38,.18,.16),max(lip,nose*.7));
-        }
+        // Shade the folded lip geometry in bind space. Card linework and
+        // user overlays retain priority over the subtle seam.
+        float3 normal0=cross(ddx(bind),ddy(bind));
+        float crease=1-smoothstep(.35,.88,abs(normal0.z)/max(1e-12,length(normal0)));
+        float lips=(1-smoothstep(.011,.016,abs(bind.x)))*
+                   (1-smoothstep(.001,.0028,abs(bind.y-.0104)))*step(.083,bind.z);
+        albedo*=lerp(1,float3(.5,.31,.32),crease*lips);
+        if(trim.w>0)albedo=lerp(albedo,trim.rgb,m.a);
         tone=lerp(float3(.93,.83,.85),1,smoothstep(-.65,-.05,light));
     }else if(kind==2){
         if(trim.w>0)clip(m.a-.38);
@@ -64,13 +65,16 @@ float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
             if(trim.w>0)albedo=lerp(1,color.rgb,m.r)*lerp(1,secondary.rgb,m.g)*lerp(1,trim.rgb,m.b);
             albedo*=t.rgb;
         }
+    }else if(kind==9){
+        clip(t.a-.37);
+        tone=1;
     }else if(kind==4 || kind==7){
         clip(t.a-.42);
         albedo*=max(t.rgb,.3);
         tone=1;
     }else if(kind==6){
-        float2 q=(baseUV-.5)*float2(1.10,1.32);
-        float4 iris=baseMap.Sample(tex,q+.5);
+        float2 q=baseUV-.5;
+        float4 iris=t;
         clip(.49-max(abs(q.x),abs(q.y)));
         clip(iris.a-.45);
         albedo*=iris.rgb;

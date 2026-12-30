@@ -4,7 +4,7 @@
 #include "texture.h"
 #include <SDL3/SDL_atomic.h>
 
-enum { BODY, FACE, HAIR, CLOTH, EYELINE, WHITE, IRIS, BROW, ACCESSORY };
+enum { BODY, FACE, HAIR, CLOTH, EYELINE, WHITE, IRIS, BROW, ACCESSORY, NOSE };
 typedef struct {
     float damping,elasticity,stiffness,inertia,weight,radius;
     int axis;
