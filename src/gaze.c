@@ -12,10 +12,10 @@ static bool controller(EyeRig *rig,Actor *a,Prefab *p,Field f,Value status){
     if(eyes.n!=2 || pattern<0 || pattern>=states.n)return false;
     Field state=element(states,pattern);
     int type=number(field(state,"lookType"));
-    // Type 1 can also target an object from a saved scene (pattern 4).
-    // Only solve an actual camera target in this single-character viewer.
-    bool camera=type==1 && pattern!=4 && integer(member(status,"eyesTargetType"),0)==0;
-    if((type!=3 && !camera) || !number(field(f,"correct")))return false;
+    // Use the head-relative forward helper for camera presets too. A saved
+    // scene object is not available when displaying a standalone card.
+    bool forward=type==3 || (type==1 && pattern!=4 && integer(member(status,"eyesTargetType"),0)==0);
+    if(!forward || !number(field(f,"correct")))return false;
     int front=node(p,"n_cam_front"),center=joint_id(p,pointer(field(f,"trfCenter")));
     if(front<0 || center<0)return false;
     EyeRig g={.root=bone(a,"cf_s_head"),.center=bone(a,p->j[center].name),
@@ -23,9 +23,7 @@ static bool controller(EyeRig *rig,Actor *a,Prefab *p,Field f,Value status){
         .separation=real(field(f,"centerEyeLength")),.threshold=real(field(state,"thresholdAngleDifference")),
         .bend=real(field(state,"bendingMultiplier")),.lag=real(field(state,"maxAngleDifference")),
         .low=real(field(state,"minBendingAngle")),.high=real(field(state,"maxBendingAngle")),
-        .up=real(field(state,"upBendingAngle")),.down=real(field(state,"downBendingAngle")),
-        .camera=camera,.h_limit=real(field(state,"hAngleLimit")),.v_limit=real(field(state,"vAngleLimit"))};
-    if(camera && !(g.h_limit>0 && g.h_limit<=180 && g.v_limit>0 && g.v_limit<=180))return false;
+        .up=real(field(state,"upBendingAngle")),.down=real(field(state,"downBendingAngle"))};
     if(g.root<0 || g.center<0 || !(g.front.z>0 && g.distance>0 && g.distance<=100 &&
        g.separation>=0 && g.separation<1 && g.low<0 && g.high>0 && g.low>=-180 && g.high<=180 &&
        g.up<0 && g.down>0 && g.up>=-180 && g.down<=180 && g.bend>0 && g.bend<=10 &&
@@ -63,21 +61,13 @@ static float bend(const EyeRig *r,float angle){
     float softened=fmaxf(0,degrees-r->threshold)*r->bend;
     return copysignf(fmaxf(softened,degrees-r->lag),angle);
 }
-static V3 solve(const Actor *a,const V3 *camera){
+V3 forward_gaze(const Actor *a){
     const EyeRig *g=&a->eyes;
     if(!g->distance)return ZERO;
     Mat root=a->bones[g->root].world,center=a->bones[g->center].world;
     Mat axesRoot=orientation(a,g->root);
     V3 origin=column(root,3);
     V3 target=add(origin,mul(dir(axesRoot,g->front),g->distance));
-    if(camera){
-        // Test the controller's horizontal and vertical limits separately.
-        // Outside the cone the reference uses its forward helper again.
-        V3 f=column(axesRoot,2),d=sub(*camera,origin);
-        V3 h=unit(v(d.x,f.y,d.z)),vdir=unit(v(f.x,d.y,d.z));
-        if(dot(f,h)>=cosf(g->h_limit*PI/180) && dot(f,vdir)>=cosf(g->v_limit*PI/180))
-            target=*camera;
-    }
     V3 local=point(inverse(center),target);
     if(local.z<.5f){local.z=.5f;target=point(center,local);}
     V3 right=unit(cross(v(0,1,0),sub(target,column(center,3))));
@@ -100,10 +90,6 @@ static V3 solve(const Actor *a,const V3 *camera){
     }
     return rate;
 }
-V3 forward_gaze(const Actor *a){return solve(a,NULL);}
-static V3 offset_look(V3 g,V3 look){
-    return v(clampf(g.x+look.x,-1,1),clampf(g.y+look.y,-1,1),clampf(g.z+look.x,-1,1));
-}
 static float lid(const Actor *a,V3 gaze,float blink){
     V3 correct=a->lid_correction;
     float maximum=1-a->rest_lids;
@@ -114,19 +100,7 @@ static float lid(const Actor *a,V3 gaze,float blink){
     float open=fminf(maximum,1-correct.x)+maximum*lift;
     return 1-face_open(open,blink);
 }
-void update_gaze(Actor *a,V3 look,float blink){
-    a->eye_offset=look;
-    a->blink_rate=blink;
-    a->fixed_lids=false;
-    a->eye_look=offset_look(forward_gaze(a),look);
+void update_gaze(Actor *a,float blink){
+    a->eye_look=forward_gaze(a);
     a->eyelids[0]=a->eyelids[1]=lid(a,a->eye_look,blink);
-}
-// Compute the camera preset per view. A second export or an orbit must
-// not alter animation state or override manual and external eye poses.
-V3 view_gaze(const Actor *a,V3 camera,float lids[2]){
-    lids[0]=a->eyelids[0];lids[1]=a->eyelids[1];
-    if(!a->eyes.camera)return a->eye_look;
-    V3 g=offset_look(solve(a,&camera),a->eye_offset);
-    if(!a->fixed_lids)lids[0]=lids[1]=lid(a,g,a->blink_rate);
-    return g;
 }

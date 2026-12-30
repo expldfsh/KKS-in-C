@@ -15,8 +15,8 @@ static int actor_test(const char *root,const char *path,int slot,const char *tri
         copies+=a.surfaces[i].copy;
         groups+=!strcmp(a.surfaces[i].name,"cf_O_face");
     }
-    printf("headRig=%d faceGroups=%d eyeRig=%d cameraTarget=%d baseGaze=%.4f/%.4f/%.4f opening=%.3f/%.3f brow=%.3f\n",
-        bone(&a,"p_cf_head_bone")>=0,groups,a.eyes.distance>0,a.eyes.camera,a.eye_look.x,a.eye_look.y,a.eye_look.z,
+    printf("headRig=%d faceGroups=%d eyeRig=%d baseGaze=%.4f/%.4f/%.4f opening=%.3f/%.3f brow=%.3f\n",
+        bone(&a,"p_cf_head_bone")>=0,groups,a.eyes.distance>0,a.eye_look.x,a.eye_look.y,a.eye_look.z,
         1-a.eyelids[0],1-a.eyelids[1],1-a.brow);
     printf("restLids=%f blinkMeshes=%d materialCopies=%d hairPivots=%d\n",a.rest_lids,a.blink_meshes,copies,a.hair_pivots);
     for(int i=0;i<a.ns;i++){

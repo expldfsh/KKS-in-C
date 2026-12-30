@@ -367,14 +367,11 @@ static void tick(Actor *a,Motion *m,const Clip *clip,const Clip *prior,float dt)
     float rate=blink_rate(a,m,dt);
     a->brow=1-face_open(1-a->rest_brow,a->independent_brow?1:rate);
     world_pose(a);
-    update_gaze(a,ZERO,rate);
-    float eyelids[2]={a->eyelids[0],a->eyelids[1]};
-    a->fixed_lids=m->eyes!=EYES_MOTION;
+    update_gaze(a,rate);
     if(m->eyes!=EYES_MOTION){
-        eyelids[0]=m->eyes==EYES_HALF?.5f:(m->eyes==EYES_CLOSED || m->eyes==EYES_LEFT);
-        eyelids[1]=m->eyes==EYES_HALF?.5f:(m->eyes==EYES_CLOSED || m->eyes==EYES_RIGHT);
+        a->eyelids[0]=m->eyes==EYES_HALF?.5f:(m->eyes==EYES_CLOSED || m->eyes==EYES_LEFT);
+        a->eyelids[1]=m->eyes==EYES_HALF?.5f:(m->eyes==EYES_CLOSED || m->eyes==EYES_RIGHT);
     }
-    a->eyelids[0]=eyelids[0];a->eyelids[1]=eyelids[1];
     if(m->physics)dynamics(a,m,dt);
 }
 void motion_update(Actor *a,Motion *m,const Clip *clip,float dt){
