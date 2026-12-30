@@ -19,6 +19,7 @@ typedef struct {
     Unity unity;
     void *allocation;
     int matches,method;
+    const char *issue;
 } Mounted;
 bool mount_part(Mounted *m,const ModIndex *index,const Reference *ref);
 bool mounted_png(Mounted *m,Image *image,const char *bundle,const char *name);

@@ -127,7 +127,10 @@ void unmount_part(Mounted *m){
 bool mount_part(Mounted *m,const ModIndex *index,const Reference *ref){
     *m=(Mounted){0};
     const Package *p=package_for(index,ref->guid,&m->matches);
-    if(!p || !archive_open(&m->archive,p->path))return false;
+    m->issue="缺少兼容包";
+    if(!p)return false;
+    m->issue="包损坏或不可读";
+    if(!archive_open(&m->archive,p->path))return false;
     mz_zip_archive *zip=&m->archive.zip;
     bool found=false;
     for(unsigned i=0;i<mz_zip_reader_get_num_files(zip);i++){
@@ -141,7 +144,9 @@ bool mount_part(Mounted *m,const ModIndex *index,const Reference *ref){
         mz_free(temp);
         if(found)break;
     }
+    m->issue="未匹配列表行";
     if(!found)return false;
+    m->issue="包内无此资源";
     char path[256];
     snprintf(path,sizeof(path),"abdata/%s",m->part.ab);
     int n=mz_zip_reader_locate_file(zip,path,NULL,0);
@@ -149,5 +154,10 @@ bool mount_part(Mounted *m,const ModIndex *index,const Reference *ref){
     if(n<0 || !mz_zip_reader_file_stat(zip,n,&stat))return false;
     m->method=stat.m_method;
     Bytes file=archive_read(&m->archive,n,512u<<20,&m->allocation);
-    return unity_read(&m->unity,file);
+    m->issue="压缩格式、大小或数据错误";
+    if(!file.p)return false;
+    m->issue="资源格式未知或损坏";
+    if(!unity_read(&m->unity,file))return false;
+    m->issue="对象或网格不支持";
+    return true;
 }

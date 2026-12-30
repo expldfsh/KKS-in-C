@@ -78,6 +78,15 @@ typedef struct {
 static bool cancelled(Build *ctx){
     return ctx->serial && SDL_GetAtomicInt(ctx->serial)!=ctx->expected;
 }
+static void missing(Actor *a,int cat,int id,const char *guid,const char *issue){
+    a->missing++;
+    size_t n=strlen(a->report);
+    if(sizeof(a->report)-n<128)return;
+    char source[72]={0};
+    if(guid)SDL_utf8strlcpy(source,guid,sizeof(source));
+    for(char *p=source;*p;p++)if((unsigned char)*p<32)*p=' ';
+    snprintf(a->report+n,sizeof(a->report)-n,"\n%d/%d  %s  %s",cat,id,issue,source);
+}
 static void material(Build *ctx,Unity *u,Surface *s,Object *renderer,Value spec,const Part *part){
     if(ctx->a->texture_bytes>(192u<<20))return;
     int cat=0,id=0;
@@ -97,9 +106,10 @@ static void material(Build *ctx,Unity *u,Surface *s,Object *renderer,Value spec,
             bool packed=mount_part(&m,&ctx->index,ref);
             if(mounted_png(&m,&s->tex,m.part.ab,m.part.name))ctx->a->loose++;
             else if(packed)texture_read(&s->tex,&m.unity,find_object(&m.unity,28,m.part.name));
+            if(m.matches>1)ctx->a->conflicts++;
+            if(!s->tex.pixels)missing(ctx->a,cat,ref->slot,ref->guid,m.issue);
             unmount_part(&m);
             if(s->tex.pixels){ctx->a->texture_bytes+=s->tex.size;return;}
-            ctx->a->missing++;
             // A marked generic lash/brow texture prevents solid black quads.
             id=0;
         }
@@ -191,7 +201,7 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
             a->texture_bytes-=s->tex.size+s->mask.size;
             free(s->tex.pixels);free(s->mask.pixels);
             mesh_free(&s->mesh);a->ns--;
-            if(decal)a->missing++;
+            if(decal)missing(a,part?part->category:0,part?part->id:0,NULL,"透明材质未实现");
             continue;
         }
         a->nv+=m.nv;a->ni+=m.ni;
@@ -210,11 +220,9 @@ static bool piece(Build *ctx,int cat,int id,int style,int parent,Value spec) {
         if(!strcmp(m.part.name,"p_dummy")){unmount_part(&m);return false;}
         if(m.matches>1)ctx->a->conflicts++;
         int count=ok?attach(ctx,&m.unity,m.part.name,style,parent,spec,&m.part):0;
+        if(!count)missing(ctx->a,cat,ref->slot,ref->guid,m.issue);
         unmount_part(&m);
         if(count){ctx->a->custom++;return true;}
-        ctx->a->missing++;
-        size_t len=strlen(ctx->a->report);
-        snprintf(ctx->a->report+len,sizeof(ctx->a->report)-len," %d/%d [%.64s]",cat,ref->slot,ref->guid);
         return false;
     }
     const Part *part=lookup(ctx->db,cat,id);
@@ -225,9 +233,7 @@ static bool piece(Build *ctx,int cat,int id,int style,int parent,Value spec) {
         unity_close(&u);
         if(count)return true;
     }
-    ctx->a->missing++;
-    size_t n=strlen(ctx->a->report);
-    snprintf(ctx->a->report+n,sizeof(ctx->a->report)-n," %d/%d",cat,id);
+    missing(ctx->a,cat,id,NULL,part?"原版资源或网格不可读":"无原版列表行");
     return false;
 }
 static bool build_actor(Build *job,Outfit *override){
@@ -269,7 +275,10 @@ static bool build_actor(Build *job,Outfit *override){
                 if(!k)found=layer;
             }
         }else if(id>=0)found=piece(&ctx,clothes_category(i),id,CLOTH,0,item(o.clothes,i));
-        if(!found && i<2)return false;
+        if(!found && i<2){
+            missing(a,clothes_category(i),id,NULL,i?"无可用下装":"无可用上装");
+            return false;
+        }
     }
     Value list=o.accessories;
     for(size_t i=0;i<o.accessories.count && i<512;i++){
@@ -279,7 +288,7 @@ static bool build_actor(Build *job,Outfit *override){
         char key[128];
         if(!copy_text(key,sizeof(key),member(spec,"parentKey").raw)){a->missing++;continue;}
         int parent=bone(a,key);
-        if(parent<0){a->missing++;continue;}
+        if(parent<0){missing(a,cat,integer(member(spec,"id"),-1),NULL,"未找到配件挂点");continue;}
         ctx.accessory=(int)i;
         piece(&ctx,cat,integer(member(spec,"id"),-1),ACCESSORY,parent,spec);
     }
