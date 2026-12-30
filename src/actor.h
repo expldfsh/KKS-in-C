@@ -22,12 +22,13 @@ typedef struct {
     Mesh mesh;
     V3 colors[3];
     Image tex,mask;
+    bool edited;
 } Surface;
 typedef struct {
     Bone *bones;
     Surface *surfaces;
     size_t texture_bytes;
-    int nb,base,ns,slots,slot,missing,custom,conflicts,modifiers,ignored,shape_rows,nv,ni;
+    int nb,base,ns,slots,slot,missing,custom,conflicts,modifiers,ignored,shape_rows,edited,nv,ni;
     V3 skin;
     char report[512];
 } Actor;

@@ -57,3 +57,24 @@ bool texture_read(Image *img,Unity *u,Object *obj) {
     *img=(Image){w,h,fmt,size,pixels};
     return true;
 }
+
+#define STBI_ONLY_PNG
+#define STBI_NO_STDIO
+#define STBI_MAX_DIMENSIONS 4096
+#define STB_IMAGE_IMPLEMENTATION
+#include <stb_image.h>
+
+bool image_png(Image *img,Bytes png,bool flip){
+    int w,h,n;
+    if(!png.p || png.n>32u<<20 || png.n<24 || memcmp(png.p,"\211PNG\r\n\032\n",8))return false;
+    if(!stbi_info_from_memory(png.p,(int)png.n,&w,&h,&n) || w<=0 || h<=0 || w>4096 || h>4096)return false;
+    uint8_t *data=stbi_load_from_memory(png.p,(int)png.n,&w,&h,&n,4);
+    if(!data)return false;
+    if(flip)for(int y=0;y<h/2;y++){
+        uint8_t line[4096*4];
+        uint8_t *src=data+y*w*4,*dst=data+(h-y-1)*w*4;
+        memcpy(line,src,4*w);memcpy(src,dst,4*w);memcpy(dst,line,4*w);
+    }
+    *img=(Image){w,h,4,(size_t)w*h*4,data};
+    return true;
+}

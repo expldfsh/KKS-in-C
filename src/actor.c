@@ -1,6 +1,7 @@
 #include "actor.h"
 #include <miniz.h>
 #include "resolve.h"
+#include "editor.h"
 
 int bone(const Actor *a,const char *name) {
     for(int i=0;i<a->nb;i++)if(!strcmp(a->bones[i].name,name))return i;
@@ -67,7 +68,8 @@ typedef struct {
     Actor *a;
     ModIndex index;
     Redirects redirects;
-    int accessory;
+    int accessory,clothing,hair;
+    Editor editor;
     bool override;
     SDL_AtomicInt *serial;
     int expected;
@@ -146,7 +148,6 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
         if(!j->renderer || !j->mesh || !j->enabled || !j->active)continue;
         if(kind==BODY && strcmp(j->name,"o_body_a"))continue;
         if(kind==CLOTH && variant(&p,i))continue;
-        if(kind==ACCESSORY && strstr(j->name,"glasses_lends")){a->missing++;continue;}
         int style=kind==FACE?face_kind(j->name):kind;
         if(style<0)continue;
         Mesh m;
@@ -163,14 +164,6 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
         *s=(Surface){.kind=style,.mesh=m};
         strcpy(s->name,j->name);
         material(ctx,u,s,j->renderer,spec,part);
-        // Flat accessory decals need an actual image or editor overlay.
-        // A solid placeholder would occlude the entire face.
-        if(kind==ACCESSORY && !s->tex.pixels && (m.ni<=12 || !SDL_strcasecmp(s->name,"O_nosetama"))){
-            free(s->mask.pixels);
-            mesh_free(&s->mesh);
-            a->ns--;a->missing++;continue;
-        }
-        a->nv+=m.nv;a->ni+=m.ni;
         for(int k=0;k<3;k++){
             V3 color=a->skin;
             switch(style){
@@ -183,6 +176,23 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
             }
             s->colors[k]=color;
         }
+        Field render=fields(u,j->renderer);
+        Array materials=array(field(render,"m_Materials"));
+        Object *mat=object(u,pointer(element(materials,0)));
+        Bytes material_name=object_name(u,mat);
+        int type=kind==ACCESSORY?2:kind==CLOTH?1:kind==HAIR?3:4;
+        int slot=type==2?ctx->accessory:type==1?ctx->clothing:type==3?ctx->hair:0;
+        bool show=(ctx->override && type<=2) || editor_apply(&ctx->editor,a,s,material_name,type,slot);
+        bool decal=kind==ACCESSORY && !s->edited && (strstr(j->name,"glasses_lends") ||
+            (!s->tex.pixels && (m.ni<=12 || !SDL_strcasecmp(s->name,"O_nosetama"))));
+        if(!show || decal){
+            a->texture_bytes-=s->tex.size+s->mask.size;
+            free(s->tex.pixels);free(s->mask.pixels);
+            mesh_free(&s->mesh);a->ns--;
+            if(decal)a->missing++;
+            continue;
+        }
+        a->nv+=m.nv;a->ni+=m.ni;
     }
 done:
     free(map);prefab_free(&p);
@@ -236,12 +246,14 @@ static bool build_actor(Build *job,Outfit *override){
     if(!face)return false;
     int crown=bone(a,"cf_J_FaceUp_ty");
     for(int i=0;i<4;i++){
+        ctx.hair=i;
         int id=piece_id(card->hair,i);
         if(id>=0)piece(&ctx,101+i,id,HAIR,crown>=0?crown:head,item(card->hair,i));
     }
     // Do not publish incomplete outfits. A missing outer layer keeps the previous actor.
     for(int i=0;i<9;i++){
         if(i==2 || i==3 || i==7)continue;
+        ctx.clothing=i;
         int id=piece_id(o.clothes,i);
         bool found=false;
         if(!i && (id==1 || id==2) && o.sub.count>=3 &&
@@ -278,6 +290,7 @@ bool assemble_job(Actor *a,const char *root,const Catalog *db,Card *card,int slo
     *a=(Actor){.slot=slot,.slots=card->count};
     if(slot<0 || slot>=card->count || integer(member(card->parameter,"sex"),-1)!=1)return false;
     Build ctx={.root=root,.db=db,.card=card,.a=a,.accessory=-1,.override=override!=NULL,.serial=serial,.expected=expected};
+    ctx.editor=editor_read(card->plugins,slot);
     bool ok=redirects_read(&ctx.redirects,card->resolver);
     if(ok && ctx.redirects.count)ok=mod_cached(&ctx.index,root,serial,expected);
     if(ok)ok=build_actor(&ctx,override);

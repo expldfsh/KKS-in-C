@@ -3,7 +3,6 @@
 #define STBI_ONLY_PNG
 #define STBI_NO_STDIO
 #define STBI_MAX_DIMENSIONS 4096
-#define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
 
 static void box(HDC dc,int x,int y,int w,int h,int r,COLORREF color){
