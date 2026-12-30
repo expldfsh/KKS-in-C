@@ -373,21 +373,53 @@ static bool palette(Render *r,SDL_GPUCommandBuffer *cmd,const Actor *a){
     SDL_EndGPUCopyPass(copy);
     return true;
 }
-static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,const Actor *a,Camera cam,bool lenses){
+// Sample the animated geometry rather than sorting by a renderer root,
+// which is often identical for every article of clothing.
+static float draw_depth(const Actor *a,const Mesh *mesh,V3 forward){
+    float depth=0;
+    int samples=SDL_min(24,mesh->ni);
+    for(int i=0;i<samples;i++){
+        const Vertex *v=mesh->vertices+mesh->indices[(size_t)i*mesh->ni/samples];
+        for(int j=0;j<4;j++)if(v->weights[j]>0){
+            Binding b=mesh->bones[v->joints[j]];
+            V3 p=point(a->bones[b.joint].world,point(b.bind,v->pos));
+            depth+=dot(forward,p)*v->weights[j];
+        }
+    }
+    return depth/SDL_max(1,samples);
+}
+static bool split_alpha(const Surface *s){
+    return !s->copy && !s->lens && s->kind!=EYESHADE && s->opacity==1 &&
+        (s->shader==SHADER_ALPHA || s->shader==SHADER_IBL_ALPHA);
+}
+static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,const Actor *a,Camera cam,bool translucent){
     Model *m=&r->model;
     V3 eye;
     struct {Mat vp;V4 options;} scene={view(cam,r->w,r->h,&eye)};
     for(int i=0;i<a->ns;i++)if(!a->surfaces[i].hidden)
         scene.options.y=fmaxf(scene.options.y,a->surfaces[i].crown);
-    SDL_BindGPUGraphicsPipeline(pass,lenses?r->translucent:r->pipeline);
+    SDL_BindGPUGraphicsPipeline(pass,translucent?r->translucent:r->pipeline);
     SDL_GPUBufferBinding vertices={m->vertices},indices={m->indices};
     SDL_BindGPUVertexBuffers(pass,0,&vertices,1);
     SDL_BindGPUIndexBuffer(pass,&indices,SDL_GPU_INDEXELEMENTSIZE_32BIT);
     SDL_BindGPUVertexStorageBuffers(pass,0,&m->palette,1);
-    int vi=0,ii=0;
-    for(int i=0;i<a->ns;i++){
-        Surface *s=a->surfaces+i;
-        if(s->hidden || blended(s)!=lenses){vi+=s->mesh.nv;ii+=s->mesh.ni;continue;}
+    typedef struct {int surface,vi,ii;float depth;} Draw;
+    Draw order[512];
+    int count=0,vi=0,ii=0;
+    V3 forward=unit(sub(cam.target,eye));
+    for(int i=0;i<a->ns && i<SDL_arraysize(order);i++){
+        const Surface *s=a->surfaces+i;
+        if(!s->hidden && (blended(s)==translucent || split_alpha(s))){
+            float z=translucent?draw_depth(a,&s->mesh,forward):0;
+            int j=count++;
+            while(j && z>order[j-1].depth){order[j]=order[j-1];j--;}
+            order[j]=(Draw){i,vi,ii,z};
+        }
+        vi+=s->mesh.nv;ii+=s->mesh.ni;
+    }
+    for(int j=0;j<count;j++){
+        int i=order[j].surface;
+        const Surface *s=a->surfaces+i;
         SDL_GPUTexture **images=m->images+MAP_COUNT*i;
         SDL_GPUTextureSamplerBinding maps[MAP_COUNT];
         for(int j=0;j<MAP_COUNT;j++)maps[j]=(SDL_GPUTextureSamplerBinding){images[j]?images[j]:r->white,r->sampler};
@@ -405,12 +437,11 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
                 images[MAP_DETAIL]?s->detail_strength:0,images[MAP_RAMP]?1.f+s->shadow_edge:0},
             s->fx_uv[0],s->fx_uv[1],s->fx_uv[2],s->fx_uv[3],s->shadow,s->line,s->iris,v4(a->skin,(float)cam.channel),
             v4(s->specular,s->specular_power),s->shade,s->shade_color[0],s->shade_color[1],
-            {s->rim_power,s->normal_scale2},s->gradient,s->glint_offset,
+            {s->rim_power,s->normal_scale2,split_alpha(s)?(translucent?-1.f:1.f):0},s->gradient,s->glint_offset,
             v4(xyz(s->glint_color[0]),images[MAP_GLINT_UP]?s->glint_color[0].w:0),
             v4(xyz(s->glint_color[1]),images[MAP_GLINT_DOWN]?s->glint_color[1].w:0)};
         SDL_PushGPUFragmentUniformData(cmd,0,settings,sizeof(settings));
-        SDL_DrawGPUIndexedPrimitives(pass,s->mesh.ni,1,ii,vi,0);
-        vi+=s->mesh.nv;ii+=s->mesh.ni;
+        SDL_DrawGPUIndexedPrimitives(pass,s->mesh.ni,1,order[j].ii,order[j].vi,0);
     }
 }
 static void bar(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPUTexture *target,

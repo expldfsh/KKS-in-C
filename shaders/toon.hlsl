@@ -254,6 +254,12 @@ Shaded main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
             float3 bind:TEXCOORD2,float3 world:TEXCOORD3,float4 tangent:TEXCOORD4){
     Shaded o;
     o.color=shadePixel(normal,uv,bind,world,tangent);
+    // Opaque texels of cutout/blended clothing occlude the character
+    // and other layers. Submit the remaining coverage back-to-front.
+    if(finish.z>0){
+        clip(o.color.a-.999);
+        o.color.a=1;
+    }else if(finish.z<0 && o.color.a>=.999)discard;
     // Match alpha blending and MSAA coverage of the color attachment.
     // PS position.w is reciprocal clip W, giving view-space distance.
     o.guide=float4(rcp(position.w),1,0,o.color.a);
