@@ -6,6 +6,20 @@
 #include "batch.h"
 #include <SDL3/SDL_main.h>
 
+// With a short row pitch, copying pixel rows instead of BC block rows
+// reads beyond the supplied bytes. Verify both rows survive GPU upload.
+static bool block_rows(Render *r){
+    uint8_t bc[16]={0,248,0,0,0,0,0,0,31,0,0,0,0,0,0,0};
+    uint8_t rgba[32*64*4];
+    SDL_FRect rect={0,0,1,1};
+    Image texture={4,8,10,sizeof(bc),bc};
+    render_overlay(r,texture,rect);
+    bool ok=r->overlay && render_frame(r,NULL,camera_default(),rgba,32,64);
+    render_overlay(r,(Image){0},(SDL_FRect){0});
+    int upper=(32*10+16)*4,lower=(32*54+16)*4;
+    return ok && rgba[upper]>250 && rgba[lower+2]>250 && rgba[upper+2]<5 && rgba[lower]<5;
+}
+
 // Never save images in batch mode. Verify real GPU uploads and alpha
 // coverage on each successfully assembled slot from two views.
 static bool visible_frame(void *state,Actor *a){
@@ -29,16 +43,17 @@ static bool visible_frame(void *state,Actor *a){
     free(pixels);return ok;
 }
 int main(int argc,char **argv){
-    if(argc<5)return 2;
+    if(argc<5 && !(argc==2 && !strcmp(argv[1],"blocks")))return 2;
     Render r={0};
     Catalog db={0};
     Card card={0};
     Actor a={0};
     Clip c={0};
-    Source src=!strcmp(argv[1],"batch")?(Source){0}:source_open(argv[2]);
+    Source src=argc==2 || !strcmp(argv[1],"batch")?(Source){0}:source_open(argv[2]);
     int result=1;
     if(!SDL_Init(SDL_INIT_VIDEO) || !render_open(&r,NULL))goto done;
     printf("driver: %s samples=%d\n",SDL_GetGPUDeviceDriver(r.gpu),1<<r.samples);
+    if(argc==2){result=block_rows(&r)?0:1;goto done;}
     if(!strcmp(argv[1],"batch")){
         result=batch(argv[2],argv[3],atoi(argv[4]),true,visible_frame,&r);
         goto done;

@@ -120,14 +120,23 @@ static SDL_GPUTexture *upload_image(Render *r,SDL_GPUCopyPass *pass,Image img){
     SDL_GPUTextureFormat fmt=img.format==10?SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM:
         img.format==12?SDL_GPU_TEXTUREFORMAT_BC3_RGBA_UNORM:img.format==25?SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM:
         SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    // BC images store one row per four texel rows. Align their pitch
+    // ourselves so D3D12 need not repack h rows from a ceil(h/4)-row buffer.
+    int block=img.format==10?8:img.format==12 || img.format==25?16:0;
+    if(!img.pixels || img.w<1 || img.h<1 || img.w>16384 || img.h>16384)return NULL;
+    int rows=block?(img.h+3)/4:img.h;
+    int tight=block?((img.w+3)/4)*block:img.w*4;
+    int pitch=block?(tight+255)&~255:tight;
+    if(img.size!=(size_t)rows*tight)return NULL;
     SDL_GPUTexture *t=texture(r,img.w,img.h,fmt,SDL_GPU_TEXTUREUSAGE_SAMPLER);
     if(!t)return NULL;
-    SDL_GPUTransferBuffer *buf=transfer(r,(int)img.size,false);
+    SDL_GPUTransferBuffer *buf=transfer(r,pitch*rows,false);
     void *dst=buf?SDL_MapGPUTransferBuffer(r->gpu,buf,false):NULL;
     if(dst){
-        memcpy(dst,img.pixels,img.size);
+        if(pitch==tight)memcpy(dst,img.pixels,img.size);
+        else for(int y=0;y<rows;y++)memcpy((uint8_t*)dst+y*pitch,img.pixels+y*tight,tight);
         SDL_UnmapGPUTransferBuffer(r->gpu,buf);
-        SDL_GPUTextureTransferInfo src={.transfer_buffer=buf};
+        SDL_GPUTextureTransferInfo src={.transfer_buffer=buf,.pixels_per_row=block?pitch/block*4:0};
         SDL_GPUTextureRegion target={.texture=t,.w=img.w,.h=img.h,.d=1};
         SDL_UploadToGPUTexture(pass,&src,&target,false);
     }else{SDL_ReleaseGPUTexture(r->gpu,t);t=NULL;}
