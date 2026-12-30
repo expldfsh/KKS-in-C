@@ -1,0 +1,67 @@
+#include "prefab.h"
+
+bool load_raw(Field f,void *data,size_t n) {
+    if(!f.bytes.p || f.bytes.n<n)return false;
+    memcpy(data,f.bytes.p,n);
+    return true;
+}
+int joint_id(Prefab *p,int64_t id){
+    for(int i=0;i<p->count;i++)if(p->j[i].transform->id==id)return i;
+    return -1;
+}
+static bool visit(Prefab *p,Object *t,int parent,int depth) {
+    if(!t || t->type->id!=4 || depth>=128 || p->count>=8192 || joint_id(p,t->id)>=0)return false;
+    Unity *u=p->u;
+    Field tr=fields(u,t);
+    Object *go=object(u,pointer(field(tr,"m_GameObject")));
+    if(!go || go->type->id!=1)return false;
+    if(p->count==p->capacity){
+        int cap=p->capacity?2*p->capacity:128;
+        Joint *more=realloc(p->j,cap*sizeof(Joint));
+        if(!more)return false;
+        p->capacity=cap;p->j=more;
+    }
+    int index=p->count++;
+    Joint *j=p->j+index;
+    *j=(Joint){.transform=t,.go=go,.parent=parent,.depth=depth};
+    Field g=fields(u,go);
+    TRS *r=&j->rest;
+    if(!copy_text(j->name,sizeof(j->name),string(field(g,"m_Name"))) ||
+        !load_raw(field(tr,"m_LocalPosition"),&r->t,12) ||
+        !load_raw(field(tr,"m_LocalRotation"),&r->r,16) ||
+        !load_raw(field(tr,"m_LocalScale"),&r->s,12) ||
+        !(len(r->t)<10000 && len(r->s)<1000 && len(xyz(r->r))<=1.01f && fabsf(r->r.w)<=1.01f))return false;
+    j->world=mm(parent<0?identity():p->j[parent].world,transform(*r));
+    j->active=number(field(g,"m_IsActive"))!=0;
+    Array parts=array(field(g,"m_Component"));
+    while(parts.n){
+        Object *comp=object(u,pointer(next_field(&parts)));
+        if(!comp)continue;
+        int id=comp->type->id;
+        if(id==137 || id==23) {
+            j->renderer=comp;
+            j->enabled=number(field(fields(u,comp),"m_Enabled"))!=0;
+        }
+        if(id==137 || id==33)j->mesh=object(u,pointer(field(fields(u,comp),"m_Mesh")));
+    }
+    Array children=array(field(tr,"m_Children"));
+    while(children.n)
+        if(!visit(p,object(u,pointer(next_field(&children))),index,depth+1))return false;
+    return true;
+}
+bool prefab_read(Prefab *p,Unity *u,const char *name) {
+    *p=(Prefab){.u=u};
+    Object *go=find_object(u,1,name);
+    if(!go)return false;
+    Array components=array(field(fields(u,go),"m_Component"));
+    Object *root=object(u,pointer(element(components,0)));
+    if(!visit(p,root,-1,0)){
+        prefab_free(p);
+        return false;
+    }
+    return true;
+}
+void prefab_free(Prefab *p){
+    free(p->j);
+    *p=(Prefab){0};
+}
