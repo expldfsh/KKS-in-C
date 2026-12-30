@@ -26,6 +26,7 @@ int main(int argc,char **argv){
     if(!clip_load(&c,&a,argv[1],!strncmp(name,"Stand",5)?"custom/custompose.unity3d":"action/animator/00.unity3d",name))goto done;
     sample(&a,&c,argc>6?(float)atof(argv[6]):0);
     Camera cam=camera_default();
+    camera_fit(&cam,&a,640,880);
     if(argc>7)cam.yaw=(float)atof(argv[7]);
     if(argc>8){cam.target=add(column(a.bones[bone(&a,"cf_j_head")].world,3),v(0,.087f,0));cam.distance=.85f;}
     SDL_Surface *s=SDL_CreateSurface(640,880,SDL_PIXELFORMAT_RGBA32);

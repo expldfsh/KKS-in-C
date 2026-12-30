@@ -28,6 +28,7 @@ typedef struct {
 void render_panel(Render *r,Image panel);
 void welcome(Render *r,bool ready,const char *text,Bytes preview);
 Camera camera_default(void);
+void camera_fit(Camera *c,const Actor *a,int width,int height);
 Mat view(Camera cam,int w,int h,V3 *eye);
 bool render_open(Render *r,SDL_Window *window);
 void render_close(Render *r);

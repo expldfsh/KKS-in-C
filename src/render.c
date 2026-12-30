@@ -7,6 +7,23 @@
 Camera camera_default(void) {
     return (Camera){.target={0,.88f,0},.distance=3.6f,.fov=31,.light=1};
 }
+void camera_fit(Camera *c,const Actor *a,int width,int height) {
+    float top=0;
+    for(int i=0;i<a->ns;i++){
+        const Mesh *m=&a->surfaces[i].mesh;
+        Mat *palette=malloc(m->nb*sizeof(Mat));
+        if(!palette)continue;
+        for(int b=0;b<m->nb;b++)palette[b]=mm(a->bones[m->bones[b].joint].world,m->bones[b].bind);
+        for(int j=0;j<m->nv;j++)top=fmaxf(top,deform(m->vertices+j,palette).y);
+        free(palette);
+    }
+    float aspect=(float)width/fmaxf(1,(float)height);
+    float extent=clampf(top,1.1f,2.6f);
+    c->yaw=c->pitch=0;
+    c->fov=31;
+    c->target=v(0,extent*.5f,0);
+    c->distance=extent*.55f/tanf(c->fov*PI/360)*fmaxf(1,.56f/fmaxf(.2f,aspect))+.1f;
+}
 Mat view(Camera cam,int w,int h,V3 *eye){
     float y=cam.yaw,p=cam.pitch;
     *eye=add(cam.target,mul(v(sinf(y)*cosf(p),sinf(p),cosf(y)*cosf(p)),cam.distance));

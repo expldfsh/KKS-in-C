@@ -96,7 +96,7 @@ static void swap(Viewer *v){
     if(!same){
         v->motion=motion_start(&c->actor);
         v->mode=0;
-        if(!v->keep)v->camera=camera_default();
+        if(!v->keep)camera_fit(&v->camera,&c->actor,v->w,v->h);
         v->drag=-1;v->orbit=false;v->pan=false;
     }
     candidate_free(v->active);
@@ -219,7 +219,7 @@ static void menu(Viewer *v){
     case PHYSICS:m->physics=!m->physics;break;
     case POSE:m->pose=!m->pose;motion_release(m,true);break;
     case RESET_POSE:motion_release(m,true);break;
-    case RESET_CAMERA:*c=camera_default();break;
+    case RESET_CAMERA:camera_fit(c,&v->active->actor,v->w,v->h);break;
     case KEEP:v->keep=!v->keep;break;
     case BACKGROUND:c->background=(c->background+1)%3;break;
     case WIDER:case NARROWER:c->fov=clampf(c->fov+(id==WIDER?3:-3),12,70);break;
@@ -261,9 +261,7 @@ static void event(Viewer *v,SDL_Event *e) {
             v->x=e->button.x;v->y=e->button.y;v->pressed=SDL_GetTicks();
             v->start=v->motion.grip[v->drag].target;
         }else if(e->button.clicks==2){
-            Camera old=v->camera;
-            v->camera=camera_default();
-            v->camera.light=old.light;v->camera.background=old.background;
+            camera_fit(&v->camera,&v->active->actor,v->w,v->h);
         }else v->orbit=true;
         SDL_CaptureMouse(true);
         break;
