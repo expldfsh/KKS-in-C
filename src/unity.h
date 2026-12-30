@@ -40,4 +40,5 @@ float real(Field f);
 Bytes unity_stream(Unity *u,Field stream,size_t size);
 Bytes object_name(Unity *u,Object *o);
 Object *find_asset(Unity *u,int type,const char *name);
+Object *find_variant(Unity *u,int type,const char *name,const char *base);
 Object *find_object(Unity *u,int type,const char *name);

@@ -159,7 +159,10 @@ bool face_map(Image *out,Unity *u,Mounted *m,const Part *map,int head,bool shado
     for(int i=specific;i>=0;i--){
         const char *key=i?variant:name;
         if(m && mounted_png(m,out,map->ab,key)){(*loose)++;return true;}
-        if(u && texture_read(out,u,find_asset(u,28,key)))return true;
+        if(u){
+            Object *obj=i?find_variant(u,28,key,name):find_asset(u,28,key);
+            if(texture_read(out,u,obj))return true;
+        }
     }
     return false;
 }

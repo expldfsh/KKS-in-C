@@ -268,9 +268,7 @@ static Object *container_asset(Unity *u,int type,const char *name){
     }
     return match;
 }
-Object *find_asset(Unity *u,int type,const char *name){
-    Object *root=container_asset(u,type,name);
-    if(root)return root;
+static Object *by_name(Unity *u,int type,const char *name){
     Object *folded=NULL;
     bool ambiguous=false;
     size_t length=strlen(name);
@@ -285,6 +283,18 @@ Object *find_asset(Unity *u,int type,const char *name){
         }
     }
     return ambiguous?NULL:folded;
+}
+Object *find_asset(Unity *u,int type,const char *name){
+    Object *root=container_asset(u,type,name);
+    return root?root:by_name(u,type,name);
+}
+Object *find_variant(Unity *u,int type,const char *name,const char *base){
+    // When the base asset is exported, a variant must also be loadable by
+    // its bundle key. Scanning internal object names on every miss can
+    // decompress an entire texture library before we even read the base.
+    Object *variant=container_asset(u,type,name);
+    if(variant || container_asset(u,type,base))return variant;
+    return by_name(u,type,name);
 }
 Object *find_object(Unity *u,int type,const char *name) {
     for(int i=0;i<u->count;i++){

@@ -21,6 +21,11 @@ static void asset_names(void){
                 .count=3,.objects=objects};
     assert(find_asset(&file,1,"hat")==objects+2);
     assert(!find_asset(&file,28,"hat") && !find_asset(&file,1,"ha"));
+    assert(find_variant(&file,1,"hat","other")==objects+2);
+    bytes[36]='c'; // a private object is not an exported variant of hat
+    assert(find_asset(&file,1,"cat")==objects+1);
+    assert(!find_variant(&file,1,"cat","hat"));
+    bytes[36]='h';
     bytes[20]=1; // an external file ID cannot refer to a local object
     assert(!find_asset(&file,1,"HAT"));
     bytes[43]='c';
