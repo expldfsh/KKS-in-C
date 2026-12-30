@@ -12,6 +12,7 @@ static bool collect(const char *path,uint64_t size,uint64_t time,void *context){
     }
     char *copy=SDL_strdup(path);
     if(!copy)return false;
+    for(char *p=copy;*p;p++)if(*p=='/')*p='\\';
     g->paths[g->count++]=copy;
     return true;
 }
@@ -44,7 +45,6 @@ bool gallery_scan(Gallery *g,const char *dir,bool outfit,bool defaults,const cha
             for(char *p=key;*p;p++)if(*p=='/')*p='\\';
             for(int i=0;i<next.count;i++){
                 char *path=next.paths[i];
-                for(char *p=path;*p;p++)if(*p=='/')*p='\\';
                 if(!SDL_strcasecmp(key,path)){
                     memmove(next.paths+1,next.paths,i*sizeof(*next.paths));next.paths[0]=path;break;
                 }

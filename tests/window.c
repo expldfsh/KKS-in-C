@@ -41,6 +41,8 @@ int main(int argc,char **argv){
     SDL_free(remembered);
     wait_load(&v);
     if(!v.active){puts(v.message);shutdown_viewer(&v);return 1;}
+    char *last=recent_selection(&v,false,NULL);
+    assert(last && !strcmp(last,argv[2]));SDL_free(last);
     SDL_Event key={.type=SDL_EVENT_KEY_DOWN};
     open_gallery(&v,false,true);
     assert(v.gallery.found>8 && v.render.panel && v.render.gallery);
@@ -172,6 +174,8 @@ int main(int argc,char **argv){
         push_file(argv[5]);wait_load(&v);
         assert(v.active && v.active->source.outfit && !strcmp(v.active->source.outfit,argv[5]));
         assert(v.active->actor.slot==target && !strcmp(v.active->source.card,argv[2]));
+        last=recent_selection(&v,true,NULL);
+        assert(last && !strcmp(last,argv[5]));SDL_free(last);
         printf("try-on surfaces=%d",v.active->actor.ns);
         if(argc>6){
             saved=v.active;

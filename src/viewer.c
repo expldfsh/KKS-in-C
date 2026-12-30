@@ -62,6 +62,24 @@ static void enqueue(Viewer *v,const char *card,int slot,const char *outfit){
         "后台索引和装扮准备中…   ·   Esc 取消加载":"正在查找装扮资源…   ·   Esc 取消");
     else status(v,"无法开始加载");
 }
+static char *recent_selection(Viewer *v,bool outfit,const char *save){
+    if(!v->settings)return NULL;
+    char *path=NULL,*out=NULL;
+    SDL_asprintf(&path,"%s.%s",v->settings,outfit?"outfit":"recent");
+    if(!path)return NULL;
+    if(save){
+        char *temp=NULL;
+        SDL_asprintf(&temp,"%s.tmp",path);
+        if(temp && SDL_SaveFile(temp,save,strlen(save)))SDL_RenamePath(temp,path);
+        SDL_free(temp);
+    }else{
+        SDL_PathInfo info;
+        if(SDL_GetPathInfo(path,&info) && info.size>0 && info.size<131072)
+            out=SDL_LoadFile(path,NULL);
+    }
+    SDL_free(path);
+    return out;
+}
 static void clear_failure(Viewer *v){
     SDL_free(v->failed_card);SDL_free(v->failed_outfit);
     v->failed_card=v->failed_outfit=NULL;v->failure[0]=0;v->failed_count=0;
@@ -182,6 +200,8 @@ static void swap(Viewer *v){
         if(!v->keep)camera_fit(&v->camera,&c->actor,v->w,v->h);
         v->drag=-1;v->orbit=false;v->pan=false;
     }
+    if(!same)recent_selection(v,false,c->source.card);
+    if(c->source.outfit)recent_selection(v,true,c->source.outfit);
     candidate_free(v->active);
     v->active=c;
     v->motion.strand=-1;v->motion.pull=ZERO;
@@ -290,9 +310,11 @@ static void open_gallery(Viewer *v,bool outfit,bool defaults){
     loader_cancel(&v->loader,false);
     char *dir=NULL;
     SDL_asprintf(&dir,"%s\\%s\\%s",v->root,defaults?"DefaultData":"UserData",outfit?"coordinate":"chara");
-    const char *recent=v->active?(outfit?v->active->source.outfit:v->active->source.card):NULL;
-    bool ok=dir && gallery_scan(&v->gallery,dir,outfit,defaults,recent);
-    SDL_free(dir);
+    const char *current=v->active?(outfit?v->active->source.outfit:v->active->source.card):NULL;
+    char *last=current?NULL:recent_selection(v,outfit,NULL);
+    // Preferences reorder enumerated results only. Never load arbitrary files from them.
+    bool ok=dir && gallery_scan(&v->gallery,dir,outfit,defaults,current?current:last);
+    SDL_free(last);SDL_free(dir);
     if(!ok){status(v,"目录读取失败，请检查文件夹");return;}
     SDL_StartTextInput(v->window);
     gallery_show(&v->render,&v->gallery);
