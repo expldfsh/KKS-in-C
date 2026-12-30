@@ -7,6 +7,7 @@
 #include "data.h"
 #include "cards.h"
 #include "bundle.h"
+#include "objects.h"
 
 static int bundle_test(const char *path) {
     Source s=source_open(path);
@@ -55,6 +56,7 @@ int main(int argc, char **argv) {
     uint8_t dst[8], in[]={0x22,'a','b',2,0};
     assert(lz4_read((Bytes){in,5},dst,8) && !memcmp(dst,"abababab",8));
     assert(!lz4_read((Bytes){in,4},dst,8) && !lz4_read((Bytes){in,5},dst,7));
+    if(argc==6 && !strcmp(argv[1],"objects"))return inspect_objects(argv[2],atoi(argv[3]),atoi(argv[4]),atoi(argv[5]));
     card_test();
     data_test();
     TRS bone = {v(1,2,3), axis(v(0,1,0), PI/2), v(1,2,1)};

@@ -116,7 +116,7 @@ Bytes bundle_get(Bundle *u,int entry,size_t offset,size_t n) {
         if(u->blocks[m].start<=from)lo=m;else hi=m;
     }
     Block *k=u->blocks+lo;
-    if(!k->codec && from+n<=k->start+k->size)
+    if(u->count==1 && !k->codec && from+n<=k->start+k->size)
         return slice(u->file,k->offset+(from-k->start),n);
     for(;lo<u->count && u->blocks[lo].start<from+n;lo++){
         k=u->blocks+lo;
