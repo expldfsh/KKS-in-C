@@ -148,6 +148,13 @@ int main(int argc, char **argv) {
         upper.mesh.ni=6;assert(!covers_hips(&a,0));
         upper.mesh.ni=12;for(int i=0;i<8;i++)corners[i].pos.y+=.12f;
         assert(!covers_hips(&a,0));
+        strcpy(bones[0].name,"cf_j_arm00_L");bones[0].pose.t.x=-.12f;
+        strcpy(bones[1].name,"cf_j_arm00_R");bones[1].pose.t.x=.12f;
+        strcpy(bones[2].name,"cf_j_waist02");bones[2].pose.t=ZERO;
+        binding.joint=2;
+        for(int i=0;i<8;i++)corners[i].pos.y-=.12f;
+        assert(covers_torso(&a,0));
+        upper.mesh.ni=6;assert(!covers_torso(&a,0));
     }
     {
         Bone bones[6]={0};

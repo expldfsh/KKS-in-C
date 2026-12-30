@@ -306,11 +306,25 @@ static bool build_actor(Build *job,Outfit *override){
         if(!i && (id==1 || id==2) && o.sub.count>=3 &&
            !redirect(override?&ctx.trial:&ctx.redirects,105,id,override?-1:a->slot,-1)){
             // The stock sailor and jacket IDs denote three child lists.
+            bool dummy=false;
             for(int k=0;k<3;k++){
                 int sub=integer(item(o.sub,k),-1),cat=(id==1?200:210)+k;
                 if(sub<0)continue;
+                int warnings=a->missing;
                 bool layer=piece(&ctx,cat,sub,CLOTH,0,item(o.clothes,0));
-                if(!k)found=layer;
+                if(!k){
+                    found=layer;
+                    dummy=!layer && a->missing==warnings;
+                }
+            }
+            // An intentionally empty first child may be paired with a
+            // complete second layer. A missing package cannot qualify.
+            if(dummy){
+                found=covers_torso(a,first_garment);
+                if(!found){
+                    missing(a,105,id,NULL,"无可用上装（主层为空，其他层覆盖不足）");
+                    return false;
+                }
             }
         }else if(id>=0)found=piece(&ctx,clothes_category(i),id,CLOTH,0,item(o.clothes,i));
         if(!found && i<2){

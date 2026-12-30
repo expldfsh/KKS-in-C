@@ -44,3 +44,17 @@ bool covers_hips(Actor *a,int first){
             mask|=coverage(&a->surfaces[i].mesh,a,lerp(l,r,.5f),length);
     return mask==0x3fffffffu;
 }
+
+bool covers_torso(Actor *a,int first){
+    int l=bone(a,"cf_j_arm00_L"),r=bone(a,"cf_j_arm00_R"),waist=bone(a,"cf_j_waist02");
+    if(l<0 || r<0 || waist<0 || first>=a->ns)return false;
+    world_pose(a);
+    V3 left=column(a->bones[l].world,3),right=column(a->bones[r].world,3);
+    float span=len(sub(left,right));
+    if(!(span>.15f && span<.8f))return false;
+    V3 center=lerp(lerp(left,right,.5f),column(a->bones[waist].world,3),.38f);
+    unsigned mask=0;
+    for(int i=first;i<a->ns;i++)if(a->surfaces[i].kind==CLOTH)
+        mask|=coverage(&a->surfaces[i].mesh,a,center,span);
+    return mask==0x3fffffffu;
+}
