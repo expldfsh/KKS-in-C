@@ -119,7 +119,10 @@ static int branch_at(const Prefab *p,int i){
 bool clothing_variant(const char *name){
     return branch(name)>1 || strstr(name,"_emblem") || strstr(name,"_low_");
 }
-static int face_kind(const char *n) {
+static int face_kind(const char *n,Value face,Value status) {
+    if(!strcmp(n,"cf_O_tooth"))return MOUTH;
+    if(!strcmp(n,"cf_O_canine"))return integer(member(face,"doubleTooth"),0)?MOUTH:-1;
+    if(!strcmp(n,"o_tang"))return integer(member(status,"tongueState"),0)==0?MOUTH:-1;
     if(!strcmp(n,"cf_O_face"))return FACE;
     if(!strcmp(n,"cf_O_noseline"))return NOSE;
     if(strstr(n,"eyeline"))return EYELINE;
@@ -243,11 +246,24 @@ static void material(Build *ctx,Unity *u,Surface *s,Unity *owner,Object *mat,Val
         }
     }
     if(s->kind==EYESHADE)linked_map(ctx,u,owner,mat,&s->tex,"_MainTex");
-    if(s->kind==HAIR || s->kind==CLOTH || s->kind==ACCESSORY){
+    if(s->kind==HAIR || s->kind==CLOTH || s->kind==ACCESSORY || s->kind==MOUTH){
         linked_map(ctx,u,owner,mat,&s->tex,"_MainTex");
         linked_map(ctx,u,owner,mat,&s->mask,"_ColorMask");
     }
     ctx->a->texture_bytes+=s->tex.size+s->mask.size;
+}
+// Teeth and tongue get their own material tints, independent of skin.
+static void mouth_colors(Surface *s,Unity *owner,Object *mat){
+    if(!mat)return;
+    Array colors=array(field(field(fields(owner,mat),"m_SavedProperties"),"m_Colors"));
+    while(colors.n){
+        Field pair=next_field(&colors);
+        Bytes name=string(field(pair,"first"));
+        int k=eq(name,"_Color")?0:eq(name,"_Color2")?1:eq(name,"_Color3")?2:-1;
+        V4 tint;
+        if(k>=0 && load_raw(field(pair,"second"),&tint,sizeof(tint)) && len(xyz(tint))<16)
+            s->colors[k]=xyz(tint);
+    }
 }
 // EyeLookMaterialControll scales each layer around its texture center.
 // The source's transparent margins are part of the artwork.
@@ -294,6 +310,7 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
             case FACE:if(k==2)color=vector(member(spec,"lipLineColor"),v(.49f,.24f,.21f));break;
             case NOSE:color=v(.43f,.23f,.19f);break;
             case WHITE:color=vector(member(spec,k?"whiteSubColor":"whiteBaseColor"),ONE);break;
+            case MOUTH:color=ONE;break;
             case EYESHADE:color=a->skin;break;
             case IRIS:color=vector(member(item(member(spec,"pupil"),strstr(s->name,"_R")?1:0),k?"subColor":"baseColor"),v(.25f,.3f,.4f));break;
             case EYELINE:case BROW:color=vector(member(spec,style==BROW?"eyebrowColor":"eyelineColor"),v(.15f,.1f,.1f));break;
@@ -302,6 +319,7 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
         }
         s->colors[k]=color;
     }
+    if(style==MOUTH)mouth_colors(s,owner,mat);
     if(style==IRIS){
         s->uv=iris_uv(spec);
         Value x=member(spec,"pupilX"),y=member(spec,"pupilY"),tilt=item(member(spec,"shapeValueFace"),33);
@@ -432,9 +450,9 @@ static void expression(Build *ctx,Field controller,Field source,Joint *j,int sty
     int mouth=integer(member(status,"mouthPtn"),0);
     int pattern=(unsigned)eye<SDL_arraysize(ctx->db->eye_pattern)?ctx->db->eye_pattern[eye]:0;
     Field ctrl=field(controller,style==BROW?"EyebrowCtrl":"EyesCtrl");
-    if(face_frames(m,source,ctrl,j->go->id,style==BROW?brow:pattern,1,true))
+    if(style!=MOUTH && face_frames(m,source,ctrl,j->go->id,style==BROW?brow:pattern,1,true))
         ctx->a->blink_meshes++;
-    if(style==FACE || style==NOSE){
+    if(style==FACE || style==NOSE || style==MOUTH){
         Value open=member(status,"mouthOpenMax");
         float rate=integer(member(status,"mouthFixed"),0) && open.kind==NUMBER?
             face_open((float)open.number,1):0;
@@ -517,7 +535,7 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
         }
         if(!j->mesh)continue;
         if(kind==BODY && strcmp(j->name,"o_body_a"))continue;
-        int style=kind==FACE?face_kind(j->name):kind;
+        int style=kind==FACE?face_kind(j->name,spec,ctx->card->status):kind;
         if(style<0)continue;
         Mesh m;
         if(!mesh_read(&m,&p,i)){

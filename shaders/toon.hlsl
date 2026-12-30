@@ -138,7 +138,7 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
         float band=pow(saturate(1-abs(dot(n,float3(0,1,0))-axis.y)),14);
         float gloss=band*smoothstep(.2,.9,facing)*smoothstep(.05,.75,light);
         if(!skinAndView.w)albedo+=float3(.92,.92,1)*lerp(.19,.048,style.w)*gloss;
-    }else if(kind==3 || kind==8){
+    }else if(kind==3 || kind==8 || kind==11){
         if(kind==3 && layers.y<0){
             clip(over.a-properties.x);
             albedo=over.rgb;
