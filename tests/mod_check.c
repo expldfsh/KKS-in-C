@@ -68,8 +68,14 @@ int main(int argc,char **argv) {
                 for(int j=0;j<prefab.count;j++)if(prefab.j[j].mesh){
                     Mesh mesh;
                     total++;
+                    if(argc>5){
+                        Joint *info=prefab.j+j;
+                        printf("state=%d/%d",info->active,info->enabled);
+                        for(int k=j;k>0;k=prefab.j[k].parent)printf("/%s",prefab.j[k].name);
+                        puts("");
+                    }
                     if(mesh_read(&mesh,&prefab,j)){loaded++;mesh_free(&mesh);}
-                    else if(total==2){
+                    else if(total==2 || argc>5){
                         Field root=fields(&m.unity,prefab.j[j].mesh);
                         for(Node *k=root.node+1;k<root.node->end;k=k->end)printf("%s ",k->name);
                         Field vd=field(root,"m_VertexData");
@@ -78,6 +84,18 @@ int main(int argc,char **argv) {
                             skin.n,skin.stride,array(field(vd,"m_DataSize")).n,array(field(root,"m_BindPose")).n,
                             array(field(fields(&m.unity,prefab.j[j].renderer),"m_Bones")).n);
                         while(ch.n)printf("%x ",number(next_field(&ch)));
+                        Array bindings=array(field(fields(&m.unity,prefab.j[j].renderer),"m_Bones"));
+                        int missing=0,empty=0,outside=0,count=bindings.n;
+                        bool invalid[8192]={0};
+                        for(int k=0;bindings.n && k<8192;k++)
+                            if(joint_id(&prefab,pointer(next_field(&bindings)))<0){missing++;invalid[k]=true;}
+                        while(skin.n && skin.stride==32){
+                            Field record=next_field(&skin);float weights[4];unsigned joints[4];
+                            memcpy(weights,record.bytes.p,16);memcpy(joints,record.bytes.p+16,16);
+                            if(weights[0]+weights[1]+weights[2]+weights[3]<.001f)empty++;
+                            for(int k=0;k<4;k++)if(weights[k]>0 && (joints[k]>=count || joints[k]>=8192 || invalid[joints[k]]))outside++;
+                        }
+                        printf(" unresolved=%d emptyWeights=%d outside=%d",missing,empty,outside);
                         puts("");
                     }
                 }
