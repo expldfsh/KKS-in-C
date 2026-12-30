@@ -9,6 +9,7 @@
 #include "bundle.h"
 #include "objects.h"
 #include "tree.h"
+#include "motion.h"
 #include "actor_test.h"
 #include "catalog.h"
 
@@ -63,6 +64,7 @@ int main(int argc, char **argv) {
     if(argc==4 && !strcmp(argv[1],"resolve"))return resolve(argv[2],argv[3]);
     if(argc==4 && !strcmp(argv[1],"tree"))return tree(argv[2],argv[3]);
     if(argc==5 && !strcmp(argv[1],"actor"))return actor_test(argv[2],argv[3],atoi(argv[4]));
+    if(argc==5 && !strcmp(argv[1],"pose"))return pose_test(argv[2],argv[3],argv[4]);
     card_test();
     Vertex vertex={.pos={1,0,0},.weights={0.25f,0.75f},.joints={0,1}};
     Mat skin[2]={identity(),transform((TRS){ZERO,axis(v(0,0,1),PI/2),ONE})};
