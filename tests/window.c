@@ -109,6 +109,41 @@ static void menu_test(Viewer *v){
     assert(!v->menu.page && !v->render.overlay && !v->orbit && v->drag<0);
     puts("client menu: bounds, language, outside dismiss verified");
 }
+static void library_click(Viewer *v,const char *target,int slot){
+    Gallery *g=&v->gallery;
+    int depth=0,pages=0;
+    while(g->dir){
+        int i=0;
+        for(;i<g->found;i++){
+            int entry=g->matches[i];
+            const char *path=g->paths[entry];
+            size_t n=strlen(path);
+            if(entry<g->folders){
+                if(strlen(target)>n && target[n]=='\\' && !SDL_strncasecmp(path,target,n))break;
+            }else if(!SDL_strcasecmp(path,target))break;
+        }
+        assert(i<g->found && depth<64);
+        while(g->page<i/PAGE_SIZE){
+            int before=g->page;
+            click_panel(v,true,990,752);
+            assert(g->page==before+1);
+            pages++;
+        }
+        int cell=i%PAGE_SIZE;
+        click_panel(v,true,160+264*(cell%4),260+282*(cell/4));
+        depth++;
+    }
+    wait_load(v);
+    if(!v->active)puts(v->message);
+    assert(v->active && !SDL_strcasecmp(v->active->source.card,target));
+    int first=v->active->actor.slot;
+    assert(first==v->active->source.slot && v->active->actor.nv>0);
+    click_ui(v,SDL_BUTTON_RIGHT,30,30);menu_choose(v,LOOKS);menu_choose(v,SLOT+slot);
+    wait_load(v);
+    assert(!v->failed_card && v->active->actor.slot==slot && frame(v,1.f/60));
+    printf("library clicks=%d page turns=%d first=%d menu slot=%d vertices=%d\n",
+           depth,pages,first,slot,v->active->actor.nv);
+}
 int main(int argc,char **argv){
     if(argc<3)return 2;
     Viewer v={0};
@@ -143,6 +178,11 @@ int main(int argc,char **argv){
     shortcut.key.key=SDLK_F2;event(&v,&shortcut);assert(!v.gallery.dir);
     shortcut.key.key=SDLK_SPACE;event(&v,&shortcut);assert(!v.motion.paused);
     click_panel(&v,false,360,470);assert(v.gallery.dir);
+    if(argc==5 && !strcmp(argv[3],"library")){
+        library_click(&v,argv[2],atoi(argv[4]));
+        shutdown_viewer(&v);
+        return 0;
+    }
     click_panel(&v,true,990,45);assert(!v.gallery.dir);
     SDL_free(v.settings);v.settings=NULL;SDL_free(v.root);v.root=NULL;
     if(argc>5){
