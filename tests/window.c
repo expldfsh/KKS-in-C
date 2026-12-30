@@ -111,8 +111,22 @@ static void camera_test(Viewer *v){
     }
     menu_choose(v,RESET_CAMERA);assert(v->camera.fov==23 && v->camera.light>1.5f);
     menu_choose(v,RESET_LIGHT);assert(v->camera.light==1 && m->page==CAMERA);
+    menu_choose(v,BACKGROUND);
+    assert(m->color && m->h<=380);
+    click_ui(v,SDL_BUTTON_LEFT,m->x+16,m->y+62);assert(*m->color==0xffffff);
+    click_ui(v,SDL_BUTTON_LEFT,m->x+143,m->y+215);
+    click_ui(v,SDL_BUTTON_LEFT,m->x+270,m->y+62);assert(*m->color==0x00ffff);
+    click_ui(v,SDL_BUTTON_LEFT,m->x+255,m->y+250);assert(*m->color==0x01ffff);
+    click_ui(v,SDL_BUTTON_LEFT,m->x+59,m->y+282);assert(*m->color==0x01feff);
+    click_ui(v,SDL_BUTTON_LEFT,m->x+81,m->y+314);assert(*m->color==0x01fe00);
+    click_ui(v,SDL_BUTTON_LEFT,m->x+100,m->y+192);assert(*m->color==0);
+    click_ui(v,SDL_BUTTON_RIGHT,15,15);click_ui(v,SDL_BUTTON_RIGHT,20,20);
+    assert(m->page==BACKGROUND && *m->color==0);
+    click_ui(v,SDL_BUTTON_LEFT,m->x+120,m->y+350);assert(*m->color==0x36393f);
+    back_page(v);assert(m->page==CAMERA);
     v->camera=saved;
     back_page(v);
+    puts("HSV, RGB channels, exact black and reset OK");
     puts("camera drag bounds, brightness and independent resets OK");
 }
 static void menu_test(Viewer *v){

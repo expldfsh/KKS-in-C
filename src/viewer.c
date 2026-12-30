@@ -336,7 +336,7 @@ enum { FOLDER=1,OPEN_CARD,OPEN_OUTFIT,UNDO,BLINK,PHYSICS,RESET_CAMERA,
     KEEP,REPORT,RETRY,QUIT_APP,CARDS,OUTFITS,FAILED,RELOAD,
     RESET_LIGHT,LANGUAGE,WEAR_FULL,WEAR_HALF,WEAR_OFF,WEAR_LAYER,EYE_MODE=WEAR_LAYER+LAYER_COUNT,
     CLIP=EYE_MODE+EYES_COUNT,SLOT=CLIP+STAND_COUNT+1,FAILED_SLOT=SLOT+1100,ITEM=FAILED_SLOT+1100 };
-enum { HOME=-20,LOOKS,WEAR_PAGE,PROPS,MOTIONS,STANDS,EYE_POSES,CAMERA,OTHER_SLOTS };
+enum { HOME=-20,LOOKS,WEAR_PAGE,PROPS,MOTIONS,STANDS,EYE_POSES,CAMERA,BACKGROUND,OTHER_SLOTS };
 static void show_page(Viewer *v,int page){
     Menu *p=&v->menu;
     Motion *m=&v->motion;
@@ -457,12 +457,17 @@ static void show_page(Viewer *v,int page){
         menu_slider(p,en?L"FOV":L"视场角",&v->camera.fov,12,70,1,L"°");
         menu_slider(p,en?L"Light":L"亮度",&v->camera.light,.5f,1.6f,100,L"%");
         ROW(RESET_LIGHT,"恢复默认亮度","Reset brightness",false);
+        LINK(BACKGROUND,"背景颜色","Background color");
+        break;
+    case BACKGROUND:
+        PAGE(CAMERA,"背景颜色","Background");
+        menu_color(p,&v->camera.background);
         break;
     }
     #undef PAGE
     #undef LINK
     #undef ROW
-    if(!p->count && p->parent){show_page(v,p->parent);return;}
+    if(!p->count && !p->color && p->parent){show_page(v,p->parent);return;}
     menu_draw(p,&v->render,v->w,v->h);
 }
 static void refresh_menu(Viewer *v){

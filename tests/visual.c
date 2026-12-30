@@ -149,14 +149,26 @@ int main(int argc,char **argv){
         else result=batch(argv[2],argv[3],atoi(argv[4]),true,visible_frame,&r);
         goto done;
     }
-    if(!strcmp(argv[2],"menu")){
+    if(!strcmp(argv[2],"menu") || !strcmp(argv[2],"picker") || !strcmp(argv[2],"sliders")){
         Menu m={.anchor_x=380,.anchor_y=144};
         menu_page(&m,1,0,L"菜单");
         menu_add(&m,1,L"角色库",false,false);
         menu_add(&m,2,L"角色装扮",false,true);
         menu_add(&m,3,L"自动眨眼",true,false);
         menu_add(&m,4,L"English",false,false);
-        m.hover=1;
+        Camera lens=camera_default();
+        if(!strcmp(argv[2],"picker")){
+            menu_page(&m,2,1,L"背景颜色");
+            menu_color(&m,&lens.background);
+        }else if(!strcmp(argv[2],"sliders")){
+            menu_page(&m,3,1,L"镜头与灯光");
+            menu_add(&m,1,L"恢复默认相机位置",false,false);
+            menu_add(&m,2,L"切换角色保留镜头",true,false);
+            menu_slider(&m,L"视场角",&lens.fov,12,70,1,L"°");
+            menu_slider(&m,L"亮度",&lens.light,.5f,1.6f,100,L"%");
+            menu_add(&m,3,L"恢复默认亮度",false,false);
+            menu_add(&m,4,L"背景颜色",false,true);
+        }else m.hover=1;
         menu_draw(&m,&r,640,400);
         SDL_Surface *frame=SDL_CreateSurface(640,400,SDL_PIXELFORMAT_RGBA32);
         if(r.overlay && frame && render_frame(&r,NULL,camera_default(),frame->pixels,640,400) &&
