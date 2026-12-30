@@ -186,7 +186,7 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
         }
     }
     if(s->kind==EYESHADE)s->shader=SHADER_ALPHA;
-    if(s->kind==CLOTH || s->kind==ACCESSORY || s->kind==HAIR || s->kind==FACE_DETAIL){
+    if(s->kind==CLOTH || s->kind==ACCESSORY || s->kind==HAIR || s->kind==FACE_DETAIL || s->kind==FACE_SKIN){
         list=e->shaders;
         for(int i=0;list.raw.n && i<4096;i++){
             Value row=unpack(&list.raw);
@@ -194,6 +194,8 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
             Value name=member(row,"ShaderName");
             if(name.kind==TEXT)s->shader=shader_kind(name.raw);
         }
+        if(s->kind==FACE_SKIN && s->shader!=SHADER_BASE && s->shader!=SHADER_OPAQUE)
+            s->kind=FACE_DETAIL;
     }
     list=e->colors;
     for(int i=0;list.raw.n && i<4096;i++){
@@ -256,6 +258,11 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
             if(map==&s->tex)s->edited=true;
         }
     }
+    // The game composites the skin color into a generated main texture.
+    // A replacement for that output is already painted. Preserve explicit
+    // tint edits, but do not apply the character's skin color a second time.
+    if(s->edited && !color_set && (s->kind==BODY || s->kind==FACE || s->kind==FACE_SKIN))
+        s->colors[0]=ONE;
     // A replacement diffuse map with no dye mask carries its own colors.
     if(s->edited && !color_set && !s->mask.pixels && (s->kind==CLOTH || s->kind==ACCESSORY))
         s->colors[0]=ONE;

@@ -82,6 +82,10 @@ static void copy_rules(void){
     assert(editor_apply(&e,&a,&extra,source,4,0) && extra.opacity==1);
     extra.shader=SHADER_ALPHA;
     assert(editor_apply(&e,&a,&extra,source,4,0) && extra.opacity==0 && a.float_edits==1);
+    for(int i=0;i<3;i++){
+        Surface painted={.kind=i==0?BODY:i==1?FACE:FACE_SKIN,.opacity=1,.edited=true};
+        assert(editor_apply(&e,&a,&painted,source,4,0) && len(sub(painted.colors[0],ONE))==0);
+    }
     e.standalone=true;
     assert(material_copies(&e,source,2,0,1,names,1)==1 && eq(names[0],"y"));
 }

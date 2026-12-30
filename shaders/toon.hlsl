@@ -85,6 +85,8 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
         clip(alpha-.003);
     }
     float3 albedo=color.rgb;
+    bool skin=kind<=1 || kind==13;
+    if(skin && style.w)albedo*=t.rgb;
     // Eye overlays are combined into the eye texture before the material
     // applies gaze, rotation and scale. They can extend its alpha boundary.
     float2 layerUV=kind==6?baseUV:uv;
@@ -112,7 +114,7 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
         // Body overlays and skin use the same UVs even without clothing.
         if(trim.w>0)clip((trim.w==2?m.g:m.r)-.5);
     }else if(kind==1 || kind==13){
-        albedo*=lerp(1,t.rgb,.65);
+        if(!style.w)albedo*=lerp(1,t.rgb,.65);
         // Shade the folded lip geometry in bind space. Card linework and
         // user overlays retain priority over the subtle seam.
         float3 normal0=cross(ddx(bind),ddy(bind));
@@ -225,14 +227,14 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
         albedo*=style.w?lerp(.93,1.12,wrap):lerp(.73,1.04,wrap);
         albedo+=ambient*(1-saturate(luma))*lerp(.3,1,darkness);
         rim=properties.w*float3(.92,.82,1)*pow(1-facing,finish.x)*(.5+.5*shade);
-    }else if(kind<=1 || kind==13){
+    }else if(skin){
         tone*=float3(1.025,.982,1.014);
         rim=properties.w*float3(1,.65,.65)*(1-facing);
     }else if(kind==5 || kind==6){
         tone*=lerp(float3(.76,.66,.74),float3(.99,.965,.98),smoothstep(-.25,.75,light));
     }
     float spec=properties.z*pow(saturate(dot(n,normalize(eye+key))),32)*.22;
-    spec+=glint*((kind<=1 || kind==13)?.105:.22)*smoothstep(-.15,.45,light)*(.35+.65*facing);
+    spec+=glint*(skin?.105:.22)*smoothstep(-.15,.45,light)*(.35+.65*facing);
     if(style.x==3){
         // Sheer fabrics reflect more at grazing angles. Use the map's
         // continuous coverage instead of the opaque garment threshold.
