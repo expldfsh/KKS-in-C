@@ -167,10 +167,14 @@ int main(int argc,char **argv){
     Camera cam=camera_default();
     camera_fit(&cam,&a,640,880);
     if(SDL_getenv("KKS_TEST_BLACK"))cam.background=4;
+    const char *channel=SDL_getenv("KKS_TEST_CHANNEL");
+    if(channel && !strcmp(channel,"albedo"))cam.channel=ALBEDO;
+    if(channel && !strcmp(channel,"normals"))cam.channel=NORMALS;
     if(argc>7)cam.yaw=(float)atof(argv[7]);
     if(argc>8){cam.target=add(column(a.bones[bone(&a,"cf_j_head")].world,3),v(0,.087f,0));cam.distance=.85f;}
-    SDL_Surface *s=SDL_CreateSurface(640,880,SDL_PIXELFORMAT_RGBA32);
-    if(s && render_frame(&r,&a,cam,s->pixels,640,880)){
+    int scale=SDL_getenv("KKS_TEST_LARGE") && strcmp(argv[4],"channels") && strcmp(argv[4],"maps")?2:1;
+    SDL_Surface *s=SDL_CreateSurface(640*scale,880*scale,SDL_PIXELFORMAT_RGBA32);
+    if(s && render_frame(&r,&a,cam,s->pixels,s->w,s->h)){
         if(!strcmp(argv[4],"channels")){
             // Switch off one bound texture family at a time on the same pose.
             Uint32 *plain=malloc(640*880*4);

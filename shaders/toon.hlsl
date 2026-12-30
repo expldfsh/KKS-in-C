@@ -17,7 +17,7 @@ SamplerState rampSampler:register(s7,space2);
 cbuffer Material : register(b0,space3) {
     float4 color,secondary,trim;
     float4 camera,layers,texST,maskST,properties,style;
-    float4 channels,normalST,normal2ST,detailST,rampST,shadowTint,lineTint,irisControl;
+    float4 channels,normalST,normal2ST,detailST,rampST,shadowTint,lineTint,irisControl,skinAndView;
 };
 // Card exports can contain RGB tangent normals or an AG pair with a
 // replicated green channel. Only RGB passes through the export gamma curve.
@@ -119,7 +119,7 @@ float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
         }
         tone=lerp(float3(.69,.64,.72),1,shade);
         float glossBand=dot(n,normalize(float3(.12,.38,.92)));
-        albedo+=lerp(.11,.045,style.w)*pow(saturate(glossBand),24);
+        if(!skinAndView.w)albedo+=lerp(.11,.045,style.w)*pow(saturate(glossBand),24);
     }else if(kind==3 || kind==8){
         if(kind==3 && layers.y<0){
             clip(over.a-properties.x);
@@ -158,6 +158,8 @@ float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
     // the nose and cheek glints, not a dye or a dark decal.
     float glint=saturate(detail.r*channels.z);
     albedo=lerp(albedo,over.rgb,saturate(layers.y)*over.a);
+    if(skinAndView.w==1)return float4(saturate(albedo),alpha);
+    if(skinAndView.w==2)return float4(.5+.5*n,alpha);
     float rim=properties.w*(1-facing)*(kind<=3);
     float spec=properties.z*pow(saturate(dot(n,normalize(eye+float3(-.45,.65,.66)))),32)*.22;
     spec+=glint*(kind<=1?.105:.22)*smoothstep(-.15,.45,light)*(.35+.65*facing);

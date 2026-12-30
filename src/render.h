@@ -7,6 +7,7 @@ typedef struct {
     V3 target;
     float yaw,pitch,distance,fov,light;
     int background;
+    enum { BEAUTY, ALBEDO, NORMALS } channel;
     bool outline;
 } Camera;
 typedef struct {
