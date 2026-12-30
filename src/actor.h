@@ -11,6 +11,7 @@ typedef struct {
     Mat world;
     uint32_t path;
     bool dynamic,weighted;
+    V3 swing,velocity;
 } Bone;
 typedef struct {
     char name[128];

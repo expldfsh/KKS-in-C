@@ -1,4 +1,4 @@
-#include "clip.h"
+#include "../src/motion.h"
 static int pose_test(const char *root,const char *path,const char *name){
     Catalog db;
     Card c={0};
@@ -19,6 +19,25 @@ static int pose_test(const char *root,const char *path,const char *name){
             assert(len(pos)<3);
         }
         puts("");
+    }
+    if(ok){
+        Motion m=motion_start(&a);
+        motion_update(&a,&m,&clip,0);
+        Grip *g=m.grip;
+        V3 first=position(&a,g->end),other=position(&a,m.grip[1].end);
+        g->held=true;
+        g->target=add(position(&a,g->top),v(-.18f,-.15f,.19f));
+        for(int n=0;n<60;n++)motion_update(&a,&m,&clip,1.f/60);
+        float err=len(sub(position(&a,g->end),g->target));
+        float travel=len(sub(position(&a,m.grip[1].end),other));
+        assert(err<.01f && travel>1e-6f);
+        motion_release(&m,true);
+        for(int n=0;n<60;n++)motion_update(&a,&m,&clip,1.f/60);
+        V3 released=position(&a,g->end);
+        sample(&a,&clip,m.time);
+        float delta=len(sub(released,position(&a,g->end)));
+        assert(delta<.001f);
+        printf("grip error=%.6f other travel=%.6f release error=%.6f original delta=%.6f\n",err,travel,delta,len(sub(released,first)));
     }
     clip_free(&clip);actor_free(&a);card_free(&c);source_close(&src);catalog_free(&db);
     return !ok;

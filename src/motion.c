@@ -1,0 +1,175 @@
+#include "motion.h"
+
+V3 position(const Actor *a,int index) {
+    return index<0?ZERO:column(a->bones[index].world,3);
+}
+Motion motion_start(Actor *a){
+    Motion m={.blink=true,.tracking=true,.physics=true,.speed=1};
+    const char *names[][3]={
+        {"cf_j_arm00_L","cf_j_forearm01_L","cf_j_hand_L"},
+        {"cf_j_arm00_R","cf_j_forearm01_R","cf_j_hand_R"},
+        {"cf_j_thigh00_L","cf_j_leg01_L","cf_j_leg03_L"},
+        {"cf_j_thigh00_R","cf_j_leg01_R","cf_j_leg03_R"}
+    };
+    for(int i=0;i<4;i++){
+        m.grip[i]=(Grip){bone(a,names[i][0]),bone(a,names[i][1]),bone(a,names[i][2])};
+    }
+    m.head=bone(a,"cf_j_head");m.neck=bone(a,"cf_j_neck");
+    m.grip[4]=(Grip){m.neck,m.head,m.head};
+    return m;
+}
+void motion_release(Motion *m,bool clear_locks){
+    for(int i=0;i<5;i++){
+        if(m->grip[i].held)m->grip[i].locked=m->pose;
+        if(clear_locks)m->grip[i].locked=false;
+        m->grip[i].held=false;
+    }
+}
+static void turn(Actor *a,int b,V3 src,V3 dst,float weight){
+    int parent=a->bones[b].parent;
+    Mat local=parent<0?identity():inverse(a->bones[parent].world);
+    V4 delta=between(dir(local,src),dir(local,dst));
+    TRS *pose=&a->bones[b].pose;
+    pose->r=qnorm(qmul(slerp(IDQ,delta,weight),pose->r));
+    world_pose(a);
+}
+static void solve(Actor *a,Grip *g,bool leg){
+    if(g->mix<=.001f || g->end<0 || g->mid<0 || g->top<0)return;
+    V3 root=position(a,g->top),mid=position(a,g->mid),end=position(a,g->end);
+    V3 u=sub(mid,root),v2=sub(end,mid),to=sub(g->target,root);
+    float l=len(u),r=len(v2);
+    if(len(to)<.0001f || l<.001f || r<.001f)return;
+    if(g->proximal){turn(a,g->top,u,to,g->mix);return;}
+    float d=clampf(len(to),fmaxf(fabsf(l-r)+.001f,(l+r)*.24f),(l+r)*.998f);
+    V3 axis=unit(to),pole=perpendicular(g->pole,axis);
+    if(len(pole)<.001f)pole=perpendicular(u,axis);
+    if(len(pole)<.001f)pole=perpendicular(v(0,0,leg?1:-1),axis);
+    if(len(pole)<.001f)pole=perpendicular(v(0,-1,0),axis);
+    g->pole=unit(pole);
+    float x=(l*l-r*r+d*d)/(2*d),h=sqrtf(fmaxf(0,l*l-x*x));
+    V3 bent=add(mul(axis,x),mul(g->pole,h));
+    turn(a,g->top,u,bent,g->mix);
+    turn(a,g->mid,sub(position(a,g->end),position(a,g->mid)),sub(mul(axis,d),bent),g->mix);
+}
+static float contact(V3 eye,V3 ray,V3 p,float radius){
+    float depth=dot(sub(p,eye),ray);
+    float off=len(perpendicular(sub(p,eye),ray));
+    if(depth<0 || off>radius)return 1e6f;
+    return depth-sqrtf(fmaxf(0,radius*radius-off*off));
+}
+static float body_depth(const Actor *a,V3 eye,V3 ray){
+    float depth=1e6f;
+    const char *parts[]={"cf_j_spine03","cf_j_spine01","cf_j_waist02","cf_j_head"};
+    for(int i=0;i<4;i++){
+        V3 center=position(a,bone(a,parts[i]));
+        if(i==3)center.y+=.09f;
+        depth=fminf(depth,contact(eye,ray,center,i==3?.11f:.12f));
+    }
+    return depth;
+}
+int pick_limb(const Actor *a,Motion *m,V3 eye,V3 ray){
+    float nearest=body_depth(a,eye,ray)+.03f;
+    int pick=-1;
+    for(int i=0;i<5;i++){
+        Grip *g=m->grip+i;
+        if(g->top<0 || g->mid<0 || g->end<0)continue;
+        V3 p=position(a,g->top),q=position(a,g->mid),r=position(a,g->end);
+        for(int j=0;j<3;j++){
+            V3 pt=j==0?r:j==1?segment_near_ray(eye,ray,q,r):segment_near_ray(eye,ray,p,q);
+            float radius=i<2?.048f:.063f;
+            if(i==4){pt=add(r,v(0,.09f,0));radius=.128f;}
+            float z=contact(eye,ray,pt,radius);
+            if(z<nearest && z<1e5f){
+                nearest=z;pick=i;
+                g->proximal=j==2;
+                g->target=i==4?ZERO:j==2?q:r;
+                g->pole=unit(perpendicular(sub(q,p),unit(sub(r,p))));
+            }
+        }
+    }
+    return pick;
+}
+void brush(Actor *a,V3 eye,V3 ray,V3 delta) {
+    float z=body_depth(a,eye,ray);
+    for(int i=0;i<a->nb;i++){
+        Bone *b=a->bones+i;
+        if(!b->dynamic || !b->weighted)continue;
+        V3 p=position(a,i),arm=sub(p,position(a,b->parent));
+        float d=contact(eye,ray,p,.052f);
+        if(d<z && d<1e5f){
+            V3 impulse=cross(unit(arm),delta);
+            b->velocity=add(b->velocity,mul(impulse,42));
+            if(len(b->velocity)>3)b->velocity=mul(unit(b->velocity),3);
+        }
+    }
+}
+static void dynamics(Actor *a,Motion *m,float dt) {
+    m->step+=dt;
+    while(m->step>=1.f/60){
+        m->step-=1.f/60;
+        for(int i=0;i<a->nb;i++){
+            Bone *b=a->bones+i;
+            if(!b->dynamic || !b->weighted)continue;
+            V3 p=position(a,i);
+            for(int h=0;h<2;h++){
+                V3 to=sub(p,position(a,m->grip[h].end));
+                if(len(to)<.065f)b->velocity=add(b->velocity,mul(cross(v(0,-1,0),unit(to)),.15f));
+            }
+            b->velocity=mul(sub(b->velocity,mul(b->swing,2.8f)),.82f);
+            b->swing=add(b->swing,mul(b->velocity,1.f/60));
+            if(len(b->swing)>.24f)b->swing=mul(unit(b->swing),.24f);
+        }
+    }
+    for(int i=0;i<a->nb;i++){
+        Bone *b=a->bones+i;
+        if(!b->dynamic || !b->weighted || len(b->swing)<.0001f)continue;
+        V3 axis_local=dir(inverse(a->bones[b->parent].world),b->swing);
+        b->pose.r=qmul(axis(axis_local,len(b->swing)),b->pose.r);
+    }
+    world_pose(a);
+}
+static void relaxed(Actor *a,Motion *m) {
+    float wave=sinf(m->time*1.7f);
+    for(int i=0;i<2;i++){
+        int joint=m->grip[i].top;
+        if(joint<0)continue;
+        V3 dir=sub(position(a,m->grip[i].mid),position(a,joint));
+        turn(a,joint,dir,v((i?1.f:-1.f)*.22f,-1,.05f*wave),1);
+    }
+    int spine=bone(a,"cf_j_spine03");
+    if(spine>=0)a->bones[spine].pose.r=qmul(angles(.015f*wave,0,.013f*wave),a->bones[spine].pose.r);
+}
+void motion_update(Actor *a,Motion *m,const Clip *clip,float dt) {
+    dt=clampf(dt,0,.1f);
+    m->clock+=dt;
+    if(!m->paused)m->time+=dt*m->speed;
+    sample(a,clip,m->time);
+    if(!clip || !clip->tracks)relaxed(a,m);
+    for(int i=0;i<5;i++){
+        Grip *g=m->grip+i;
+        float alpha=1-expf(-dt*(g->held?22:13));
+        g->mix=mixf(g->mix,g->held || g->locked?1.f:0.f,alpha);
+        if(i<4)solve(a,g,i>=2);
+    }
+    Grip *head=m->grip+4;
+    m->look=lerp(m->look,m->tracking?m->gaze:ZERO,1-expf(-6*dt));
+    V3 angle=lerp(m->look,head->target,head->mix);
+    if(m->head>=0 && m->neck>=0){
+        for(int i=0;i<2;i++){
+            Bone *b=a->bones+(i?m->neck:m->head);
+            float weight=i?.3f:.7f;
+            b->pose.r=qmul(angles(weight*clampf(angle.y,-.42f,.42f),weight*clampf(angle.x,-.8f,.8f),0),b->pose.r);
+        }
+    }
+    float blink=m->blink?clampf(1-fabsf(fmodf(m->clock,4.9f)-3.6f)*9,0,1):0;
+    for(int i=a->base;i<a->nb;i++){
+        Bone *b=a->bones+i;
+        if(!strncmp(b->name,"cf_J_Eye_txdam",14))b->pose.s.y*=1-.93f*blink;
+        if(!strncmp(b->name,"cf_J_hitomi_tx",14)){
+            b->pose.t.x+=m->look.x*.022f;
+            b->pose.t.y-=m->look.y*.02f;
+        }
+    }
+    world_pose(a);
+    if(m->physics)dynamics(a,m,dt);
+}
