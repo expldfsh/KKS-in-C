@@ -16,6 +16,21 @@ static float half_float(const uint8_t *p){
     if(e==31)return 0;
     return ldexpf((x&32768?-1.f:1.f)*(m+(e?1024:0)),e?e-25:-24);
 }
+bool normalize_weights(Vertex *vtx,int bones){
+    if(bones<=0)return false;
+    float total=0;
+    for(int k=0;k<4;k++){
+        // A few legacy exports contain negative residuals smaller than 0.5%.
+        float w=vtx->weights[k];
+        if(!(w>=-.005f && w<=1.005f))return false;
+        if(w<=0){vtx->joints[k]=0;vtx->weights[k]=0;}
+        if(vtx->joints[k]>=(unsigned)bones)return false;
+        total+=vtx->weights[k];
+    }
+    if(!(total>.001f && total<2))return false;
+    for(int k=0;k<4;k++)vtx->weights[k]/=total;
+    return true;
+}
 static bool vertices(Mesh *m,Field mesh,bool legacy) {
     Array skin=legacy?array(field(mesh,"m_Skin")):(Array){0};
     Field data=field(mesh,"m_VertexData");
@@ -80,14 +95,7 @@ static bool vertices(Mesh *m,Field mesh,bool legacy) {
             memcpy(vtx->weights,weights.bytes.p,16);
             memcpy(vtx->joints,weights.bytes.p+16,16);
         }else if(!desc[12].dims)vtx->weights[0]=1;
-        float total=0;
-        for(int k=0;k<4;k++){
-            if(!vtx->weights[k])vtx->joints[k]=0;
-            if(vtx->joints[k]>=(unsigned)m->nb || !(vtx->weights[k]>=0))return false;
-            total+=vtx->weights[k];
-        }
-        if(!(total>0.001f && total<2 && len(vtx->pos)<100 && len(vtx->normal)<10))return false;
-        for(int k=0;k<4;k++)vtx->weights[k]/=total;
+        if(!normalize_weights(vtx,m->nb) || !(len(vtx->pos)<100 && len(vtx->normal)<10))return false;
     }
     return true;
 }

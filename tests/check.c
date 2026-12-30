@@ -167,6 +167,12 @@ int main(int argc, char **argv) {
         assert(gallery_hit(50,150)==0 && gallery_hit(852,480)==7 && gallery_hit(289,200)<0);
         gallery_free(&g);
     }
+    Vertex skin_test={.weights={.6f,.404f,-.004f,0},.joints={0,1,17,0}};
+    assert(normalize_weights(&skin_test,2) && skin_test.weights[2]==0 &&
+           fabsf(skin_test.weights[0]+skin_test.weights[1]-1)<1e-6f);
+    skin_test.weights[0]=-.02f;assert(!normalize_weights(&skin_test,2));
+    skin_test.weights[0]=NAN;assert(!normalize_weights(&skin_test,2));
+    skin_test.weights[0]=.5f;skin_test.joints[0]=3;assert(!normalize_weights(&skin_test,2));
     Vertex vertex={.pos={1,0,0},.weights={0.25f,0.75f},.joints={0,1}};
     Mat skin[2]={identity(),transform((TRS){ZERO,axis(v(0,0,1),PI/2),ONE})};
     assert(len(sub(deform(&vertex,skin),v(.25f,.75f,0)))<1e-5f);

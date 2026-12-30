@@ -14,6 +14,7 @@ typedef struct {
     int nv,ni,nb,submeshes;
 } Mesh;
 
+bool normalize_weights(Vertex *vtx,int bones);
 bool mesh_read(Mesh *m,Prefab *p,int node);
 void mesh_free(Mesh *m);
 V3 deform(const Vertex *vertex,const Mat *palette);
