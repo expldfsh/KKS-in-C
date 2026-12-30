@@ -1,4 +1,5 @@
-#include "mods.h"
+#include "resolve.h"
+#include "prefab.h"
 #include <SDL3/SDL_main.h>
 #undef NDEBUG
 #include <assert.h>
@@ -13,6 +14,13 @@ int main(int argc,char **argv) {
     int matches=0;
     assert(package_for(&db,"unit.test",&matches)==packs+2 && matches==3);
     assert(!package_for(&db,"other",&matches) && matches==0);
+    const char csv[]="\xef\xbb\xbf" "101\r\n0\nx\nID,Name,MainData,MainAB\n7,\"a,b\",test,chara/part.unity3d\n";
+    Part part;
+    assert(csv_match((Bytes){(void*)csv,sizeof(csv)-1},101,7,&part) && !strcmp(part.name,"test"));
+    assert(!csv_match((Bytes){(void*)csv,sizeof(csv)-1},102,7,&part));
+    Reference row={.cat=105,.slot=2,.local=200,.property="outfit6.ChaFileClothes.ClothesTop"};
+    Redirects refs={&row,1};
+    assert(!redirect(&refs,105,2,0,-1) && redirect(&refs,105,200,6,-1));
     SDL_AtomicInt serial={0};
     ModIndex empty={0};
     if(argc>1){
@@ -24,6 +32,22 @@ int main(int argc,char **argv) {
         assert(xml.p && xml.n);
         printf("valid manifest %zu bytes, entries=%u\n",xml.n,mz_zip_reader_get_num_files(&a.zip));
         mz_free(temp);archive_close(&a);
+        if(argc>4) {
+            Package pack={.path=argv[1],.guid="test",.rank=3};
+            ModIndex single={.items=&pack,.count=1};
+            Reference ref={.guid="test",.cat=atoi(argv[3]),.slot=atoi(argv[4])};
+            Mounted m;
+            bool ok=mount_part(&m,&single,&ref);
+            printf("row=%d method=%d serial=%d objects=%d files=%d\n",m.part.category,m.method,m.unity.version,m.unity.count,m.unity.pack.files);
+            Prefab prefab;
+            if(ok){
+                ok=prefab_read(&prefab,&m.unity,m.part.name);
+                printf("prefab %d nodes\n",prefab.count);
+                prefab_free(&prefab);
+            }
+            unmount_part(&m);
+            if(!ok)return 1;
+        }
     }
     if(argc>2){
         assert(!mod_scan(&empty,argv[2],&serial,1));

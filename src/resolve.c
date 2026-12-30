@@ -1,0 +1,138 @@
+#include "resolve.h"
+#include <ctype.h>
+
+bool redirects_read(Redirects *r,Value info) {
+    *r=(Redirects){0};
+    if(!info.count)return true;
+    if(info.kind!=LIST || info.count>32768 || !(r->refs=calloc(info.count,sizeof(Reference))))return false;
+    for(size_t i=0;i<info.count;i++){
+        Value bin=unpack(&info.raw);
+        Value rec=bin.kind==BIN?unpack(&bin.raw):bin;
+        Reference *ref=r->refs+r->count;
+        ref->cat=integer(member(rec,"CategoryNo"),-1);
+        ref->slot=integer(member(rec,"Slot"),-1);
+        ref->local=integer(member(rec,"LocalSlot"),-1);
+        if(ref->cat>=0 && ref->slot>=0 &&
+           copy_text(ref->guid,sizeof(ref->guid),member(rec,"ModID").raw) &&
+           copy_text(ref->property,sizeof(ref->property),member(rec,"Property").raw))r->count++;
+    }
+    return r->count!=0;
+}
+const Reference *redirect(const Redirects *r,int cat,int id,int outfit,int accessory) {
+    char prefix[80]={0};
+    if(accessory>=0)snprintf(prefix,sizeof(prefix),"outfit%d.accessory%d.",outfit,accessory);
+    else if((cat>=105 && cat<=119) || (cat>=200 && cat<=212))snprintf(prefix,sizeof(prefix),"outfit%d.",outfit);
+    for(int i=0;i<r->count;i++){
+        const Reference *p=r->refs+i;
+        if(p->cat!=cat || (p->slot!=id && p->local!=id))continue;
+        if(*prefix && strncmp(p->property,prefix,strlen(prefix)))continue;
+        return p;
+    }
+    return NULL;
+}
+// Parse one logical row in place. Doubled quotes and line breaks inside
+// quotes belong to the same cell. Refuse partial rows on malformed input.
+static int row(char **src,char **columns,int capacity) {
+    char *from=*src,*to=from;
+    if(!*from)return 0;
+    int count=0;
+    while(count<capacity) {
+        columns[count++]=to;
+        bool quoted=*from=='"';
+        if(quoted)from++;
+        while(*from){
+            if(quoted && *from=='"'){
+                from++;
+                if(*from!='"'){quoted=false;break;}
+            }else if(!quoted && (*from==',' || *from=='\n' || *from=='\r'))break;
+            *to++=*from++;
+        }
+        if(quoted)return -1;
+        while(*from==' ' || *from=='\t')from++;
+        char c=*from;
+        if(c)from++;
+        *to++=0;
+        if(c==',')continue;
+        if(c && c!='\n' && c!='\r')return -1;
+        while(*from=='\n' || *from=='\r')from++;
+        *src=from;
+        return count;
+    }
+    return -1;
+}
+static int numeric(const char *s) {
+    char *end=NULL;
+    long n=strtol(s,&end,10);
+    if(end==s || *end || n<0 || n>=INT32_MAX)return -1;
+    return (int)n;
+}
+static const char *cell(char **head,char **data,int n,const char *name) {
+    for(int i=0;i<n;i++)if(!SDL_strcasecmp(head[i],name))return data[i];
+    return "";
+}
+bool csv_match(Bytes csv,int cat,int id,Part *out) {
+    if(!csv.p || !csv.n || csv.n>8*1024*1024)return false;
+    char *text=malloc(csv.n+1);
+    if(!text)return false;
+    memcpy(text,csv.p,csv.n);text[csv.n]=0;
+    char *cur=text,*keys[256],*data[256];
+    if(csv.n>=3 && !memcmp(cur,"\xef\xbb\xbf",3))cur+=3;
+    bool ok=false;
+    if(row(&cur,data,256)<1 || numeric(data[0])!=cat)goto done;
+    if(row(&cur,data,256)<1 || row(&cur,data,256)<1)goto done;
+    int header=row(&cur,keys,256),n;
+    if(header<2)goto done;
+    while((n=row(&cur,data,256))>0){
+        if(n>header)n=header;
+        if(numeric(cell(keys,data,n,"ID"))!=id)continue;
+        Part p={.category=cat,.id=id};
+        const char *ab=cell(keys,data,n,"MainAB"),*name=cell(keys,data,n,"MainData");
+        if(!*name){
+            const char *key=cat==408?"EyeTex":cat==406?"EyebrowTex":cat==412?"EyelineUpTex":"EyelineDownTex";
+            name=cell(keys,data,n,key);
+        }
+        if(!safe_path(ab) || !*name || strlen(ab)>=sizeof(p.ab) || strlen(name)>=sizeof(p.name))break;
+        strcpy(p.ab,ab);strcpy(p.name,name);
+        SDL_strlcpy(p.texture,cell(keys,data,n,"MainTex"),sizeof(p.texture));
+        SDL_strlcpy(p.mask,cell(keys,data,n,"ColorMaskTex"),sizeof(p.mask));
+        SDL_strlcpy(p.tex_ab,cell(keys,data,n,"MainTexAB"),sizeof(p.tex_ab));
+        SDL_strlcpy(p.parent,cell(keys,data,n,"Parent"),sizeof(p.parent));
+        *out=p;ok=true;
+        break;
+    }
+done:
+    free(text);return ok;
+}
+void unmount_part(Mounted *m){
+    unity_close(&m->unity);
+    mz_free(m->allocation);
+    if(m->archive.file.file)archive_close(&m->archive);
+    *m=(Mounted){0};
+}
+bool mount_part(Mounted *m,const ModIndex *index,const Reference *ref){
+    *m=(Mounted){0};
+    const Package *p=package_for(index,ref->guid,&m->matches);
+    if(!p || !archive_open(&m->archive,p->path))return false;
+    mz_zip_archive *zip=&m->archive.zip;
+    bool found=false;
+    for(unsigned i=0;i<mz_zip_reader_get_num_files(zip);i++){
+        char name[1024];
+        unsigned length=mz_zip_reader_get_filename(zip,i,name,sizeof(name));
+        if(length<5 || length>sizeof(name) || !SDL_strcasestr(name,"characustom/") ||
+           SDL_strcasecmp(name+length-5,".csv"))continue;
+        void *temp=NULL;
+        Bytes csv=archive_read(&m->archive,i,8u<<20,&temp);
+        found=csv_match(csv,ref->cat,ref->slot,&m->part);
+        mz_free(temp);
+        if(found)break;
+    }
+    if(!found)return false;
+    char path[256];
+    snprintf(path,sizeof(path),"abdata/%s",m->part.ab);
+    int n=mz_zip_reader_locate_file(zip,path,NULL,0);
+    mz_zip_archive_file_stat stat;
+    if(n<0 || !mz_zip_reader_file_stat(zip,n,&stat))return false;
+    m->method=stat.m_method;
+    Bytes file=archive_read(&m->archive,n,512u<<20,&m->allocation);
+    return unity_read(&m->unity,file);
+}
