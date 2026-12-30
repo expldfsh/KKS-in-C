@@ -437,6 +437,38 @@ static void mapping(Actor *a,Shape *curves,int count,Value sliders,char *text,bo
         b->shaped=true;
     }
 }
+// Alternate body rigs carry additive offsets in shapecorrect. Slots 1
+// and 2 are neck and head. Resolve all three targets before applying any
+// adjustment, so a missing table cannot leave a scaled head on a stock neck.
+bool correct_head(Actor *a,Bytes data){
+    unsigned count=u32(&data);
+    if(count<3 || count>1024 || data.n<count*36u)return false;
+    float neck[9],head[9];
+    memcpy(neck,data.p+36,sizeof(neck));
+    memcpy(head,data.p+72,sizeof(head));
+    for(int i=0;i<9;i++){
+        float limit=i<3?1:i<6?180:2;
+        if(!(fabsf(neck[i])<limit && fabsf(head[i])<limit))return false;
+    }
+    int h=bone(a,"cf_s_head"),n=bone(a,"cf_s_neck"),f=bone(a,"cf_J_FaceBase");
+    if(h<0 || n<0 || f<0)return false;
+    Bone *cranium=a->bones+h,*collar=a->bones+n,*face=a->bones+f;
+    if(!(cranium->absolute&TARGET_SCALE) || !(collar->absolute&TARGET_SCALE) ||
+       !(face->absolute&TARGET_SCALE))return false;
+    V3 hs=add(cranium->shape.s,v(head[6],head[7],head[8]));
+    V3 ns=add(collar->shape.s,v(neck[6],0,neck[8]));
+    // ShapeHeadInfoFemale uses a separate reference scale on this rig.
+    // The face-width slider adds its deviation from one to that basis.
+    V3 fs=v(.869565f+(face->shape.s.x-1),.869565f,.969049f);
+    if(!(hs.x>0 && hs.y>0 && hs.z>0 && ns.x>0 && ns.z>0 && fs.x>0))return false;
+    cranium->shape.s=hs;
+    cranium->shape.t.y+=head[1];
+    collar->shape.s=ns;
+    collar->shape.t.y=neck[1];
+    collar->shape.r=angles(neck[3]*PI/180,0,0);
+    face->shape.s=fs;
+    return true;
+}
 void shape_read(Actor *a,Unity *u,const char *root,const char *curve_name,Value sliders,bool head){
     Object *asset=find_object(u,49,curve_name);
     Bytes data=string(field(fields(u,asset),"m_Script"));

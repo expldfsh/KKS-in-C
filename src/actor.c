@@ -748,6 +748,16 @@ static bool build_actor(Build *job,Outfit *override){
     bool face=false;
     for(int i=0;i<a->ns;i++)face|=a->surfaces[i].kind==FACE;
     if(!face)return false;
+    if(integer(member(card->body,"typeBone"),0)){
+        Unity table;
+        bool applied=false;
+        if(open_resource(&table,ctx.root,"list/shapecorrect/shapecorrect.unity3d")){
+            Object *record=find_object(&table,49,"shapecorrect");
+            applied=correct_head(a,string(field(fields(&table,record),"m_Script")));
+            unity_close(&table);
+        }
+        if(!applied)a->ignored++;
+    }
     int crown=bone(a,"cf_J_FaceUp_ty");
     for(int i=0;i<4;i++){
         ctx.hair=i;

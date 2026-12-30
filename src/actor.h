@@ -117,6 +117,7 @@ bool covers_torso(Actor *a,int first);
 void fit_crown(Actor *a);
 bool covers_hips(Actor *a,int first);
 int bone(const Actor *a,const char *name);
+bool correct_head(Actor *a,Bytes data);
 void shape_read(Actor *a,Unity *u,const char *root,const char *curve_name,Value sliders,bool head);
 void abmx(Actor *a,Value plugins);
 void customize_pose(Actor *a);

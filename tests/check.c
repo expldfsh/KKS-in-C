@@ -233,6 +233,33 @@ int main(int argc, char **argv) {
         return counts[3]?0:2;
     }
     card_test();
+    {
+        // Synthetic body table. A truncated record must leave the entire
+        // rig intact. Shape precedes the per-card scale on FaceBase.
+        Bone joints[3]={{.name="cf_s_head"},{.name="cf_s_neck"},{.name="cf_J_FaceBase"}};
+        Actor a={.bones=joints,.base=2,.nb=3};
+        for(int i=0;i<3;i++){
+            joints[i].shaped=true;
+            joints[i].pose=joints[i].shape=REST;
+            joints[i].absolute=TARGET_SCALE|TARGET_ROTATION|TARGET_Y;
+        }
+        joints[2].shape.s.x=1.2f;
+        joints[2].modified=true;joints[2].length=1;
+        joints[2].adjust=REST;joints[2].adjust.s.x=2;
+        struct {uint32_t count;float row[3][9];} table={.count=3};
+        table.row[1][3]=15;table.row[1][6]=.1f;
+        table.row[2][1]=-.009f;table.row[2][7]=.15f;
+        Bytes data={(const uint8_t*)&table,sizeof(table)};
+        assert(!correct_head(&a,slice(data,0,data.n-1)));
+        table.row[1][6]=NAN;
+        assert(!correct_head(&a,data) && joints[0].shape.s.y==1 && joints[2].shape.s.x==1.2f);
+        table.row[1][6]=.1f;
+        assert(correct_head(&a,data));
+        customize_pose(&a);
+        assert(fabsf(joints[0].pose.t.y+.009f)<1e-6f && joints[0].pose.s.y==1.15f);
+        assert(joints[1].pose.s.x==1.1f && fabsf(joints[1].pose.r.x-sinf(PI/24))<1e-6f);
+        assert(len(sub(joints[2].pose.s,v(2.13913f,.869565f,.969049f)))<1e-5f);
+    }
     VmdKey wink_keys[]={{.frame=0},{.frame=15,.position={1,0,0}}};
     {
         // A flat leaf stays flat through skinning, without affecting its parent.
