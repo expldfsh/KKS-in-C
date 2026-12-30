@@ -14,6 +14,7 @@
 #include "audit.h"
 #include "load.h"
 #include "physics.h"
+#include "batch.h"
 #include "motion.h"
 #include "actor_test.h"
 #include "catalog.h"
@@ -74,6 +75,7 @@ int main(int argc, char **argv) {
     if(argc==3 && !strcmp(argv[1],"audit"))return audit(argv[2]);
     if(argc==3 && !strcmp(argv[1],"index"))return index_test(argv[2]);
     if(argc==5 && !strcmp(argv[1],"physics"))return physics_test(argv[2],argv[3],atoi(argv[4]));
+    if(argc>=5 && !strcmp(argv[1],"batch"))return batch(argv[2],argv[3],atoi(argv[4]),argc==6 && !strcmp(argv[5],"all"));
     card_test();
     {
         Bone bones[6]={0};
