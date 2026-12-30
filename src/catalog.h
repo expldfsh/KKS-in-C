@@ -1,0 +1,18 @@
+#pragma once
+#include "card.h"
+#include "unity.h"
+
+typedef struct {
+    int category,id;
+    char ab[160],name[120],texture[120],mask[120],tex_ab[160],parent[80];
+} Part;
+typedef struct {
+    Part *parts;
+    int count,capacity,files;
+} Catalog;
+bool catalog_load(Catalog *c,const char *root);
+void catalog_free(Catalog *c);
+const Part *lookup(const Catalog *c,int category,int id);
+bool open_resource(Unity *u,const char *root,const char *ab);
+int piece_id(Value list,int index);
+int clothes_category(int index);

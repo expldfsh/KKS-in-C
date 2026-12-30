@@ -1,0 +1,78 @@
+#include "catalog.h"
+#include <SDL3/SDL.h>
+
+int piece_id(Value list,int index) {
+    return integer(member(item(list,index),"id"),-1);
+}
+int clothes_category(int index) {
+    return index==8?112:105+index;
+}
+bool open_resource(Unity *u,const char *root,const char *ab) {
+    if(!safe_path(ab))return false;
+    char *path=NULL;
+    SDL_asprintf(&path,"%s/abdata/%s",root,ab);
+    bool ok=path && unity_open(u,path);
+    SDL_free(path);
+    return ok;
+}
+const Part *lookup(const Catalog *c,int category,int id) {
+    for(int i=0;i<c->count;i++)
+        if(c->parts[i].category==category && c->parts[i].id==id)return c->parts+i;
+    return NULL;
+}
+static void read_table(Catalog *c,Bytes src) {
+    Value table=unpack(&src),keys=member(table,"lstKey"),rows=member(table,"dictList");
+    int cat=integer(member(table,"categoryNo"),-1);
+    if(cat<0 || keys.kind!=LIST || rows.kind!=MAP || keys.count>500)return;
+    while(rows.count--){
+        int id=integer(unpack(&rows.raw),-1);
+        Value row=unpack(&rows.raw),cols=keys;
+        if(id<0 || row.kind!=LIST)continue;
+        Part p={.category=cat,.id=id};
+        while(cols.raw.n && row.raw.n){
+            Bytes key=unpack(&cols.raw).raw,value=unpack(&row.raw).raw;
+            if(eq(key,"MainAB"))copy_text(p.ab,sizeof(p.ab),value);
+            if(eq(key,"MainData") || eq(key,"EyeTex") || eq(key,"EyebrowTex") ||
+               eq(key,"EyelineUpTex") || eq(key,"EyelineDownTex"))copy_text(p.name,sizeof(p.name),value);
+            if(eq(key,"MainTex"))copy_text(p.texture,sizeof(p.texture),value);
+            if(eq(key,"ColorMaskTex"))copy_text(p.mask,sizeof(p.mask),value);
+            if(eq(key,"MainTexAB"))copy_text(p.tex_ab,sizeof(p.tex_ab),value);
+            if(eq(key,"Parent"))copy_text(p.parent,sizeof(p.parent),value);
+        }
+        if(!safe_path(p.ab) || !p.name[0] || c->count>=65536)continue;
+        if(c->count==c->capacity){
+            int n=c->capacity?c->capacity*2:256;
+            Part *next=realloc(c->parts,n*sizeof(Part));
+            if(!next)return;
+            c->parts=next;c->capacity=n;
+        }
+        c->parts[c->count++]=p;
+    }
+}
+bool catalog_load(Catalog *c,const char *root) {
+    *c=(Catalog){0};
+    char *path=NULL;
+    SDL_asprintf(&path,"%s/abdata/list/characustom",root);
+    if(!path)return false;
+    int count=0;
+    char **names=SDL_GlobDirectory(path,"*.unity3d",SDL_GLOB_CASEINSENSITIVE,&count);
+    SDL_free(path);
+    for(int i=0;i<count;i++){
+        Unity u;
+        char ab[512];
+        snprintf(ab,sizeof(ab),"list/characustom/%s",names[i]);
+        if(!open_resource(&u,root,ab))continue;
+        for(int j=0;j<u.count;j++){
+            Object *o=u.objects+j;
+            if(o->type->id==49)read_table(c,string(field(fields(&u,o),"m_Script")));
+        }
+        unity_close(&u);
+        c->files++;
+    }
+    SDL_free(names);
+    return lookup(c,100,0)!=NULL;
+}
+void catalog_free(Catalog *c) {
+    free(c->parts);
+    *c=(Catalog){0};
+}

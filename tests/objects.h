@@ -10,6 +10,18 @@ static int inspect_objects(const char *path,int type,int limit,int depth) {
         if(type && o->type->id!=type)continue;
         Bytes name=object_name(&u,o);
         printf("%d %.*s [%zu]\n",o->type->id,(int)name.n,name.p,o->size);
+        if(type==49 && depth==-2) {
+            Bytes s=string(field(fields(&u,o),"m_Script"));
+            Value table=unpack(&s),keys=member(table,"lstKey"),rows=member(table,"dictList");
+            printf("cat %d count %zu fields ",integer(member(table,"categoryNo"),-1),rows.count);
+            if(rows.count){unpack(&rows.raw);Value first=unpack(&rows.raw);for(size_t k=0;k<keys.count;k++){
+                Bytes key=unpack(&keys.raw).raw,val=unpack(&first.raw).raw;
+                printf("%.*s=%.*s ",(int)key.n,key.p,(int)val.n,val.p);
+            }}
+            puts("");
+            limit--;
+            continue;
+        }
         if(depth && type==49){
             Bytes script=string(field(fields(&u,o),"m_Script"));
             printf("script %zu: ",script.n);
