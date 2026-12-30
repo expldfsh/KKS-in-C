@@ -12,6 +12,12 @@ static int pose_test(const char *root,const char *path,const char *name){
         ok,clip.duration,clip.loop,clip.matched,clip.ntracks,clip.streamed,clip.dense,clip.constants);
     if(ok)for(int i=0;i<=4;i++){
         sample(&a,&clip,i*.24999f*clip.duration);
+        int l=bone(&a,"cf_d_bust01_L"),r=bone(&a,"cf_d_bust01_R");
+        if(l>=0 && r>=0){
+            float separation=len(sub(position(&a,l),position(&a,r)));
+            assert(separation>.025f && separation<.4f);
+            if(!i)printf("torso pivot separation=%.4f\n",separation);
+        }
         const char *keys[]={"cf_j_head","cf_j_hand_L","cf_j_hand_R","cf_j_foot_L"};
         for(int j=0;j<4;j++){
             V3 pos=column(a.bones[bone(&a,keys[j])].world,3);

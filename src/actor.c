@@ -51,7 +51,18 @@ static bool join(Actor *a,Prefab *p,int parent,bool shared,int *map,int kind){
     for(int i=0;i<p->count;i++){
         Joint *j=p->j+i;
         int index=shared?bone(a,j->name):-1;
-        if(index>=0 && index<a->base){map[i]=index;continue;}
+        if(index>=0 && index<a->base){
+            // The animation rig contains zeroed deformation pivots. The body
+            // prefab supplies their bind transforms, shared by the outfit.
+            // Keep rig sockets and reject matches across different parents.
+            Bone *b=a->bones+index;
+            if(kind==BODY && i && b->parent==map[j->parent] &&
+               (!strncmp(j->name,"cf_d_",5) || !strncmp(j->name,"cf_s_",5) ||
+                !strncmp(j->name,"cf_hit_",7)))
+                b->pose=b->rest=j->rest;
+            map[i]=index;
+            continue;
+        }
         map[i]=a->nb++;
         Bone *b=a->bones+map[i];
         *b=(Bone){.parent=i?map[j->parent]:parent,.pose=j->rest,.rest=j->rest,.shape=REST};
