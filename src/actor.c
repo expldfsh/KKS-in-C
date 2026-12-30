@@ -33,7 +33,7 @@ static bool join(Actor *a,Prefab *p,int parent,bool shared,int *map,int kind){
         if(index>=0 && index<a->base){map[i]=index;continue;}
         map[i]=a->nb++;
         Bone *b=a->bones+map[i];
-        *b=(Bone){.parent=i?map[j->parent]:parent,.pose=j->rest,.rest=j->rest};
+        *b=(Bone){.parent=i?map[j->parent]:parent,.pose=j->rest,.rest=j->rest,.shape=REST};
         strcpy(b->name,j->name);
         if(b->parent>=0){
             uint32_t hash=a->bones[b->parent].path;
@@ -123,6 +123,13 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
     int before=a->ns;
     if(!map || !join(a,&p,parent,kind==BODY || kind==CLOTH,map,kind))goto done;
     if(kind<0){a->base=a->nb;goto done;}
+    if(kind==BODY)shape_read(a,u,ctx->root,"cf_anmShapeBody",member(spec,"shapeValueBody"),false);
+    if(kind==FACE){
+        char curve[160];
+        const char *suffix=strrchr(name,'_');
+        snprintf(curve,sizeof(curve),"cf_anmShapeHead%s",suffix?suffix:"_00");
+        shape_read(a,u,ctx->root,curve,member(spec,"shapeValueFace"),true);
+    }
     if(kind==ACCESSORY || kind==HAIR){
         Bone *b=a->bones+map[0];
         Value move=item(member(spec,"addMove"),2);

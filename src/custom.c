@@ -4,6 +4,11 @@ static V3 product(V3 a,V3 b){return v(a.x*b.x,a.y*b.y,a.z*b.z);}
 void customize_pose(Actor *a) {
     for(int i=0;i<a->nb;i++){
         Bone *b=a->bones+i;
+        if(b->shaped){
+            b->pose.t=add(b->pose.t,b->shape.t);
+            b->pose.r=qmul(b->pose.r,b->shape.r);
+            b->pose.s=product(b->pose.s,b->shape.s);
+        }
         if(!b->modified)continue;
         b->pose.s=product(b->pose.s,b->adjust.s);
         b->pose.t=add(mul(b->pose.t,b->length),b->adjust.t);

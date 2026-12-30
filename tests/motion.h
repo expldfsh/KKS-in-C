@@ -25,7 +25,7 @@ static int pose_test(const char *root,const char *path,const char *name){
             assert(isfinite(len(a.bones[k].pose.s)));
             if(k>=a.base){
                 V3 base=a.bones[k].rest.s,adjust=a.bones[k].adjust.s;
-                assert(fabsf(a.bones[k].pose.s.x-base.x*adjust.x)<1e-4f);
+                assert(fabsf(a.bones[k].pose.s.x-base.x*adjust.x*a.bones[k].shape.s.x)<1e-4f);
             }
         }
         Motion m=motion_start(&a);
