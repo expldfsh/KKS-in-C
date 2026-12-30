@@ -17,11 +17,13 @@ typedef struct {
     Uint64 pressed;
     bool orbit,pan,quit,keep;
     char message[384];
+    Bytes preview;
 } Viewer;
 
 static void status(Viewer *v,const char *text){
     snprintf(v->message,sizeof(v->message),"KKS-in-C   ·   %s",text);
     SDL_SetWindowTitle(v->window,v->message);
+    if(!v->active)welcome(&v->render,v->root!=NULL,text,v->preview);
 }
 static void hint(Viewer *v){
     if(!v->active)status(v,v->root?"拖入角色卡 PNG 或单击打开   ·   右键菜单":"单击选择 KKS 文件夹，或将文件夹拖到这里");
@@ -64,12 +66,18 @@ static void select_root(Viewer *v,const char *path,bool save){
 static void drop(Viewer *v,const char *path){
     SDL_PathInfo info;
     if(SDL_GetPathInfo(path,&info) && info.type==SDL_PATHTYPE_DIRECTORY){select_root(v,path,true);return;}
-    if(v->active){
+    {
         Source src=source_open(path);
         Card c;
         CardType type=card_read(&c,src.bytes);
+        free((void*)v->preview.p);
+        v->preview=(Bytes){0};
+        if(!v->active && c.png.n && c.png.n<=12u<<20 && type==CHARACTER){
+            uint8_t *data=malloc(c.png.n);
+            if(data){memcpy(data,c.png.p,c.png.n);v->preview=(Bytes){data,c.png.n};}
+        }
         card_free(&c);source_close(&src);
-        if(type==CLOTHES){
+        if(v->active && type==CLOTHES){
             enqueue(v,v->active->source.card,v->active->actor.slot,path);
             return;
         }
@@ -93,6 +101,8 @@ static void swap(Viewer *v){
     }
     candidate_free(v->active);
     v->active=c;
+    if(v->render.panel)render_panel(&v->render,(Image){0});
+    free((void*)v->preview.p);v->preview=(Bytes){0};
     hint(v);
 }
 static void SDLCALL chosen(void *which,const char *const *files,int filter){
@@ -285,6 +295,7 @@ static bool frame(Viewer *v,float dt){
 static void shutdown_viewer(Viewer *v){
     loader_cancel(&v->loader,true);
     candidate_free(v->active);
+    free((void*)v->preview.p);
     SDL_free(v->root);SDL_free(v->waiting);SDL_free(v->settings);
     render_close(&v->render);
     if(v->window)SDL_DestroyWindow(v->window);

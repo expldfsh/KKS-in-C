@@ -13,6 +13,12 @@ int main(int argc,char **argv){
     int result=1;
     if(!SDL_Init(SDL_INIT_VIDEO) || !render_open(&r,NULL))goto done;
     printf("driver: %s\n",SDL_GetGPUDeviceDriver(r.gpu));
+    if(!strcmp(argv[2],"empty")){
+        welcome(&r,false,"单击选择 KKS 文件夹，或将文件夹拖到这里",(Bytes){0});
+        SDL_Surface *blank=SDL_CreateSurface(740,560,SDL_PIXELFORMAT_RGBA32);
+        if(blank && render_frame(&r,NULL,camera_default(),blank->pixels,740,560) && SDL_SaveBMP(blank,argv[4]))result=0;
+        SDL_DestroySurface(blank);goto done;
+    }
     if(!catalog_load(&db,argv[1]) || card_read(&card,src.bytes)!=CHARACTER ||
        !assemble(&a,argv[1],&db,&card,atoi(argv[3]),NULL) ||
        !render_model(&r,&a))goto done;

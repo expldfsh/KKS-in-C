@@ -19,11 +19,13 @@ typedef struct {
     SDL_GPUTextureFormat format;
     SDL_GPUGraphicsPipeline *pipeline;
     SDL_GPUSampler *sampler;
-    SDL_GPUTexture *depth,*white;
+    SDL_GPUTexture *depth,*white,*panel;
     int w,h;
     Model model;
 } Render;
 
+void render_panel(Render *r,Image panel);
+void welcome(Render *r,bool ready,const char *text,Bytes preview);
 Camera camera_default(void);
 Mat view(Camera cam,int w,int h,V3 *eye);
 bool render_open(Render *r,SDL_Window *window);
