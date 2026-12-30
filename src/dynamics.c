@@ -70,6 +70,11 @@ void read_dynamics(Actor *a,Prefab *p,int *map,Value edits,int outfit,int access
                 .radius=scalar(f,"m_Radius",0),.axis=number(field(f,"m_FreezeAxis"))};
             Field rate=field(f,"m_UpdateRate");
             param.rate=rate.node && real(rate)>=0 && real(rate)<=240?real(rate):60;
+            float end=real(field(f,"m_EndLength"));
+            if(end>0 && end<=10)param.end_length=end;
+            V3 offset=ZERO;
+            if(load_raw(field(f,"m_EndOffset"),&offset,sizeof(offset)) && len(offset)<2)
+                param.end_offset=offset;
             V3 gravity=ZERO;
             if(load_raw(field(f,"m_Gravity"),&gravity,sizeof(gravity)) && len(gravity)<1)
                 param.gravity=gravity;

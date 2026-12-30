@@ -49,7 +49,7 @@ static void particle_test(void){
         for(int j=1;j<3;j++){
             V3 link=sub(position(&a,j),position(&a,j-1));
             assert(fabsf(len(link)-.1f)<1e-5f && fabsf(link.z)<1e-6f);
-            assert(len(sub(position(&a,j),bones[j].particle.at))<1e-5f);
+            assert(len(sub(position(&a,j),bones[j].particle.joint.at))<1e-5f);
         }
         if(hz==30)target=position(&a,2);
         assert(target.x>.01f && len(sub(target,position(&a,2)))<1e-5f);
@@ -70,6 +70,15 @@ static void particle_test(void){
     a.collider[0].height=0;
     motion_update(&a,&m,NULL,1.f/60);
     assert(position(&a,1).x>.014f);
+    reset_dynamics(&a);
+    a.colliders=0;
+    bones[2].spring.end_length=1;
+    bones[2].spring.elasticity=0;
+    bones[0].spring.force=v(.004f,0,0);
+    motion_update(&a,&m,NULL,1.f/60);
+    Particle *leaf=&bones[2].particle;
+    assert(fabsf(len(sub(leaf->tip.at,leaf->joint.at))-.1f)<1e-5f);
+    assert(len(sub(point(bones[2].world,leaf->tip_local),leaf->tip.at))<1e-5f);
 }
 static int physics_test(const char *root,const char *path,int slot){
     Loader loader={0};

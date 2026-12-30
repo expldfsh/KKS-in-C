@@ -9,12 +9,14 @@ enum { BODY, FACE, HAIR, CLOTH, EYELINE, WHITE, IRIS, BROW, ACCESSORY, NOSE, EYE
 typedef struct {
     float damping,elasticity,stiffness,inertia,weight,radius;
     int axis,owner,chain;
-    float rate;
+    float rate,end_length;
     bool authored,root,contacts;
-    V3 force,gravity;
+    V3 force,gravity,end_offset;
 } Spring;
+typedef struct {V3 at,previous;} PointState;
 typedef struct {
-    V3 at,previous,owner,movement,local_gravity,force;
+    PointState joint,tip;
+    V3 tip_local,owner,movement,local_gravity,force;
     float elapsed,scale;
     int steps;
     bool ready;

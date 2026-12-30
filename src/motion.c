@@ -172,7 +172,7 @@ static V3 constrain(V3 p,V3 start,V3 link,Spring s){
     if(len(d)>limit)p=add(goal,mul(unit(d),limit));
     return p;
 }
-static void predict(Particle *p,V3 start,V3 link,V3 movement,V3 force,Spring s,bool integrate){
+static void predict(PointState *p,V3 start,V3 link,V3 movement,V3 force,Spring s,bool integrate){
     if(integrate){
         V3 velocity=mul(sub(p->at,p->previous),1-s.damping);
         p->previous=add(p->at,mul(movement,s.inertia));
@@ -212,6 +212,24 @@ static V3 collide(const Capsule *shapes,int count,V3 p,float particle){
     }
     return p;
 }
+static void solve_point(PointState *p,V3 start,V3 link,Mat parent,Spring s,const Particle *root,
+                        int step,const Capsule *shapes,int count){
+    predict(p,start,link,step?ZERO:root->movement,root->force,s,root->steps>0);
+    if(root->steps){
+        if(s.contacts)p->at=collide(shapes,count,p->at,s.radius*root->scale);
+        if(s.axis>=1 && s.axis<=3){
+            V3 normal=unit(column(parent,s.axis-1));
+            p->at=add(start,perpendicular(sub(p->at,start),normal));
+        }
+    }
+    p->at=fixed_length(start,link,p->at);
+}
+static void aim_link(Bone *b,Mat parent,V3 local,V3 endpoint){
+    V3 target=dir(inverse(parent),sub(endpoint,b->particle.joint.at));
+    V3 original=dir(transform(b->pose),local);
+    if(len(original)>1e-6f && len(target)>1e-6f)
+        b->pose.r=qnorm(qmul(between(original,target),b->pose.r));
+}
 static void update_particles(Actor *a,Motion *m,float dt){
     Capsule shapes[MAX_COLLIDERS];
     world_colliders(a,shapes);
@@ -224,7 +242,15 @@ static void update_particles(Actor *a,Motion *m,float dt){
         V3 at=position(a,i);
         if(!p->ready){
             p->ready=true;
-            p->at=p->previous=at;
+            p->joint.at=p->joint.previous=at;
+            // EndLength extrapolates the last link. EndOffset is authored
+            // in the component frame. Neither creates a new skin joint.
+            if(!b->children && (s.end_length>0 || len(s.end_offset)>0)){
+                V3 axis=s.end_length>0?mul(sub(at,position(a,b->parent)),s.end_length):
+                    dir(a->bones[s.owner].world,s.end_offset);
+                p->tip_local=dir(inverse(b->world),axis);
+                p->tip.at=p->tip.previous=add(at,axis);
+            }
             p->owner=position(a,s.owner);
             p->local_gravity=dir(inverse(b->world),s.gravity);
         }
@@ -232,7 +258,7 @@ static void update_particles(Actor *a,Motion *m,float dt){
         V3 owner=position(a,s.owner);
         p->movement=sub(owner,p->owner);
         p->owner=owner;
-        p->at=at;
+        p->joint.at=at;
         V3 down=unit(s.gravity);
         V3 local=dir(b->world,p->local_gravity);
         V3 gravity=sub(s.gravity,mul(down,fmaxf(0,dot(local,down))));
@@ -252,22 +278,17 @@ static void update_particles(Actor *a,Motion *m,float dt){
     for(int step=0;step<loops;step++)for(int i=0;i<a->nb;i++){
         Bone *b=a->bones+i;
         Spring s=b->spring;
-        if(!b->dynamic || !s.authored || s.root || b->parent<0)continue;
-        Bone *parent=a->bones+b->parent;
-        if(parent->spring.chain!=s.chain || !parent->particle.ready)continue;
+        if(!b->dynamic || !s.authored)continue;
         Particle *root=&a->bones[s.chain].particle,*p=&b->particle;
         if(step && step>=root->steps)continue;
-        V3 start=parent->particle.at,rest=position(a,i);
-        V3 link=sub(rest,position(a,b->parent));
-        predict(p,start,link,step?ZERO:root->movement,root->force,s,root->steps>0);
-        if(root->steps){
-            if(s.contacts)p->at=collide(shapes,a->colliders,p->at,s.radius*root->scale);
-            if(s.axis>=1 && s.axis<=3){
-                V3 normal=unit(column(parent->world,s.axis-1));
-                p->at=add(start,perpendicular(sub(p->at,start),normal));
-            }
+        if(!s.root && b->parent>=0){
+            Bone *parent=a->bones+b->parent;
+            if(parent->spring.chain!=s.chain || !parent->particle.ready)continue;
+            V3 link=sub(position(a,i),position(a,b->parent));
+            solve_point(&p->joint,parent->particle.joint.at,link,parent->world,s,root,step,shapes,a->colliders);
         }
-        p->at=fixed_length(start,link,p->at);
+        if(!b->children && len(p->tip_local)>0)
+            solve_point(&p->tip,p->joint.at,dir(b->world,p->tip_local),b->world,s,root,step,shapes,a->colliders);
     }
     // Apply one world-space endpoint per joint. Rotate the parent only
     // when it has a single child, never pivot a whole fork toward one tip.
@@ -276,18 +297,15 @@ static void update_particles(Actor *a,Motion *m,float dt){
         if(!b->particle.ready)continue;
         Mat parent=b->parent>=0?a->bones[b->parent].world:identity();
         if(!b->spring.root){
-            V3 local=point(inverse(parent),b->particle.at);
+            V3 local=point(inverse(parent),b->particle.joint.at);
             if(len(local)<10)b->pose.t=local;
         }
         if(b->children==1 && i+1<a->nb){
             Bone *child=b+1;
-            if(child->parent==i && child->particle.ready && child->spring.chain==b->spring.chain){
-                V3 target=dir(inverse(parent),sub(child->particle.at,b->particle.at));
-                V3 original=dir(transform(b->pose),child->pose.t);
-                if(len(original)>1e-6f && len(target)>1e-6f)
-                    b->pose.r=qnorm(qmul(between(original,target),b->pose.r));
-            }
-        }
+            if(child->parent==i && child->particle.ready && child->spring.chain==b->spring.chain)
+                aim_link(b,parent,child->pose.t,child->particle.joint.at);
+        }else if(!b->children && len(b->particle.tip_local)>0)
+            aim_link(b,parent,b->particle.tip_local,b->particle.tip.at);
         b->world=mm(parent,transform(b->pose));
     }
     world_pose(a);
