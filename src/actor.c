@@ -142,25 +142,29 @@ static void linked_map(Build *ctx,Unity *source,Unity *owner,Object *mat,Image *
     Object *obj=linked_object(ctx->mount,owner,material_map(owner,mat,key),&file);
     if(texture_read(image,file,obj) && file!=source)ctx->a->cross_maps++;
 }
-static void face_texture(Build *ctx,Image *out,int cat,int id){
+static void face_texture(Build *ctx,Image *out,int cat,int id,bool shadow){
     if(id<0)return;
     const Reference *ref=redirect(&ctx->redirects,cat,id,ctx->a->slot,-1);
     if(ref){
         Mounted m;
         bool packed=mount_part(&m,&ctx->index,ref);
-        if(mounted_png(&m,out,m.part.ab,m.part.name))ctx->a->loose++;
-        else if(packed)texture_read(out,&m.unity,find_asset(&m.unity,28,m.part.name));
-        if(m.matches>1)ctx->a->conflicts++;
-        if(!out->pixels)missing(ctx->a,cat,ref->slot,ref->guid,m.issue);
+        const char *name=shadow?m.part.eye_shadow:m.part.name;
+        if(*name && strcmp(name,"0")){
+            if(mounted_png(&m,out,m.part.ab,name))ctx->a->loose++;
+            else if(packed)texture_read(out,&m.unity,find_asset(&m.unity,28,name));
+        }
+        if(!shadow && m.matches>1)ctx->a->conflicts++;
+        if(!shadow && !out->pixels)missing(ctx->a,cat,ref->slot,ref->guid,m.issue);
         unmount_part(&m);
-        if(out->pixels || cat==414 || cat==404)return;
+        if(shadow || out->pixels || cat==414 || cat==404)return;
         // A marked generic lash/brow texture prevents solid black quads.
         id=0;
     }
     const Part *map=lookup(ctx->db,cat,id);
     Unity source;
-    if(map && strcmp(map->ab,"0") && open_resource(&source,ctx->root,map->ab)){
-        texture_read(out,&source,find_asset(&source,28,map->name));
+    const char *name=map?(shadow?map->eye_shadow:map->name):"";
+    if(*name && strcmp(name,"0") && strcmp(map->ab,"0") && open_resource(&source,ctx->root,map->ab)){
+        texture_read(out,&source,find_asset(&source,28,name));
         unity_close(&source);
     }
 }
@@ -177,15 +181,19 @@ static void material(Build *ctx,Unity *u,Surface *s,Unity *owner,Object *mat,Val
         cat=strstr(s->name,"low")?413:412;
         id=integer(member(spec,cat==412?"eyelineUpId":"eyelineDownId"),0);
     }
+    if(s->kind==EYESHADE){
+        cat=412;
+        id=integer(member(spec,"eyelineUpId"),0);
+    }
     if(cat) {
-        face_texture(ctx,&s->tex,cat,id);
+        face_texture(ctx,&s->tex,cat,id,s->kind==EYESHADE);
     }else if(s->kind==CLOTH || s->kind==FACE || (s->kind==ACCESSORY && clothing_layer(s->category)>=0)){
         if(part){
             named_texture(&s->tex,u,ctx->mount,ctx->root,part,false,&ctx->a->cross_maps,&ctx->a->loose);
             if(s->kind==FACE){
                 // The face uses its own line atlas. A zero selection has no overlay.
                 int line=integer(member(spec,"lipLineId"),0);
-                face_texture(ctx,&s->mask,404,line);
+                face_texture(ctx,&s->mask,404,line,false);
             }else named_texture(&s->mask,u,ctx->mount,ctx->root,part,true,&ctx->a->cross_maps,&ctx->a->loose);
         }
     }
@@ -250,7 +258,8 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
             case HAIR:color=vector(member(spec,k==0?"baseColor":k==1?"startColor":"endColor"),v(.2f,.16f,.2f));break;
             case FACE:if(k==2)color=vector(member(spec,"lipLineColor"),v(.49f,.24f,.21f));break;
             case NOSE:color=v(.43f,.23f,.19f);break;
-            case WHITE:case EYESHADE:color=ONE;break;
+            case WHITE:color=ONE;break;
+            case EYESHADE:color=a->skin;break;
             case IRIS:color=vector(member(item(member(spec,"pupil"),strstr(s->name,"_R")?1:0),"baseColor"),v(.25f,.3f,.4f));break;
             case EYELINE:case BROW:color=vector(member(spec,style==BROW?"eyebrowColor":"eyelineColor"),v(.15f,.1f,.1f));break;
             case CLOTH:color=vector(member(item(member(spec,"colorInfo"),k),"baseColor"),v(.4f,.4f,.5f));break;

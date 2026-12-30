@@ -95,6 +95,8 @@ bool csv_match(Bytes csv,int cat,int id,Part *out) {
             name=cell(keys,data,n,key);
         }
         if(!safe_path(ab) || !*name || strlen(ab)>=sizeof(p.ab) || strlen(name)>=sizeof(p.name))break;
+        const char *shadow=cell(keys,data,n,"EyelineShadowTex");
+        if(strlen(shadow)<sizeof(p.eye_shadow))strcpy(p.eye_shadow,shadow);
         p.coordinate=numeric(cell(keys,data,n,"Coordinate"));
         strcpy(p.ab,ab);strcpy(p.name,name);
         const char *body=cell(keys,data,n,"OverBodyMask"),*body_ab=cell(keys,data,n,"OverBodyMaskAB");

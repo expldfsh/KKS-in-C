@@ -76,6 +76,9 @@ int main(int argc,char **argv) {
     assert(csv_match((Bytes){(void*)maps,sizeof(maps)-1},105,7,&part));
     assert(!strcmp(part.body_mask,"coverage") && !strcmp(part.body_mask_ab,"maps/d.unity3d"));
     assert(!strcmp(part.mask_ab,"maps/c.unity3d") && !strcmp(part.tex_ab,"maps/b.unity3d"));
+    const char lash[]="412\n0\nx\nID,MainAB,EyelineUpTex,EyelineShadowTex\n5,eye.unity3d,lash,shade\n";
+    assert(csv_match((Bytes){(void*)lash,sizeof(lash)-1},412,5,&part));
+    assert(!strcmp(part.name,"lash") && !strcmp(part.eye_shadow,"shade"));
     Unity other={0};
     void *allocation=NULL;
     assert(!bundle_resource(&other,&allocation,NULL,".", "a/../foo.unity3d"));
