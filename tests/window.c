@@ -160,6 +160,20 @@ int main(int argc,char **argv){
     key.key.key=SDLK_ESCAPE;event(&v,&key);
     assert(!v.timeline && !v.motion.loop_end && !v.seeking);
     puts("timeline 25% to 75% and loop wrap OK");
+    if(argc>7){
+        assert(desktop_open(&v.desktop,true));
+        assert(frame(&v,0) && v.desktop.hwnd && !IsWindowVisible(v.desktop.hwnd));
+        assert(v.desktop.pixels[3]==0 && v.desktop.depth);
+        assert(desktop_option(&v.desktop,true) && desktop_option(&v.desktop,false));
+        LONG_PTR ex=GetWindowLongPtrW(v.desktop.hwnd,GWL_EXSTYLE);
+        assert((ex&WS_EX_TOPMOST) && (ex&WS_EX_TRANSPARENT));
+        key.key.key=SDLK_F8;event(&v,&key);
+        assert(!v.desktop.hwnd && !v.desktop.depth && frame(&v,0));
+        assert(desktop_open(&v.desktop,true) && desktop_update(&v.desktop,&v.render,a,v.camera));
+        SendMessageW(v.desktop.hwnd,WM_CLOSE,0,0);
+        assert(frame(&v,0) && !v.desktop.hwnd);
+        puts("layered window upload, style switches and recovery OK");
+    }
     float t=v.motion.time;
     v.camera.yaw=.32f;
     int target=argc>3?atoi(argv[3]):2;

@@ -1,5 +1,6 @@
 #include "loader.h"
 #include "pose.h"
+#include "desktop.h"
 #include "render.h"
 #include <SDL3/SDL_main.h>
 #include <windows.h>
@@ -7,6 +8,7 @@
 typedef struct {
     SDL_Window *window;
     Render render;
+    Desktop desktop;
     Loader loader;
     Candidate *active;
     char *failed_card,*failed_outfit;
@@ -377,9 +379,15 @@ static bool gallery_event(Viewer *v,SDL_Event *e){
     return true;
 }
 enum { FOLDER=1,OPEN_CARD,OPEN_OUTFIT,UNDO,PAUSE,BLINK,GAZE,PHYSICS,POSE,RESET_POSE,RESET_CAMERA,
-    BACKGROUND,BRIGHTER,DIMMER,WIDER,NARROWER,KEEP,REPORT,RETRY,QUIT_APP,NATURAL,SLOW,REGULAR,FAST,STEP,CARDS,OUTFITS,FAILED,RELOAD,PHOTO,ALPHA_PHOTO,POSE_OPEN,POSE_WRITE,POSE_UNDO,TIMELINE,VMD_OPEN,UNLOCK=44,CLIP=50,STYLE=60,SLOT=100,FAILED_SLOT=1200 };
+    BACKGROUND,BRIGHTER,DIMMER,WIDER,NARROWER,KEEP,REPORT,RETRY,QUIT_APP,NATURAL,SLOW,REGULAR,FAST,STEP,CARDS,OUTFITS,FAILED,RELOAD,PHOTO,ALPHA_PHOTO,POSE_OPEN,POSE_WRITE,POSE_UNDO,TIMELINE,VMD_OPEN,DESK_TOGGLE,DESK_TOP,DESK_PASS,UNLOCK=44,CLIP=50,STYLE=60,SLOT=100,FAILED_SLOT=1200 };
 static void option(HMENU menu,int id,const wchar_t *label,bool checked){
     AppendMenuW(menu,MF_STRING|(checked?MF_CHECKED:0),id,label);
+}
+static void toggle_desktop(Viewer *v){
+    if(v->desktop.hwnd){desktop_close(&v->desktop,&v->render);hint(v);}
+    else if(v->active){
+        status(v,desktop_open(&v->desktop,false)?"左键拖动小窗   ·   主窗口 F8 关闭":"无法建立透明小窗");
+    }
 }
 static void menu(Viewer *v){
     release_input(v,true);
@@ -455,6 +463,14 @@ static void menu(Viewer *v){
         option(photo,PHOTO,L"保存当前背景 PNG…",false);
         option(photo,ALPHA_PHOTO,L"保存透明背景 PNG…",false);
         AppendMenuW(menu,MF_POPUP,(UINT_PTR)photo,L"拍照");
+        HMENU desk=CreatePopupMenu();
+        option(desk,DESK_TOGGLE,L"显示透明小窗     F8",v->desktop.hwnd!=NULL);
+        if(v->desktop.hwnd){
+            LONG_PTR style=GetWindowLongPtrW(v->desktop.hwnd,GWL_EXSTYLE);
+            option(desk,DESK_TOP,L"小窗置顶",(style&WS_EX_TOPMOST)!=0);
+            option(desk,DESK_PASS,L"鼠标穿透（主窗口 F8 关闭）",(style&WS_EX_TRANSPARENT)!=0);
+        }
+        AppendMenuW(menu,MF_POPUP,(UINT_PTR)desk,L"桌面小窗");
         option(menu,REPORT,L"部件信息",false);
         option(menu,RETRY,L"刷新当前角色",false);
     }
@@ -509,6 +525,11 @@ static void menu(Viewer *v){
     case WIDER:case NARROWER:c->fov=clampf(c->fov+(id==WIDER?3:-3),12,70);break;
     case BRIGHTER:case DIMMER:c->light=clampf(c->light+(id==BRIGHTER?.1f:-.1f),.5f,1.6f);break;
     case PHOTO:case ALPHA_PHOTO:photo_dialog(v,id==ALPHA_PHOTO);break;
+    case DESK_TOGGLE:toggle_desktop(v);break;
+    case DESK_TOP:case DESK_PASS:
+        if(!desktop_option(&v->desktop,id==DESK_TOP))status(v,"无法更改小窗设置");
+        else status(v,"主窗口按 F8 即可关闭小窗");
+        break;
     case REPORT:{
         Actor *a=&v->active->actor;
         char info[1024];
@@ -593,8 +614,10 @@ static void event(Viewer *v,SDL_Event *e) {
         if(e->key.key==SDLK_ESCAPE){
             if(v->drag>=0 || v->motion.strand>=0 || v->seeking)release_input(v,true);
             else if(v->timeline){v->timeline=false;hint(v);}
+            else if(v->desktop.hwnd)toggle_desktop(v);
             else{loader_cancel(&v->loader,false);hint(v);}
         }else if(e->key.key==SDLK_SPACE){v->motion.paused=!v->motion.paused;hint(v);}
+        else if(e->key.key==SDLK_F8)toggle_desktop(v);
         else if(e->key.key==SDLK_T && duration(v)>0){v->timeline=!v->timeline;hint(v);}
         else if(v->timeline && duration(v)>0 && (e->key.key==SDLK_I || e->key.key==SDLK_O || e->key.key==SDLK_C)){
             Motion *m=&v->motion;
@@ -630,6 +653,10 @@ static bool frame(Viewer *v,float dt){
         v->render.mark_in=v->motion.loop_start/seconds;
         v->render.mark_out=v->motion.loop_end/seconds;
     }
+    if(v->active && v->desktop.hwnd && !desktop_update(&v->desktop,&v->render,&v->active->actor,v->camera)){
+        desktop_close(&v->desktop,&v->render);
+        status(v,"小窗绘制失败，已恢复普通模式");
+    }
     return render_frame(&v->render,v->active?&v->active->actor:NULL,v->camera,NULL,0,0);
 }
 static void shutdown_viewer(Viewer *v){
@@ -640,6 +667,7 @@ static void shutdown_viewer(Viewer *v){
     clear_failure(v);
     free((void*)v->preview.p);
     SDL_free(v->root);SDL_free(v->waiting);SDL_free(v->settings);
+    desktop_close(&v->desktop,&v->render);
     render_close(&v->render);
     if(v->window)SDL_DestroyWindow(v->window);
     SDL_Quit();
