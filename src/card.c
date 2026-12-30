@@ -1,0 +1,116 @@
+#include "card.h"
+#include <miniz.h>
+
+const char *card_error(CardType t) {
+    static const char *msg[]={"角色卡","服装卡","图片不含附加数据，请使用原始角色卡 PNG",
+        "旧版 KK 卡，暂不支持","未知类型或版本","卡片结构损坏","无法读取文件"};
+    return msg[t];
+}
+V3 vector(Value a,V3 fallback) {
+    if(a.kind!=LIST || a.count<3) return fallback;
+    Value x=unpack(&a.raw),y=unpack(&a.raw),z=unpack(&a.raw);
+    if(x.kind!=NUMBER || y.kind!=NUMBER || z.kind!=NUMBER ||
+       fabs(x.number)>10000 || fabs(y.number)>10000 || fabs(z.number)>10000) return fallback;
+    return v((float)x.number,(float)y.number,(float)z.number);
+}
+static Bytes sized(Bytes *src) {
+    size_t size=u32(src);
+    return take(src,size);
+}
+static Bytes net_string(Bytes *src) {
+    size_t size=0;
+    for(int i=0;i<5 && src->n;i++) {
+        unsigned b=*take(src,1).p;
+        size|=(size_t)(b&127)<<(i*7);
+        if(b<128 && size<4096) return take(src,size);
+    }
+    *src=(Bytes){0};
+    return *src;
+}
+static Value segment(Bytes *src) {
+    Bytes b=sized(src);
+    Value val=unpack(&b);
+    return !b.p || b.n ? (Value){0}:val;
+}
+static bool outfit(Outfit *o,Bytes b) {
+    Value clothes=segment(&b),acc=segment(&b);
+    o->clothes=member(clothes,"parts");
+    o->sub=member(clothes,"subPartsId");
+    o->accessories=member(acc,"parts");
+    return o->clothes.kind==LIST && o->accessories.kind==LIST && o->accessories.count<=4096;
+}
+void card_free(Card *c) {
+    free(c->slots);
+    *c=(Card){0};
+}
+CardType card_read(Card *c, Bytes src) {
+    *c=(Card){0};
+    if(!src.p) return CANNOT_OPEN;
+    Bytes b=src,sig=take(&b,8);
+    if(!sig.p || memcmp(sig.p,"\211PNG\r\n\032\n",8)) return UNKNOWN;
+    for(unsigned i=0;;i++) {
+        uint32_t n=be32(&b);
+        Bytes type=take(&b,4);
+        take(&b,n);
+        uint32_t crc=be32(&b);
+        if(!b.p || n>(64u<<20) || i>65536 || src.n-b.n>(64u<<20) ||
+           crc!=mz_crc32(0,type.p,n+4)) return DAMAGED;
+        if(!i && (!eq(type,"IHDR") || n!=13)) return DAMAGED;
+        if(eq(type,"IEND")) {
+            if(n) return DAMAGED;
+            break;
+        }
+    }
+    c->png=slice(src,0,src.n-b.n);
+    if(!b.n) return IMAGE;
+    uint32_t product=u32(&b);
+    Bytes mark=net_string(&b),ver=net_string(&b);
+    if(!b.p) return DAMAGED;
+    if(eq(mark,"【KoiKatuChara】") || eq(mark,"【KoiKatuCharaSP】")) return LEGACY;
+    if(product!=100 || !eq(ver,"0.0.0")) return UNKNOWN;
+    if(eq(mark,"【KoiKatuClothes】")) {
+        net_string(&b);
+        Bytes body=sized(&b);
+        c->slots=calloc(1,sizeof(Outfit));
+        if(!c->slots || !outfit(c->slots,body))return DAMAGED;
+        c->count=1;
+        return CLOTHES;
+    }
+    if(!eq(mark,"【KoiKatuCharaSun】")) return UNKNOWN;
+    sized(&b);
+    Value info=member(segment(&b),"lstInfo");
+    uint64_t n=u64(&b);
+    Bytes data=take(&b,n);
+    if(!data.p || info.kind!=LIST || info.count>1024) return DAMAGED;
+    for(size_t i=0;i<info.count;i++) {
+        Value entry=unpack(&info.raw);
+        Bytes name=member(entry,"name").raw;
+        int pos=integer(member(entry,"pos"),-1),size=integer(member(entry,"size"),-1);
+        Bytes block=slice(data,pos,size);
+        if(!block.p || !name.p) return DAMAGED;
+        if(eq(name,"Custom")) {
+            c->face=segment(&block);
+            c->body=segment(&block);
+            c->hair=member(segment(&block),"parts");
+        } else if(eq(name,"Coordinate")) c->outfits=unpack(&block);
+        else if(eq(name,"Parameter")) c->parameter=unpack(&block);
+        else if(eq(name,"Status")) c->initial=integer(member(unpack(&block),"coordinateType"),0);
+        else if(eq(name,"KKEx")) {
+            c->plugins=unpack(&block);
+            Value resolver=member(c->plugins,"com.bepis.sideloader.universalautoresolver");
+            c->resolver=member(item(resolver,1),"info");
+        }
+    }
+    Value list=c->outfits;
+    if(c->face.kind!=MAP || c->body.kind!=MAP || c->hair.kind!=LIST ||
+       list.kind!=LIST || !list.count || list.count>1024) return DAMAGED;
+    c->slots=calloc(list.count,sizeof(Outfit));
+    if(!c->slots) return DAMAGED;
+    c->count=(int)list.count;
+    if(c->initial<0 || c->initial>=c->count)c->initial=0;
+    for(int i=0;i<c->count;i++) {
+        Value bin=unpack(&list.raw);
+        if(bin.kind!=BIN || !outfit(c->slots+i,bin.raw)) return DAMAGED;
+    }
+    return CHARACTER;
+}

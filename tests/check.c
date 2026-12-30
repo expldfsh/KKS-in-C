@@ -1,9 +1,12 @@
 #include "math3.h"
+#undef NDEBUG
 #include <assert.h>
 #include <stdio.h>
 #include <SDL3/SDL.h>
 #include <miniz.h>
 #include "data.h"
+#include "cards.h"
+#include <SDL3/SDL_main.h>
 
 static void data_test(void) {
     const uint8_t dict[]={0x81,0xa1,'a',0x93,0xd1,255,253,0xca,63,0,0,0,0xc4,1,'b'};
@@ -25,6 +28,8 @@ static void data_test(void) {
 }
 
 int main(int argc, char **argv) {
+    if(argc==3 && !strcmp(argv[1],"inspect"))return inspect(argv[2]);
+    card_test();
     data_test();
     TRS bone = {v(1,2,3), axis(v(0,1,0), PI/2), v(1,2,1)};
     Mat world = transform(bone);
