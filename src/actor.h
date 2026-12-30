@@ -77,6 +77,12 @@ typedef enum {
 enum { MAX_COLLIDERS=64 };
 typedef struct {V3 center;float radius,height;int joint,axis;bool inside;} Collider;
 typedef struct {
+    int root,center,pivot[2];
+    V3 front,offset[2];
+    float distance,separation,threshold,bend,lag,low,high,up,down;
+} EyeRig;
+typedef struct {
+    EyeRig eyes;
     Collider collider[MAX_COLLIDERS];
     int colliders;
     Bone *bones;
@@ -98,6 +104,9 @@ typedef struct {
     AssemblyFailure failure;
 } Actor;
 
+void read_eye_rig(Actor *a,const char *root,int pattern);
+V3 forward_gaze(const Actor *a);
+void update_gaze(Actor *a,V3 look,float blink);
 V4 eye_offset(V4 control,V4 uv,V3 gaze);
 float face_open(float maximum,float rate);
 void read_colliders(Actor *a,Prefab *p,const int *map);

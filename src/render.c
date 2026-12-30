@@ -467,13 +467,15 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
         scene.options.w=s->kind==BODY?(float)((outer&2)!=0):a->blink_meshes?a->eyelids[1]:0;
         if(s->kind==BROW)scene.options.z=scene.options.w=a->brow;
         SDL_PushGPUVertexUniformData(cmd,0,&scene,sizeof(scene));
+        V3 gaze=a->eye_look;
+        if(s->kind==IRIS && strstr(s->name,"_R"))gaze.x=gaze.z;
         V4 settings[]={v4(s->colors[0],(float)s->kind),v4(s->colors[1],images[0]!=NULL),v4(s->colors[2],images[1]?(s->kind==BODY && (a->partial&1)?2.f:1.f):0),v4(eye,cam.light),
             {(float)(images[2]!=NULL),s->replace?-1.f:(float)(images[3]!=NULL),(float)s->lens,cam.outline?s->outline:0},s->uv,s->mask_uv,
             {s->cutoff,s->opacity,s->gloss,s->rim},
             {(float)s->shader,s->metallic,s->normal_scale,(float)s->edited},
             {images[MAP_NORMAL]?(float)s->encoding[0]:0,images[MAP_NORMAL2]?(float)s->encoding[1]:0,
                 images[MAP_DETAIL]?s->detail_strength:0,images[MAP_RAMP]?1.f+s->shadow_edge:0},
-            s->fx_uv[0],s->fx_uv[1],s->fx_uv[2],s->fx_uv[3],s->shadow,s->line,s->kind==IRIS?eye_offset(s->iris,s->uv,a->eye_look):s->iris,v4(a->skin,(float)cam.channel),
+            s->fx_uv[0],s->fx_uv[1],s->fx_uv[2],s->fx_uv[3],s->shadow,s->line,s->kind==IRIS?eye_offset(s->iris,s->uv,gaze):s->iris,v4(a->skin,(float)cam.channel),
             v4(s->specular,s->specular_power),s->shade,s->shade_color[0],s->shade_color[1],
             {s->rim_power,s->normal_scale2,split_alpha(s)?(translucent?-1.f:1.f):0,s->emission},s->gradient,s->glint_offset,
             v4(xyz(s->glint_color[0]),images[MAP_GLINT_UP]?s->glint_color[0].w:0),

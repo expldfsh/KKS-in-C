@@ -245,6 +245,25 @@ int main(int argc, char **argv) {
         assert(a.modifiers==1 && bones[1].pose.s.x==0 && bones[1].pose.s.y==0 && bones[1].pose.s.z==1);
         assert(len(sub(point(bones[1].world,ONE),v(0,0,1)))==0 && bones[0].pose.s.x==1);
     }
+    {
+        Bone b[4]={{.parent=-1,.pose=REST},{.parent=0,.pose=REST},
+                   {.parent=1,.pose=REST},{.parent=1,.pose=REST}};
+        b[1].pose.t.y=.1f;b[2].pose.t.x=-.05f;b[3].pose.t.x=.05f;
+        Actor a={.bones=b,.nb=4,.rest_lids=.08f,.lid_correction={0,.3f,.1f},
+            .eyes={.root=0,.center=1,.pivot={2,3},.distance=1,.front={0,0,1},
+                .separation=.05f,.low=-35,.high=25,.down=10,.up=-30,.bend=.4f,.lag=10}};
+        world_pose(&a);
+        V3 g=forward_gaze(&a);
+        assert(fabsf(g.x-1.f/6)<1e-5f && fabsf(g.z+g.x)<1e-5f);
+        assert(fabsf(g.y-atanf(.1f)*180/PI*.04f)<1e-5f);
+        b[0].pose.r=angles(0,.8f,0);b[0].pose.t=v(1,2,3);
+        world_pose(&a);
+        assert(len(sub(forward_gaze(&a),g))<1e-5f);
+        update_gaze(&a,ZERO,1);
+        assert(a.eyelids[0]>.2f && a.eyelids[0]<.3f);
+        update_gaze(&a,ZERO,0);
+        assert(a.eyelids[0]==1 && a.eyelids[1]==1);
+    }
     assert(fabsf(face_open(.92f,1)-.92f)<1e-6f && face_open(1,1)==1);
     assert(fabsf(face_open(.83f,.5f)-.41f)<1e-6f && face_open(.92f,0)==0);
     {

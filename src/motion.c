@@ -513,23 +513,15 @@ static void tick(Actor *a,Motion *m,const Clip *clip,const Clip *prior,float dt)
     }
     float rate=blink_rate(a,m,dt);
     a->brow=1-face_open(1-a->rest_brow,a->independent_brow?1:rate);
-    V3 correct=a->lid_correction;
-    float maximum=1-a->rest_lids;
-    float pitch=m->look.y;
-    float lift=(pitch<0?correct.x:-correct.y)*sqrtf(fabsf(pitch));
-    lift-=correct.z*sqrtf(fabsf(m->look.x));
-    lift=clampf(lift,-fmaxf(correct.y,correct.z),correct.x);
-    float open=fminf(maximum,1-correct.x)+maximum*lift;
-    float blink=1-face_open(open,rate);
-    float eyelids[2]={blink,blink};
+    world_pose(a);
+    update_gaze(a,m->look,rate);
+    float eyelids[2]={a->eyelids[0],a->eyelids[1]};
     if(m->eyes!=EYES_MOTION){
         eyelids[0]=m->eyes==EYES_HALF?.5f:(m->eyes==EYES_CLOSED || m->eyes==EYES_LEFT);
         eyelids[1]=m->eyes==EYES_HALF?.5f:(m->eyes==EYES_CLOSED || m->eyes==EYES_RIGHT);
     }else if(m->external && m->external->eye_keys)
         for(int side=0;side<2;side++)eyelids[side]=vmd_eye(m->external,m->time,side!=0);
     a->eyelids[0]=eyelids[0];a->eyelids[1]=eyelids[1];
-    a->eye_look=m->look;
-    world_pose(a);
     if(m->physics)dynamics(a,m,dt);
 }
 void motion_update(Actor *a,Motion *m,const Clip *clip,float dt){

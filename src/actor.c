@@ -752,6 +752,8 @@ static bool build_actor(Build *job,Outfit *override){
     abmx(a,card->plugins);
     customize_pose(a);
     world_pose(a);
+    read_eye_rig(a,root,integer(member(card->status,"eyesLookPtn"),0));
+    update_gaze(a,ZERO,1);
     refresh_visibility(a);
     fit_crown(a);
     return !cancelled(&ctx);
