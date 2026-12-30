@@ -3,6 +3,7 @@
 
 void vmd_free(Vmd *vmd){
     for(int i=0;i<VMD_CHANNELS;i++)free(vmd->tracks[i].keys);
+    for(int i=0;i<5;i++)free(vmd->eyelids[i].keys);
     *vmd=(Vmd){0};
 }
 static int compare(const void *a,const void *b){
@@ -17,6 +18,38 @@ static bool append(VmdChannel *t,VmdKey key){
         t->capacity=n;t->keys=keys;
     }
     t->keys[t->count++]=key;
+    return true;
+}
+// Blink and wink weights are linear VMD morph tracks. Keep alternate
+// wink names on separate curves so their zero keys do not cancel.
+static bool read_eyes(Vmd *v,Bytes *file,unsigned *last){
+    if(!file->n)return true;
+    uint32_t count=u32(file);
+    if(!file->p || count>500000 || count>file->n/23)return false;
+    static const wchar_t *names[]={L"まばたき",L"ウィンク",L"ウィンク右",L"ウィンク２",L"ウィンク２右",
+                                   L"ウィンク1_左",L"ウィンク1_右",L"ウィンク2_左",L"ウィンク2_右"};
+    char tags[9][16]={0};
+    for(int i=0;i<9;i++)if(!WideCharToMultiByte(932,0,names[i],-1,tags[i],16,NULL,NULL))return false;
+    while(count--){
+        Bytes record=take(file,23);
+        char label[16]={0};
+        memcpy(label,take(&record,15).p,15);
+        int i=0;
+        while(i<9 && strcmp(label,tags[i]))i++;
+        if(i==9)continue;
+        VmdKey key={.frame=u32(&record)};
+        float weight;
+        memcpy(&weight,record.p,4);
+        if(key.frame>30*60*60 || !isfinite(weight))return false;
+        key.position.x=clampf(weight,0,1);
+        if(!append(&v->eyelids[i>4?i-4:i],key))return false;
+        if(key.frame>*last)*last=key.frame;
+        v->eye_keys++;
+    }
+    for(int i=0;i<5;i++){
+        VmdChannel *t=v->eyelids+i;
+        if(t->count>1)qsort(t->keys,t->count,sizeof(VmdKey),compare);
+    }
     return true;
 }
 // Retarget rotations in each target joint's rest-parent space.
@@ -89,7 +122,7 @@ bool vmd_load(Vmd *out,const Actor *a,Bytes file){
         if(key.frame>last)last=key.frame;
         next.keys++;
     }
-    if(!next.keys)goto bad;
+    if(!next.keys || !read_eyes(&next,&file,&last))goto bad;
     for(int i=0;i<VMD_CHANNELS;i++){
         VmdChannel *t=next.tracks+i;
         if(t->count>1)qsort(t->keys,t->count,sizeof(VmdKey),compare);
@@ -129,6 +162,20 @@ static float interpolate(const VmdKey *a,const VmdKey *end,float frame,int chann
         u=cubic((lo+hi)/2,b[1]/127.f,b[3]/127.f);
     }
     return u;
+}
+float vmd_eye(const Vmd *vmd,float time,bool right){
+    if(!vmd || !vmd->duration || !vmd->eye_keys)return 0;
+    float frame=fmodf(fmaxf(time,0),vmd->duration)*30;
+    float weight=0;
+    for(int i=0;i<5;i++){
+        if(i && (i%2)==right)continue;
+        const VmdChannel *t=vmd->eyelids+i;
+        if(!t->count)continue;
+        int j,l=interval(t,frame,&j);
+        const VmdKey *a=t->keys+l,*b=t->keys+j;
+        weight=fmaxf(weight,mixf(a->position.x,b->position.x,interpolate(a,b,frame,0)));
+    }
+    return weight;
 }
 static V4 rotation(const VmdChannel *t,float frame){
     int right,left=interval(t,frame,&right);

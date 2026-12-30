@@ -47,7 +47,13 @@ static int vmd_test(char **args){
     source_close(&good);source_close(&bad);
     vmd_apply(&anim,a,0);
     V3 start=position(a,hand);
-    float delta=0,travel=0;
+    float delta=0,travel=0,blink=0,wink=0;
+    for(int i=0;i<=600;i++){
+        float l=vmd_eye(&anim,anim.duration*i/600,false),r=vmd_eye(&anim,anim.duration*i/600,true);
+        assert(l>=0 && r>=0 && l<=1 && r<=1);
+        blink=fmaxf(blink,fmaxf(l,r));wink=fmaxf(wink,fabsf(l-r));
+    }
+    printf("eye keys=%d blink=%.3f asymmetry=%.3f\n",anim.eye_keys,blink,wink);
     assert(len(vmd_offset(&anim,0))<1e-6f);
     for(int i=1;i<=60;i++){
         travel=fmaxf(travel,len(vmd_offset(&anim,anim.duration*i/60)));
@@ -132,6 +138,11 @@ int main(int argc, char **argv) {
         return counts[3]?0:2;
     }
     card_test();
+    VmdKey wink_keys[]={{.frame=0},{.frame=15,.position={1,0,0}}};
+    Vmd wink_motion={.eye_keys=2,.duration=1};
+    wink_motion.eyelids[1]=(VmdChannel){.count=2,.keys=wink_keys};
+    assert(fabsf(vmd_eye(&wink_motion,.25f,false)-.5f)<1e-5f && vmd_eye(&wink_motion,.25f,true)==0);
+    assert(vmd_eye(&wink_motion,.5f,false)==1 && vmd_eye(&wink_motion,1,false)==0);
     assert(clothing_variant("n_top_b") && clothing_variant("n_bot_c.001"));
     assert(clothing_variant("n_bot_b_extra") && !clothing_variant("n_bot_a"));
     assert(!clothing_variant("n_top_blouse") && !clothing_variant("n_bot_costume"));

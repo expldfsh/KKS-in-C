@@ -238,9 +238,12 @@ static void tick(Actor *a,Motion *m,const Clip *clip,const Clip *prior,float dt)
         }
     }
     float blink=m->blink?clampf(1-fabsf(fmodf(m->clock,4.9f)-3.6f)*9,0,1):0;
+    float eyelids[2]={blink,blink};
+    if(m->external && m->external->eye_keys)
+        for(int side=0;side<2;side++)eyelids[side]=vmd_eye(m->external,m->time,side!=0);
     for(int i=a->base;i<a->nb;i++){
         Bone *b=a->bones+i;
-        if(!strncmp(b->name,"cf_J_Eye_txdam",14))b->pose.s.y*=1-.93f*blink;
+        if(!strncmp(b->name,"cf_J_Eye_txdam",14))b->pose.s.y*=1-.93f*eyelids[strstr(b->name,"_R")!=NULL];
         if(!strncmp(b->name,"cf_J_hitomi_tx",14)){
             b->pose.t.x+=m->look.x*.022f;
             b->pose.t.y-=m->look.y*.02f;
