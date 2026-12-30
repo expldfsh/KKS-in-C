@@ -17,7 +17,7 @@ SamplerState rampSampler:register(s7,space2);
 cbuffer Material : register(b0,space3) {
     float4 color,secondary,trim;
     float4 camera,layers,texST,maskST,properties,style;
-    float4 channels,normalST,normal2ST,detailST,rampST,shadowTint,lineTint;
+    float4 channels,normalST,normal2ST,detailST,rampST,shadowTint,lineTint,irisControl;
 };
 // Card exports can contain RGB tangent normals or an AG pair with a
 // replicated green channel. Only RGB passes through the export gamma curve.
@@ -54,6 +54,11 @@ float3 materialNormal(float3 n,float4 tangent,float3 world,float2 uv){
 float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOORD1,
             float3 bind:TEXCOORD2,float3 world:TEXCOORD3,float4 tangent:TEXCOORD4):SV_Target {
     int kind=(int)color.w;
+    if(kind==6){
+        float s,c;
+        sincos(irisControl.z,s,c);
+        uv=mul(float2x2(c,-s,s,c),uv-.5)+.5+irisControl.xy;
+    }
     float2 baseUV=uv*texST.xy+texST.zw;
     float2 maskUV=uv*maskST.xy+maskST.zw;
     if(kind!=6 && any(texST!=float4(1,1,0,0)))baseUV=frac(baseUV);
@@ -140,7 +145,7 @@ float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
         clip(.49-max(abs(q.x),abs(q.y)));
         clip(iris.a-.45);
         albedo*=iris.rgb;
-        albedo+=.85*(length(q-float2(-.13,.105))<.057);
+        albedo+=irisControl.w*.8*(1-smoothstep(.036,.052,length(q-float2(-.11,.115))));
         tone=1;
     }else if(kind==5)tone=1;
     if(channels.w>0){

@@ -10,7 +10,7 @@ typedef struct {
 typedef struct {
     // Values and outfits borrow the mapped input until card_free.
     Bytes png;
-    Value face, body, hair, parameter, plugins, resolver, outfits;
+    Value face, body, hair, parameter, status, plugins, resolver, outfits;
     Outfit *slots;
     int count, initial;
     bool legacy;

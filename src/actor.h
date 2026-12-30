@@ -30,7 +30,7 @@ typedef struct {
     int kind;
     Mesh mesh;
     V3 colors[3];
-    V4 uv,mask_uv;
+    V4 uv,mask_uv,iris;
     ShaderKind shader;
     float cutoff,opacity,gloss,rim,outline,crown,metallic,normal_scale;
     Image tex,mask,under,over,fx[4];
@@ -65,7 +65,8 @@ typedef struct {
     V3 skin;
     bool legacy;
     int blink_meshes;
-    float eyelids[2];
+    float eyelids[2],rest_lids;
+    bool hide_eye_glint;
     Wear wear;
     unsigned garments,partial,has_half,configured;
     char report[512];

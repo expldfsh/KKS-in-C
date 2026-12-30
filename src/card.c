@@ -131,7 +131,10 @@ CardType card_read(Card *c, Bytes src) {
             c->hair=member(segment(&block),"parts");
         } else if(eq(name,"Coordinate")) c->outfits=unpack(&block);
         else if(eq(name,"Parameter")) c->parameter=unpack(&block);
-        else if(eq(name,"Status")) c->initial=integer(member(unpack(&block),"coordinateType"),0);
+        else if(eq(name,"Status")){
+            c->status=unpack(&block);
+            c->initial=integer(member(c->status,"coordinateType"),0);
+        }
         else if(eq(name,"KKEx")) {
             c->plugins=unpack(&block);
             Value resolver=member(c->plugins,"com.bepis.sideloader.universalautoresolver");

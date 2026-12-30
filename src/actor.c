@@ -256,7 +256,16 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
         }
         s->colors[k]=color;
     }
-    if(style==IRIS)s->uv=iris_uv(s->tex,spec);
+    if(style==IRIS){
+        s->uv=iris_uv(s->tex,spec);
+        Value x=member(spec,"pupilX"),y=member(spec,"pupilY"),tilt=item(member(spec,"shapeValueFace"),33);
+        float side=strstr(s->name,"_R")?-1.f:1.f;
+        // Keep iris paint and its separate overlay at the same center.
+        float dx=x.kind==NUMBER?(.2f-.8f*clampf((float)x.number,0,1))*side:0;
+        float dy=y.kind==NUMBER?.5f-clampf((float)y.number,0,1):0;
+        float angle=tilt.kind==NUMBER?(.5f-clampf((float)tilt.number,0,1))*.04f*side:0;
+        s->iris=(V4){dx*.1f,dy*.1f,angle*TAU,a->hide_eye_glint?0:1};
+    }
     Bytes material_name=object_name(owner,mat);
     // The base body material is assigned at runtime in the game.
     if(style==BODY && !material_name.n)material_name=(Bytes){(const uint8_t*)"cf_m_body",9};
@@ -448,6 +457,10 @@ static bool build_actor(Build *job,Outfit *override){
     const char *root=ctx.root;
     Card *card=ctx.card;
     Outfit o=override?*override:card->slots[a->slot];
+    Value open=member(card->status,"eyesOpenMax");
+    if(open.kind==NUMBER && open.number>=0 && open.number<=1)
+        a->rest_lids=a->eyelids[0]=a->eyelids[1]=1-(float)open.number;
+    a->hide_eye_glint=integer(member(card->status,"hideEyesHighlight"),0)!=0;
     a->skin=vector(member(card->body,"skinMainColor"),v(1,.84f,.77f));
     Unity u;
     a->failure=BAD_BODY;
