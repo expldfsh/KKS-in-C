@@ -42,13 +42,13 @@ void read_dynamics(Actor *a,Prefab *p,int *map,Value edits,int outfit,int access
             if(!field(f,"m_Damping").node || !field(f,"m_Stiffness").node)continue;
             int root=joint_id(p,pointer(field(f,"m_Root")));
             if(root<0 || map[root]<a->base)continue;
-            Spring param={.authored=true,.contacts=array(field(f,"m_Colliders")).n>0,.weight=number(field(f,"m_Enabled"))?1.f:0.f,
+            Spring param={.authored=true,.owner=map[j],.contacts=array(field(f,"m_Colliders")).n>0,.weight=number(field(f,"m_Enabled"))?1.f:0.f,
                 .damping=scalar(f,"m_Damping",.2f),.elasticity=scalar(f,"m_Elasticity",.1f),
                 .stiffness=scalar(f,"m_Stiffness",.1f),.inertia=scalar(f,"m_Inert",0),
                 .radius=scalar(f,"m_Radius",0),.axis=number(field(f,"m_FreezeAxis"))};
             V3 force=ZERO;
             if(load_raw(field(f,"m_Force"),&force,sizeof(force)) && len(force)<1)
-                param.force=mul(force,fminf(10,.04f/fmaxf(.0001f,len(force))));
+                param.force=force;
             assign_chain(a,p,map,root,param,array(field(f,"m_Exclusions")));
             a->spring_roots++;count++;
         }

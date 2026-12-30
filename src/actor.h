@@ -8,7 +8,7 @@ typedef enum { SHADER_BASE, SHADER_HAIR, SHADER_ALPHA, SHADER_IBL_ALPHA, SHADER_
 enum { BODY, FACE, HAIR, CLOTH, EYELINE, WHITE, IRIS, BROW, ACCESSORY, NOSE, EYESHADE };
 typedef struct {
     float damping,elasticity,stiffness,inertia,weight,radius;
-    int axis;
+    int axis,owner;
     bool authored,root,contacts;
     V3 force;
 } Spring;

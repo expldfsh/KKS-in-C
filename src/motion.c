@@ -179,6 +179,18 @@ static void dynamics(Actor *a,Motion *m,float dt) {
         V3 along=unit(link);
         float spring=s.authored?2.f+2.8f*s.elasticity+1.4f*s.stiffness:2.8f;
         float retention=s.authored?.86f-.23f*s.damping:.82f;
+        // DynamicBone force is a displacement in component units per
+        // step. Estimate the equilibrium of the elastic return, then
+        // project it perpendicular to this link to preserve its length.
+        V3 load=ZERO;
+        if(s.authored && len(s.force)>0 && s.owner>=0 && s.owner<a->nb){
+            float scale=len(column(a->bones[s.owner].world,0));
+            float pull=fmaxf(.05f,s.elasticity);
+            V3 offset=mul(s.force,scale*(1-pull)/pull);
+            load=cross(along,unit(add(link,offset)));
+            float limit=fminf(.18f,1-s.stiffness);
+            if(len(load)>limit)load=mul(unit(load),limit);
+        }
         V3 goal=ZERO;
         // Collide with the wrist and forearm capsules, not just the hand point.
         for(int h=0;h<2;h++){
@@ -209,7 +221,7 @@ static void dynamics(Actor *a,Motion *m,float dt) {
             if(!m->paused && !m->pose && i!=m->strand){
                 float t=m->clock-m->step-(steps-1-step)/60.f;
                 float air=(.011f*sinf(1.57f*t+p.y*2)+.006f*sinf(2.39f*t+p.x*5))*(1-s.stiffness);
-                target=add(target,cross(along,add(v(air,0,air*.35f),s.force)));
+                target=add(add(target,load),cross(along,v(air,0,air*.35f)));
             }
             b->velocity=add(b->velocity,impulse);
             b->velocity=mul(sub(b->velocity,mul(sub(b->swing,target),spring)),retention);
