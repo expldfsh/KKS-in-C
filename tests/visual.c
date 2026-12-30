@@ -30,6 +30,11 @@ static bool visible_frame(void *state,Actor *a){
     if(!pixels)return false;
     Camera camera=camera_default();camera.background=3;
     camera_fit(&camera,a,W,H);
+    if(SDL_getenv("KKS_TEST_PORTRAIT")){
+        int head=bone(a,"cf_j_head");
+        if(head<0){free(pixels);return false;}
+        camera.target=add(position(a,head),v(0,.09f,0));camera.distance=.93f;
+    }
     bool ok=true;
     for(int angle=0;angle<2 && ok;angle++){
         camera.yaw=angle*1.3f;

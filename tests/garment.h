@@ -63,9 +63,10 @@ static int garment_test(const char *root,const char *dir,int index,int slot,bool
        !catalog_load(&db,root) || !redirects_read(&refs,c.resolver) ||
        (refs.count && !mod_cached(&mods,root,NULL,0)))goto done;
     Outfit o=c.slots[slot];
-    for(int i=0;i<2;i++){
+    for(int i=0;i<LAYER_COUNT;i++){
+        if(!(ALL_LAYERS&(1u<<i)))continue;
         int id=piece_id(o.clothes,i);
-        garment_probe(root,&db,&mods,&refs,slot,105+i,id,-1);
+        garment_probe(root,&db,&mods,&refs,slot,clothes_category(i),id,-1);
         if(!i && (id==1 || id==2) && !redirect(&refs,105,id,slot,-1))
             for(int j=0;j<3;j++)garment_probe(root,&db,&mods,&refs,slot,(id==1?200:210)+j,integer(item(o.sub,j),-1),-1);
     }
