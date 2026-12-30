@@ -13,8 +13,8 @@ int main(int argc,char **argv){
     int result=1;
     if(!SDL_Init(SDL_INIT_VIDEO) || !render_open(&r,NULL))goto done;
     printf("driver: %s samples=%d\n",SDL_GetGPUDeviceDriver(r.gpu),1<<r.samples);
-    if(!strcmp(argv[2],"empty")){
-        welcome(&r,false,"单击选择 KKS 文件夹，或将文件夹拖到这里",(Bytes){0});
+    if(!strcmp(argv[2],"empty") || !strcmp(argv[2],"ready")){
+        welcome(&r,!strcmp(argv[2],"ready"),"",(Bytes){0});
         SDL_Surface *blank=SDL_CreateSurface(740,560,SDL_PIXELFORMAT_RGBA32);
         if(blank && render_frame(&r,NULL,camera_default(),blank->pixels,740,560) && SDL_SaveBMP(blank,argv[4]))result=0;
         SDL_DestroySurface(blank);goto done;

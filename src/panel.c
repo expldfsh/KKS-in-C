@@ -74,6 +74,16 @@ static void tiles(HDC dc,const Gallery *g){
     label(dc,714,24,500,blue,L"滚轮或 ← → 翻页     ·     单击打开     ·     Enter 选本页首张");
     label(dc,758,23,400,muted,L"Tab 切换用户与默认目录     ·     F5 刷新     ·     Esc 返回");
 }
+static int welcome_y(bool ready,bool preview){
+    return preview?466:ready?308:360;
+}
+int welcome_hit(bool ready,bool preview,int x,int y){
+    y-=welcome_y(ready,preview);
+    if(y>=0 && y<100 && x>=320 && x<800)return ready?START_CARD:START_FOLDER;
+    x-=272;
+    if(ready && y>=126 && y<204 && x>=0 && x<588 && x%196<184)return START_LIBRARY+x/196;
+    return START_NONE;
+}
 static void panel(Render *r,bool ready,const char *text,Bytes preview,const Gallery *gallery){
     const int w=1120,h=820;
     HDC dc=CreateCompatibleDC(NULL);
@@ -84,29 +94,28 @@ static void panel(Render *r,bool ready,const char *text,Bytes preview,const Gall
     HGDIOBJ old=SelectObject(dc,image);
     SelectObject(dc,GetStockObject(NULL_PEN));
     SetBkMode(dc,TRANSPARENT);
-    COLORREF ink=RGB(28,44,69),blue=RGB(48,86,165),muted=RGB(80,102,132);
     box(dc,0,0,w+1,h+1,0,RGB(217,227,237));
-    box(dc,12,17,w-24,h-23,56,RGB(198,212,227));
-    box(dc,12,8,w-24,h-25,56,RGB(250,252,255));
-    if(gallery)tiles(dc,gallery);
-    else {
-    if(preview.p){
-        thumbnail(dc,preview,560,55,370,330);
-        label(dc,420,44,600,ink,L"卡片预览");
+    if(gallery){
+        box(dc,12,8,w-24,h-25,40,RGB(250,252,255));
+        tiles(dc,gallery);
     }else{
-        box(dc,474,86,140,152,28,RGB(197,216,251));
-        box(dc,504,112,140,152,28,blue);
-        box(dc,552,148,46,46,46,RGB(250,252,255));
-        box(dc,533,206,84,33,32,RGB(250,252,255));
-        label(dc,305,29,700,blue,L"K K S   /   I N   C");
-        label(dc,387,58,700,ink,ready?L"拖入角色卡 PNG":L"选择你的 KKS 文件夹");
-    }
-    wchar_t note[384]={0};
-    MultiByteToWideChar(CP_UTF8,0,text,-1,note,384);
-    label(dc,508,28,400,muted,note);
-    box(dc,320,600,480,100,50,blue);
-    label(dc,626,34,600,RGB(255,255,255),ready?L"打开角色卡":L"选择 KKS 文件夹");
-    label(dc,733,24,400,muted,ready?L"F2 角色库     ·     右键菜单     ·     R 更换资源目录":L"只读访问本机资源     ·     选择后自动记住");
+        int y=welcome_y(ready,preview.p!=NULL);
+        if(preview.p)thumbnail(dc,preview,560,35,370,324);
+        if(text && *text){
+            wchar_t note[384]={0};
+            MultiByteToWideChar(CP_UTF8,0,text,-1,note,384);
+            label(dc,y-76,28,400,RGB(50,68,95),note);
+        }
+        box(dc,320,y,480,100,42,RGB(48,86,165));
+        label(dc,y+26,34,600,RGB(255,255,255),ready?L"打开角色卡":L"选择 KKS 文件夹");
+        if(ready){
+            const wchar_t *options[]={L"角色库",L"菜单",L"更换目录"};
+            for(int i=0;i<3;i++){
+                int x=272+i*196;
+                box(dc,x,y+126,184,78,32,RGB(250,252,255));
+                caption(dc,x,184,y+144,28,500,RGB(40,66,111),options[i]);
+            }
+        }
     }
     GdiFlush();
     uint8_t *p=data;

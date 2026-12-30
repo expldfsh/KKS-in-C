@@ -48,6 +48,14 @@ int main(int argc,char **argv){
     if(!initialize(&v,true)){fprintf(stderr,"%s\n",SDL_GetError());return 1;}
     printf("window %s\n",SDL_GetGPUDeviceDriver(v.render.gpu));
     assert(frame(&v,0));
+    assert(!*SDL_GetWindowTitle(v.window));
+    assert(welcome_hit(false,false,560,410)==START_FOLDER);
+    assert(welcome_hit(true,false,560,355)==START_CARD);
+    assert(welcome_hit(true,false,360,470)==START_LIBRARY);
+    assert(welcome_hit(true,false,560,470)==START_MENU);
+    assert(welcome_hit(true,false,756,470)==START_FOLDER);
+    assert(welcome_hit(true,true,560,470)==START_CARD);
+    assert(welcome_hit(false,false,12,13)==START_NONE);
     select_root(&v,"missing",false);assert(!v.root);
     SDL_asprintf(&v.settings,"%skks-window.exe/invalid.ini",SDL_GetBasePath());
     select_root(&v,argv[1],true);

@@ -31,8 +31,8 @@ typedef struct {
 } Viewer;
 
 static void status(Viewer *v,const char *text){
-    snprintf(v->message,sizeof(v->message),"KKS-in-C   ·   %s",text);
-    SDL_SetWindowTitle(v->window,v->message);
+    SDL_strlcpy(v->message,text,sizeof(v->message));
+    SDL_SetWindowTitle(v->window,v->active && !v->gallery.dir?v->message:"");
     if(!v->active && !v->gallery.dir)welcome(&v->render,v->root!=NULL,text,v->preview);
 }
 static float duration(Viewer *v){
@@ -41,13 +41,13 @@ static float duration(Viewer *v){
     return v->active->clips[v->motion.current].duration;
 }
 static void hint(Viewer *v){
-    if(!v->active)status(v,v->root?"拖入角色卡 PNG 或单击打开   ·   右键菜单":"单击选择 KKS 文件夹，或将文件夹拖到这里");
+    if(!v->active)status(v,"");
     else if(v->timeline && duration(v)>0)
         status(v,"拖动底部时间轴   ·   I 起点   O 终点   C 清除   ·   T 收起");
     else {
         Actor *a=&v->active->actor;
         char s[256];
-        snprintf(s,sizeof(s),"装扮 %d / %d   ·   %s   ·   %s   ·   右键菜单",
+        snprintf(s,sizeof(s),"装扮 %d / %d   ·   %s   ·   %s",
             a->slot+1,a->slots,v->active->source.outfit?"临时试穿":v->motion.paused?"静态姿势":
             v->motion.external?"VMD 上身预览":v->motion.current<NATIVE_CLIPS && v->active->clips[v->motion.current].tracks?(v->motion.automatic?"自然待机":"原生动作"):"备用待机",
             a->legacy?"旧卡兼容预览":a->missing?"部分部件缺失":"近似还原");
@@ -61,7 +61,7 @@ static void enqueue(Viewer *v,const char *card,int slot,const char *outfit){
         status(v,"已记住卡片，请先选择 KKS 文件夹");return;
     }
     if(request(&v->loader,v->root,card,slot,outfit))status(v,SDL_GetAtomicInt(&v->loader.indexing)?
-        "后台索引和装扮准备中…   ·   Esc 取消加载":"正在查找装扮资源…   ·   Esc 取消");
+        "正在建立索引…":"正在加载…");
     else status(v,"无法开始加载");
 }
 static char *recent_selection(Viewer *v,bool outfit,const char *save){
@@ -596,7 +596,20 @@ static void event(Viewer *v,SDL_Event *e) {
         if(e->button.button==SDL_BUTTON_RIGHT){menu(v);break;}
         if(e->button.button==SDL_BUTTON_MIDDLE)v->pan=true;
         if(e->button.button!=SDL_BUTTON_LEFT)break;
-        if(!v->active){browse(v,!v->root,false);break;}
+        if(!v->active){
+            int w,h;SDL_GetWindowSizeInPixels(v->window,&w,&h);
+            float scale=panel_scale(false,w,h);
+            if(scale<=0 || v->w<=0 || v->h<=0)break;
+            int x=(int)(560+(e->button.x/v->w-.5f)*w/scale);
+            int y=(int)(410+(e->button.y/v->h-.5f)*h/scale);
+            switch(welcome_hit(v->root!=NULL,v->preview.p!=NULL,x,y)){
+            case START_FOLDER:browse(v,true,false);break;
+            case START_CARD:browse(v,false,false);break;
+            case START_LIBRARY:open_gallery(v,false,false);break;
+            case START_MENU:menu(v);break;
+            }
+            break;
+        }
         if(v->timeline && duration(v)>0 && fabsf(e->button.y/v->h-.95f)<.036f){
             release_input(v,true);v->seeking=true;SDL_CaptureMouse(true);scrub(v,e->button.x);break;
         }
@@ -691,7 +704,7 @@ static void shutdown_viewer(Viewer *v){
 }
 static bool initialize(Viewer *v,bool hidden){
     if(!SDL_Init(SDL_INIT_VIDEO))return false;
-    v->window=SDL_CreateWindow("KKS-in-C",840,900,SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY|(hidden?SDL_WINDOW_HIDDEN:0));
+    v->window=SDL_CreateWindow("",840,900,SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY|(hidden?SDL_WINDOW_HIDDEN:0));
     if(!v->window || !render_open(&v->render,v->window))return false;
     SDL_SetWindowMinimumSize(v->window,420,400);
     v->camera=camera_default();v->drag=-1;
