@@ -42,6 +42,20 @@ static bool parse_type(Bytes *b,Type *t,int version) {
         n->flags=u32(&r);
     }
     while(prev>=0)parents[prev--]->end=t->nodes+count;
+    // Fixed-size structures may include a final aligned field. Unity's
+    // byteSize excludes its padding (e.g. 10-byte blend shapes occupy 12).
+    for(Node *n=t->nodes+count;n!=t->nodes;){
+        n--;
+        if(n->size>0 && (n->flags&0x8000)){
+            size_t span=0;
+            for(Node *k=n+1;k<n->end;k=k->end){
+                if(k->size<0){span=0;break;}
+                span+=k->size;
+                if(k->flags&0x4000)span=(span+3)&~3ull;
+            }
+            if(span>0 && span<INT32_MAX)n->size=(int)span;
+        }
+    }
     if(version>=21){size_t n=u32(b);take(b,n*4);}
     return b->p!=NULL;
 }

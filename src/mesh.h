@@ -1,0 +1,19 @@
+#pragma once
+#include "prefab.h"
+
+typedef struct {
+    V3 pos,normal;
+    float uv[2],uv2[2],weights[4];
+    uint32_t joints[4];
+} Vertex;
+typedef struct {int joint;Mat bind;} Binding;
+typedef struct {
+    Vertex *vertices;
+    uint32_t *indices;
+    Binding *bones;
+    int nv,ni,nb,submeshes;
+} Mesh;
+
+bool mesh_read(Mesh *m,Prefab *p,int node);
+void mesh_free(Mesh *m);
+V3 deform(const Vertex *vertex,const Mat *palette);

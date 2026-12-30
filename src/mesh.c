@@ -1,0 +1,135 @@
+#include "mesh.h"
+
+void mesh_free(Mesh *m) {
+    free(m->vertices);free(m->indices);free(m->bones);
+    *m=(Mesh){0};
+}
+V3 deform(const Vertex *vtx,const Mat *palette) {
+    V3 r=ZERO;
+    for(int k=0;k<4;k++)if(vtx->weights[k])
+        r=add(r,mul(point(palette[vtx->joints[k]],vtx->pos),vtx->weights[k]));
+    return r;
+}
+typedef struct {uint8_t stream,offset,format,dims;} Channel;
+static float half_float(const uint8_t *p){
+    int x=p[0]+256*p[1],e=(x>>10)&31,m=x&1023;
+    if(e==31)return 0;
+    return ldexpf((x&32768?-1.f:1.f)*(m+(e?1024:0)),e?e-25:-24);
+}
+static bool vertices(Mesh *m,Field mesh) {
+    Field data=field(mesh,"m_VertexData");
+    m->nv=number(field(data,"m_VertexCount"));
+    Array channels=array(field(data,"m_Channels")),raw=array(field(data,"m_DataSize"));
+    if(m->nv<=0 || m->nv>1000000 || channels.n<1 || channels.n>16 || !raw.n)return false;
+    // Unity 2019 VertexAttributeFormat. Every stream starts at a 16-byte boundary.
+    static const int width[]={4,2,1,1,2,2,1,1,2,2,4,4};
+    Channel desc[16]={0};
+    size_t stride[16]={0},base[16]={0};
+    for(int i=0;i<channels.n;i++) {
+        Channel *c=desc+i;
+        if(!load_raw(element(channels,i),c,4))return false;
+        c->dims&=15;
+        if(c->stream>=16 || c->dims>4 || c->format>=12)return false;
+        if(!c->dims)continue;
+        size_t end=c->offset+c->dims*width[c->format];
+        if(end>stride[c->stream])stride[c->stream]=end;
+    }
+    size_t pos=0;
+    for(int i=0;i<16;i++){
+        if(!stride[i])continue;
+        base[i]=pos;
+        pos+=stride[i]*m->nv;
+        if(pos>raw.n)return false;
+        pos=(pos+15)&~15ull;
+    }
+    if(desc[0].dims!=3 || desc[0].format || (desc[12].dims && desc[12].dims!=desc[13].dims) ||
+       (m->nb>1 && !desc[12].dims))return false;
+    m->vertices=calloc(m->nv,sizeof(Vertex));
+    if(!m->vertices)return false;
+    for(int i=0;i<m->nv;i++){
+        Vertex *vtx=m->vertices+i;
+        for(int j=0;j<channels.n;j++){
+            Channel c=desc[j];
+            if(!c.dims)continue;
+            const uint8_t *ptr=raw.element.bytes.p+base[c.stream]+stride[c.stream]*i+c.offset;
+            if(j==13){
+                if(c.format!=10 && c.format!=11 && c.format!=8 && c.format!=6)return false;
+                for(int k=0;k<c.dims;k++)memcpy(vtx->joints+k,ptr+k*width[c.format],width[c.format]);
+            }else if(j==0 || j==1 || j==4 || j==5 || j==12) {
+                if(c.format==1 && (j==4 || j==5) && c.dims>=2){
+                    float *uv=j==4?vtx->uv:vtx->uv2;
+                    uv[0]=half_float(ptr);uv[1]=half_float(ptr+2);
+                    continue;
+                }
+                if(c.format!=0)return false;
+                if(j<=1 && c.dims>=3)memcpy(j?&vtx->normal:&vtx->pos,ptr,12);
+                if((j==4 || j==5) && c.dims>=2)memcpy(j==4?vtx->uv:vtx->uv2,ptr,8);
+                if(j==12)memcpy(vtx->weights,ptr,4*c.dims);
+            }
+        }
+        if(!desc[12].dims)vtx->weights[0]=1;
+        float total=0;
+        for(int k=0;k<4;k++){
+            if(!vtx->weights[k])vtx->joints[k]=0;
+            if(vtx->joints[k]>=(unsigned)m->nb || !(vtx->weights[k]>=0))return false;
+            total+=vtx->weights[k];
+        }
+        if(!(total>0.001f && total<2 && len(vtx->pos)<100 && len(vtx->normal)<10))return false;
+        for(int k=0;k<4;k++)vtx->weights[k]/=total;
+    }
+    return true;
+}
+static bool triangles(Mesh *m,Field mesh) {
+    Array ib=array(field(mesh,"m_IndexBuffer")),sub=array(field(mesh,"m_SubMeshes"));
+    int width=number(field(mesh,"m_IndexFormat"))?4:2;
+    if(!ib.n || ib.n>48000000 || !sub.n || sub.n>2048)return false;
+    m->indices=calloc(ib.n/width,sizeof(uint32_t));
+    if(!m->indices)return false;
+    m->submeshes=sub.n;
+    while(sub.n){
+        Field part=next_field(&sub);
+        int offset=number(field(part,"firstByte")),count=number(field(part,"indexCount"));
+        unsigned base=number(field(part,"baseVertex"));
+        if(number(field(part,"topology"))!=0 || count<0 || count%3 || count>ib.n/width-m->ni ||
+           base>=(unsigned)m->nv)return false;
+        Bytes indices=slice(ib.element.bytes,offset,(size_t)count*width);
+        if(!indices.p)return false;
+        for(int i=0;i<count;i++){
+            size_t x=read_num(&indices,width,false)+base;
+            if(x>=m->nv)return false;
+            m->indices[m->ni++]=(uint32_t)x;
+        }
+    }
+    return m->ni>0;
+}
+static bool bind(Mesh *m,Prefab *p,int node,Field mesh){
+    Joint *j=p->j+node;
+    Array bones=array(field(fields(p->u,j->renderer),"m_Bones")),binds=array(field(mesh,"m_BindPose"));
+    if(bones.n>8192 || (bones.n && bones.n!=binds.n))return false;
+    m->nb=bones.n?bones.n:1;
+    m->bones=calloc(m->nb,sizeof(Binding));
+    if(!m->bones)return false;
+    if(!bones.n){m->bones[0]=(Binding){node,identity()};return true;}
+    for(int i=0;i<m->nb;i++){
+        int64_t key=pointer(next_field(&bones));
+        int k=joint_id(p,key);
+        Mat a;
+        if(k<0 || !load_raw(next_field(&binds),&a,64))return false;
+        // The serialized e00, e01, ... order is row-major.
+        m->bones[i].joint=k;
+        for(int n=0;n<16;n++){
+            if(!(fabsf(a.m[n])<10000))return false;
+            m->bones[i].bind.m[n]=a.m[n/4+4*(n%4)];
+        }
+    }
+    return true;
+}
+bool mesh_read(Mesh *m,Prefab *p,int node){
+    *m=(Mesh){0};
+    Joint *j=p->j+node;
+    if(!j->mesh || !j->renderer || j->mesh->type->id!=43)return false;
+    Field mesh=fields(p->u,j->mesh);
+    if(bind(m,p,node,mesh) && vertices(m,mesh) && triangles(m,mesh))return true;
+    mesh_free(m);
+    return false;
+}
