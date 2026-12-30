@@ -29,19 +29,25 @@ static void apply_record(Actor *a,Value rec) {
     V3 scale=vector(item(value,0),ONE);
     V3 offset=vector(item(value,2),ZERO);
     V3 rot=mul(vector(item(value,3),ZERO),PI/180);
-    // Flattening a local facial control is valid in saved cards. A zero
-    // pivot on the animation chain, by contrast, collapses every child.
-    // Keep face-only scales invertible even on near-flat authored axes.
-    if(target>=a->base && !strncmp(name,"cf_J_",5) && scale.x>=0 && scale.y>=0 && scale.z>=0){
+    // ABMX multiplies the captured scale component by component. A leaf
+    // facial control needs no inverse for descendants, so its authored
+    // zero is meaningful. Keep skeletal parents invertible.
+    bool valid=scale.x>.001f && scale.y>.001f && scale.z>.001f;
+    if(!valid && target>=a->base && !strncmp(name,"cf_J_",5) &&
+       scale.x>=0 && scale.y>=0 && scale.z>=0){
         int head=bone(a,"cf_s_head");
         for(int i=target;head>=0 && i>=0;i=a->bones[i].parent)if(i==head){
-            scale.x=fmaxf(.002f,scale.x);
-            scale.y=fmaxf(.002f,scale.y);
-            scale.z=fmaxf(.002f,scale.z);
+            valid=true;
+            for(int j=target+1;j<a->nb;j++)if(a->bones[j].parent==target){
+                scale.x=fmaxf(.002f,scale.x);
+                scale.y=fmaxf(.002f,scale.y);
+                scale.z=fmaxf(.002f,scale.z);
+                break;
+            }
             break;
         }
     }
-    if(!(len(scale)<9 && scale.x>.001f && scale.y>.001f && scale.z>.001f &&
+    if(!(valid && len(scale)<9 &&
          factor>=0 && factor<4 && len(offset)<1)){a->ignored++;return;}
     Bone *b=a->bones+target;
     b->modified=true;

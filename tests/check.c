@@ -182,6 +182,23 @@ int main(int argc, char **argv) {
     }
     card_test();
     VmdKey wink_keys[]={{.frame=0},{.frame=15,.position={1,0,0}}};
+    {
+        // A flat leaf stays flat through skinning, without affecting its parent.
+        uint8_t records[]={0x91,0x92,0xa9,'c','f','_','J','_','T','e','s','t',
+            0x91,0x94,0x93,0,0,1,1,0x93,0,0,0,0x93,0,0,0};
+        const char header[]="\x81\xb3" "KKABMPlugin.ABMData" "\x92\x02\x81\xa8" "boneData" "\xc4";
+        uint8_t data[sizeof(header)+sizeof(records)];
+        memcpy(data,header,sizeof(header));
+        data[sizeof(header)-1]=sizeof(records);
+        memcpy(data+sizeof(header),records,sizeof(records));
+        Bytes src={data,sizeof(data)};
+        Bone bones[2]={{.name="cf_s_head",.parent=-1,.pose=REST},{.name="cf_J_Test",.parent=0,.pose=REST}};
+        Actor a={.bones=bones,.base=1,.nb=2};
+        abmx(&a,unpack(&src));
+        customize_pose(&a);world_pose(&a);
+        assert(a.modifiers==1 && bones[1].pose.s.x==0 && bones[1].pose.s.y==0 && bones[1].pose.s.z==1);
+        assert(len(sub(point(bones[1].world,ONE),v(0,0,1)))==0 && bones[0].pose.s.x==1);
+    }
     assert(fabsf(face_open(.92f,1)-.92f)<1e-6f && face_open(1,1)==1);
     assert(fabsf(face_open(.83f,.5f)-.41f)<1e-6f && face_open(.92f,0)==0);
     Vmd wink_motion={.eye_keys=2,.duration=1};
