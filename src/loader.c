@@ -72,7 +72,7 @@ static int SDLCALL load(void *data) {
     c->error="无法读取原版资源列表，请重新选择 KKS 文件夹";
     if(q.serial!=SDL_GetAtomicInt(&l->serial) || !catalog_load(&db,q.root))goto done;
     // Stock cards can commit immediately, even during a cold library scan.
-    while(card.resolver.count && SDL_GetAtomicInt(&l->indexing)){
+    while((card.resolver.count || costume.resolver.count) && SDL_GetAtomicInt(&l->indexing)){
         if(q.serial!=SDL_GetAtomicInt(&l->serial))goto done;
         SDL_Delay(8);
     }

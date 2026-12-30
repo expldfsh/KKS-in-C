@@ -87,9 +87,9 @@ typedef struct {
     Card *card;
     Actor *a;
     ModIndex index;
-    Redirects redirects;
+    Redirects redirects,trial;
     int accessory,clothing,hair;
-    Editor editor;
+    Editor editor,trial_editor;
     bool override,onepiece;
     SDL_AtomicInt *serial;
     int expected;
@@ -157,7 +157,7 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
     int *map=calloc(p.count,sizeof(int));
     int before=a->ns;
     int chain=kind;
-    if(kind==ACCESSORY && !ctx->override && map_index(ctx->editor.hair,ctx->accessory).kind)
+    if(kind==ACCESSORY && map_index(ctx->override?ctx->trial_editor.hair:ctx->editor.hair,ctx->accessory).kind)
         chain=HAIR;
     if(!map || !join(a,&p,parent,kind==BODY || kind==CLOTH,map,chain))goto done;
     if(kind<0){a->base=a->nb;goto done;}
@@ -217,7 +217,8 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
         Bytes material_name=object_name(u,mat);
         int type=kind==ACCESSORY?2:kind==CLOTH?1:kind==HAIR?3:4;
         int slot=type==2?ctx->accessory:type==1?ctx->clothing:type==3?ctx->hair:0;
-        bool show=(ctx->override && type<=2) || editor_apply(&ctx->editor,a,s,material_name,type,slot);
+        Editor *active_editor=ctx->override && type<=2?&ctx->trial_editor:&ctx->editor;
+        bool show=editor_apply(active_editor,a,s,material_name,type,slot);
         s->lens=kind==ACCESSORY && SDL_strcasestr(j->name,"glasses_lends");
         bool decal=kind==ACCESSORY && !s->edited && !s->lens &&
             !s->tex.pixels && (m.ni<=12 || !SDL_strcasecmp(s->name,"O_nosetama"));
@@ -237,8 +238,8 @@ done:
 }
 static bool piece(Build *ctx,int cat,int id,int style,int parent,Value spec) {
     if(cancelled(ctx))return false;
-    const Reference *ref=ctx->override && (style==CLOTH || style==ACCESSORY)?NULL:
-        redirect(&ctx->redirects,cat,id,ctx->a->slot,ctx->accessory);
+    bool trial=ctx->override && (style==CLOTH || style==ACCESSORY);
+    const Reference *ref=redirect(trial?&ctx->trial:&ctx->redirects,cat,id,trial?-1:ctx->a->slot,ctx->accessory);
     if(ref){
         Mounted m;
         bool ok=mount_part(&m,&ctx->index,ref);
@@ -293,7 +294,7 @@ static bool build_actor(Build *job,Outfit *override){
         if(i==1 && id==0 && ctx.onepiece && covers_hips(a,first_garment))continue;
         bool found=false;
         if(!i && (id==1 || id==2) && o.sub.count>=3 &&
-           (override || !redirect(&ctx.redirects,105,id,a->slot,-1))){
+           !redirect(override?&ctx.trial:&ctx.redirects,105,id,override?-1:a->slot,-1)){
             // The stock sailor and jacket IDs denote three child lists.
             for(int k=0;k<3;k++){
                 int sub=integer(item(o.sub,k),-1),cat=(id==1?200:210)+k;
@@ -332,9 +333,13 @@ bool assemble_job(Actor *a,const char *root,const Catalog *db,Card *card,int slo
     Build ctx={.root=root,.db=db,.card=card,.a=a,.accessory=-1,.override=override!=NULL,.serial=serial,.expected=expected};
     ctx.editor=editor_read(card->plugins,slot);
     bool ok=redirects_read(&ctx.redirects,card->resolver);
-    if(ok && ctx.redirects.count)ok=mod_cached(&ctx.index,root,serial,expected);
+    if(ok && override){
+        ok=redirects_read(&ctx.trial,override->resolver);
+        ctx.trial_editor=editor_read(override->plugins,-1);
+    }
+    if(ok && (ctx.redirects.count || ctx.trial.count))ok=mod_cached(&ctx.index,root,serial,expected);
     if(ok)ok=build_actor(&ctx,override);
-    free(ctx.redirects.refs);mod_free(&ctx.index);
+    free(ctx.trial.refs);free(ctx.redirects.refs);mod_free(&ctx.index);
     return ok;
 }
 bool assemble(Actor *a,const char *root,const Catalog *db,Card *card,int slot,Outfit *override){

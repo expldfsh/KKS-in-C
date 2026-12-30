@@ -21,6 +21,9 @@ int main(int argc,char **argv) {
     Reference row={.cat=105,.slot=2,.local=200,.property="outfit6.ChaFileClothes.ClothesTop"};
     Redirects refs={&row,1};
     assert(!redirect(&refs,105,2,0,-1) && redirect(&refs,105,200,6,-1));
+    strcpy(row.property,"accessory18.ChaFileAccessory.PartsInfo.id");row.cat=123;
+    assert(!redirect(&refs,123,200,0,18) && !redirect(&refs,123,200,-1,1));
+    assert(redirect(&refs,123,200,-1,18)==&row);
     Mounted missing;
     Reference absent={.guid="not.installed",.cat=100,.slot=1};
     assert(!mount_part(&missing,&db,&absent) && !missing.matches && missing.issue);

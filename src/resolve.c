@@ -20,7 +20,10 @@ bool redirects_read(Redirects *r,Value info) {
 }
 const Reference *redirect(const Redirects *r,int cat,int id,int outfit,int accessory) {
     char prefix[80]={0};
-    if(accessory>=0)snprintf(prefix,sizeof(prefix),"outfit%d.accessory%d.",outfit,accessory);
+    if(outfit<0){
+        if(accessory>=0)snprintf(prefix,sizeof(prefix),"accessory%d.",accessory);
+        else strcpy(prefix,"ChaFileClothes.");
+    }else if(accessory>=0)snprintf(prefix,sizeof(prefix),"outfit%d.accessory%d.",outfit,accessory);
     else if((cat>=105 && cat<=119) || (cat>=200 && cat<=212))snprintf(prefix,sizeof(prefix),"outfit%d.",outfit);
     for(int i=0;i<r->count;i++){
         const Reference *p=r->refs+i;

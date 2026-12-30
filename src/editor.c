@@ -15,7 +15,7 @@ Editor editor_read(Value plugins,int outfit){
     Value editor=member(plugins,"com.deathweasel.bepinex.materialeditor");
     Value hair=member(plugins,"com.deathweasel.bepinex.hairaccessorycustomizer");
     Value fields=item(editor,1);
-    Editor e={0};
+    Editor e={.standalone=outfit<0};
     if(integer(item(editor,0),-1)==0){
         e.images=embedded(member(fields,"TextureDictionary"));
         e.textures=embedded(member(fields,"MaterialTexturePropertyList"));
@@ -30,7 +30,7 @@ static bool matches(Value record,int type,int slot,int outfit) {
     if(integer(member(record,"ObjectType"),-1)!=type ||
        integer(member(record,"Slot"),-1)!=slot)return false;
     int coord=integer(member(record,"CoordinateIndex"),-1);
-    return coord==outfit || (coord==0 && (type==4 || type==3));
+    return outfit<0 || coord==outfit || (coord==0 && (type==4 || type==3));
 }
 static bool same(Bytes a,Bytes b){
     return a.p && b.p && a.n && a.n==b.n && !memcmp(a.p,b.p,a.n);
@@ -44,7 +44,7 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
     Value list=e->renderers;
     for(int i=0;list.raw.n && i<4096;i++){
         Value row=unpack(&list.raw);
-        if(matches(row,type,slot,a->slot) && eq(member(row,"RendererName").raw,s->name) &&
+        if(matches(row,type,slot,e->standalone?-1:a->slot) && eq(member(row,"RendererName").raw,s->name) &&
            integer(member(row,"Property"),-1)==0 && eq(member(row,"Value").raw,"0")){
             a->edited++;return false;
         }
@@ -52,7 +52,7 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
     list=e->colors;
     for(int i=0;list.raw.n && i<4096;i++){
         Value row=unpack(&list.raw);
-        if(!matches(row,type,slot,a->slot) || !same(member(row,"MaterialName").raw,material))continue;
+        if(!matches(row,type,slot,e->standalone?-1:a->slot) || !same(member(row,"MaterialName").raw,material))continue;
         Bytes key=member(row,"Property").raw;
         int channel=eq(key,"Color")?0:eq(key,"Color2")?1:eq(key,"Color3")?2:-1;
         if(channel>=0){
@@ -63,7 +63,7 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
     list=e->textures;
     for(int i=0;list.raw.n && i<4096;i++){
         Value row=unpack(&list.raw);
-        if(!matches(row,type,slot,a->slot) || !same(member(row,"MaterialName").raw,material))continue;
+        if(!matches(row,type,slot,e->standalone?-1:a->slot) || !same(member(row,"MaterialName").raw,material))continue;
         Bytes key=member(row,"Property").raw;
         int id=integer(member(row,"TexID"),-1);
         Image *map=eq(key,"MainTex")?&s->tex:eq(key,"ColorMask")?&s->mask:NULL;

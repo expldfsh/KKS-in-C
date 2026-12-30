@@ -4,7 +4,7 @@
 
 typedef enum { CHARACTER, CLOTHES, IMAGE, LEGACY, UNKNOWN, DAMAGED, CANNOT_OPEN } CardType;
 typedef struct {
-    Value clothes, sub, accessories;
+    Value clothes, sub, accessories, plugins, resolver;
 } Outfit;
 typedef struct {
     // Values and outfits borrow the mapped input until card_free.
