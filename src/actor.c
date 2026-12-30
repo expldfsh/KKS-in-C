@@ -94,8 +94,9 @@ static void material(Build *ctx,Unity *u,Surface *s,Object *renderer,Value spec,
         const Reference *ref=redirect(&ctx->redirects,cat,id,ctx->a->slot,-1);
         if(ref){
             Mounted m;
-            if(mount_part(&m,&ctx->index,ref))
-                texture_read(&s->tex,&m.unity,find_object(&m.unity,28,m.part.name));
+            bool packed=mount_part(&m,&ctx->index,ref);
+            if(mounted_png(&m,&s->tex,m.part.ab,m.part.name))ctx->a->loose++;
+            else if(packed)texture_read(&s->tex,&m.unity,find_object(&m.unity,28,m.part.name));
             unmount_part(&m);
             if(s->tex.pixels){ctx->a->texture_bytes+=s->tex.size;return;}
             ctx->a->missing++;
@@ -206,6 +207,7 @@ static bool piece(Build *ctx,int cat,int id,int style,int parent,Value spec) {
     if(ref){
         Mounted m;
         bool ok=mount_part(&m,&ctx->index,ref);
+        if(!strcmp(m.part.name,"p_dummy")){unmount_part(&m);return false;}
         if(m.matches>1)ctx->a->conflicts++;
         int count=ok?attach(ctx,&m.unity,m.part.name,style,parent,spec,&m.part):0;
         unmount_part(&m);

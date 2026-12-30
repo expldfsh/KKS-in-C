@@ -1,5 +1,6 @@
 #pragma once
 #include "mods.h"
+#include "texture.h"
 
 typedef struct {
     char guid[256],property[192];
@@ -20,4 +21,5 @@ typedef struct {
     int matches,method;
 } Mounted;
 bool mount_part(Mounted *m,const ModIndex *index,const Reference *ref);
+bool mounted_png(Mounted *m,Image *image,const char *bundle,const char *name);
 void unmount_part(Mounted *m);

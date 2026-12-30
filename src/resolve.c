@@ -103,6 +103,21 @@ bool csv_match(Bytes csv,int cat,int id,Part *out) {
 done:
     free(text);return ok;
 }
+bool mounted_png(Mounted *m,Image *image,const char *bundle,const char *name){
+    // Loose texture overrides are stored in a directory named after the bundle stem.
+    if(!m->archive.file.file || image->pixels || !safe_path(bundle) || !safe_path(name))return false;
+    const char *ext=strrchr(bundle,'.');
+    if(!ext || SDL_strcasecmp(ext,".unity3d"))return false;
+    char path[512];
+    int length=snprintf(path,sizeof(path),"abdata/%.*s/%s.png",(int)(ext-bundle),bundle,name);
+    if(length<=0 || length>=sizeof(path))return false;
+    int index=mz_zip_reader_locate_file(&m->archive.zip,path,NULL,0);
+    void *allocation=NULL;
+    Bytes png=archive_read(&m->archive,index,32u<<20,&allocation);
+    bool ok=image_png(image,png,true);
+    mz_free(allocation);
+    return ok;
+}
 void unmount_part(Mounted *m){
     unity_close(&m->unity);
     mz_free(m->allocation);

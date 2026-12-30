@@ -45,6 +45,14 @@ int main(int argc,char **argv) {
             Mounted m;
             bool ok=mount_part(&m,&single,&ref);
             printf("row=%d method=%d serial=%d objects=%d files=%d\n",m.part.category,m.method,m.unity.version,m.unity.count,m.unity.pack.files);
+            if(ref.cat>=400){
+                Image image={0};
+                bool loose=mounted_png(&m,&image,m.part.ab,m.part.name);
+                if(!loose && ok)texture_read(&image,&m.unity,find_object(&m.unity,28,m.part.name));
+                printf("texture %dx%d standalone=%d\n",image.w,image.h,loose);
+                free(image.pixels);unmount_part(&m);
+                return image.w?0:1;
+            }
             Prefab prefab;
             if(ok){
                 ok=prefab_read(&prefab,&m.unity,m.part.name);
