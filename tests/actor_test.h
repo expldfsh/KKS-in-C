@@ -10,6 +10,7 @@ static int actor_test(const char *root,const char *path,int slot,const char *tri
         (!trial || card_read(&override,costume.bytes)==CLOTHES) && assemble(&a,root,&db,&c,slot,override.slots);
     printf("ok=%d slot=%d bones=%d surfaces=%d v=%d i=%d overlays=%d kcox=%d/%d loose=%d cross=%d springs=%d/%d edits=%d uv=%d floats=%d shapeRows=%d custom=%d modifiers=%d ignored=%d reduced=%d conflicts=%d layers=%03x missing=%d%s\n",ok,slot,a.nb,a.ns,a.nv,a.ni,a.overlays,a.body_masks,a.cloth_maps,a.loose,a.cross_maps,a.spring_roots,a.spring_edits,a.edited,a.uv_edits,a.float_edits,a.shape_rows,a.custom,a.modifiers,a.ignored,a.reduced,a.conflicts,a.garments,a.missing,a.report);
     printf("textureBytes=%zu shared=%d budget=%zu\n",a.texture_bytes,a.reused,a.texture_limit);
+    printf("restLids=%f blinkMeshes=%d\n",a.rest_lids,a.blink_meshes);
     for(int i=0;i<a.ns;i++){
         Surface s=a.surfaces[i];
         Mesh m=s.mesh;
@@ -22,10 +23,19 @@ static int actor_test(const char *root,const char *path,int slot,const char *tri
             low=v(fminf(low.x,pos.x),fminf(low.y,pos.y),fminf(low.z,pos.z));
             high=v(fmaxf(high.x,pos.x),fmaxf(high.y,pos.y),fmaxf(high.z,pos.z));
         }
+        int weighted=0,tangents=0;
+        for(int k=0;k<m.nv;k++){
+            Vertex *p=m.vertices+k;
+            weighted+=p->weights[1]>0;
+            tangents+=fabsf(p->tangent.w)>.5f;
+        }
+        printf("part=%d kind=%d mesh=%d/%d bindings=%d weighted=%d tangents=%d shader=%d edited=%d color=%.3f/%.3f/%.3f alpha=%.3f gloss=%.3f metallic=%.3f rim=%.3f\n",
+            i,s.kind,m.nv,m.ni/3,m.nb,weighted,tangents,s.shader,s.edited,s.colors[0].x,s.colors[0].y,s.colors[0].z,s.opacity,s.gloss,s.metallic,s.rim);
         for(int k=0;k<MAP_COUNT;k++){
             Image *img=surface_map(&s,k);
-            if(img->ref)printf("map=%d/%d source=%dx%d actual=%dx%d users=%d\n",
-                i,k,img->ref->w,img->ref->h,img->w,img->h,img->ref->users);
+            if(img->pixels)printf("map=%d/%d source=%dx%d actual=%dx%d users=%d embedded=%d\n",
+                i,k,img->ref?img->ref->w:img->w,img->ref?img->ref->h:img->h,
+                img->w,img->h,img->ref?img->ref->users:1,img->ref!=NULL);
         }
         printf("%dx%d fmt%d mask%d shader=%d ",s.tex.w,s.tex.h,s.tex.format,s.mask.format,s.shader);
         printf("%s [%0.3f %.3f %.3f] [%.3f %.3f %.3f]\n",s.name,low.x,low.y,low.z,high.x,high.y,high.z);

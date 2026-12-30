@@ -11,7 +11,18 @@ static void trace_outfit(int index,int group,int slot,const Card *card,const Act
         const char *end=strstr(issue+2,"  ");
         if(end)printf(" [%.*s]",(int)(end-p-1),p+1);
     }
-    puts("");fflush(stdout);
+    int shaders[SHADER_OTHER+1]={0},extra[4]={0},edited=0;
+    for(int i=0;i<a->ns;i++){
+        const Surface *s=&a->surfaces[i];
+        shaders[s->shader]++;
+        edited+=s->edited;
+        for(int j=0;j<4;j++)extra[j]+=s->fx[j].pixels!=NULL;
+    }
+    printf(" shaders=%d/%d/%d/%d/%d/%d replaced=%d fx=%d/%d/%d/%d shared=%d bytes=%zu ignored=%d\n",
+           shaders[SHADER_BASE],shaders[SHADER_HAIR],shaders[SHADER_ALPHA],shaders[SHADER_IBL_ALPHA],
+           shaders[SHADER_OPAQUE],shaders[SHADER_OTHER],edited,extra[0],extra[1],extra[2],extra[3],
+           a->reused,a->texture_bytes,a->ignored);
+    fflush(stdout);
 }
 
 // Alpha coverage can pass even when an entire accessory has escaped
