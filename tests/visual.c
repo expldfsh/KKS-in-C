@@ -28,6 +28,31 @@ static bool block_rows(Render *r){
     return ok && rgba[upper]>250 && rgba[lower+2]>250 && rgba[upper+2]<5 && rgba[lower]<5;
 }
 
+// Transparent captures are premultiplied until PNG conversion. Against
+// black the same foreground must survive the contour and contact passes.
+static bool check_composite(Render *r,Actor *a,Camera cam){
+    enum { W=640,H=880 };
+    Uint8 *clear=malloc(W*H*4),*black=malloc(W*H*4);
+    cam.background=3;
+    bool ok=clear && black && render_frame(r,a,cam,clear,W,H);
+    cam.background=4;
+    ok=ok && render_frame(r,a,cam,black,W,H);
+    int empty=0,solid=0,partial=0,delta=0;
+    for(int i=0;ok && i<W*H*4;i+=4){
+        int alpha=clear[i+3];
+        if(!alpha)empty++;
+        else if(alpha==255)solid++;
+        else partial++;
+        ok=black[i+3]==255;
+        for(int j=i;j<i+3;j++){
+            if(!alpha && clear[j])ok=false;
+            delta=SDL_max(delta,abs((int)clear[j]-black[j]));
+        }
+    }
+    printf("clear=%d solid=%d partial=%d rgbDelta=%d\n",empty,solid,partial,delta);
+    free(black);free(clear);
+    return ok && empty>1000 && solid>1000 && (partial || !r->samples) && delta<=1;
+}
 // Never save images in batch mode. Verify real GPU uploads and alpha
 // coverage on each successfully assembled slot from two views.
 static bool visible_views(Render *r,Actor *a,bool portrait,const char *tag){
@@ -190,6 +215,10 @@ int main(int argc,char **argv){
     if(argc>8){cam.target=add(column(a.bones[bone(&a,"cf_j_head")].world,3),v(0,.087f,0));cam.distance=.85f;cam.fov=31;cam.pitch=0;}
     const char *pitch=SDL_getenv("KKS_TEST_PITCH");
     if(pitch)cam.pitch=clampf((float)atof(pitch),-1.4f,1.4f);
+    if(!strcmp(argv[4],"compose")){
+        if(check_composite(&r,&a,cam))result=0;
+        goto done;
+    }
     int scale=SDL_getenv("KKS_TEST_LARGE") && strcmp(argv[4],"channels") && strcmp(argv[4],"maps")?2:1;
     SDL_Surface *s=SDL_CreateSurface(640*scale,880*scale,SDL_PIXELFORMAT_RGBA32);
     if(s && render_frame(&r,&a,cam,s->pixels,s->w,s->h)){
