@@ -19,13 +19,17 @@ typedef struct {
     Camera camera;
     char *root,*waiting,*settings;
     int w,h;
-    bool orbit,pan,quit,keep;
+    bool orbit,right_down,pan,quit,keep;
+    float press_x,press_y;
+    V3 press_target;
+    int resume_page,resume_scroll;
     char message[384];
     Bytes preview;
     Gallery gallery;
 } Viewer;
 
 #define UI(v,zh,en) ((v)->render.english?(en):(zh))
+static void refresh_menu(Viewer *v);
 static void status(Viewer *v,const char *text){
     text=localized(v->render.english,text);
     SDL_strlcpy(v->message,text,sizeof(v->message));
@@ -107,6 +111,7 @@ static void select_root(Viewer *v,const char *path,bool save){
             status(v,UI(v,"文件夹已选定，未能保存偏好。可继续拖入角色卡","Folder selected. Settings could not be saved"));
         SDL_free(tmp);
     }
+    refresh_menu(v);
     if(v->waiting && v->root){
         enqueue(v,v->waiting,-1,NULL);
         SDL_free(v->waiting);v->waiting=NULL;
@@ -144,7 +149,6 @@ static void drop(Viewer *v,const char *path){
 static void swap(Viewer *v){
     Candidate *c=poll_result(&v->loader);
     if(!c)return;
-    menu_close(&v->menu,&v->render);
     clear_failure(v);
     if(c->error || !render_model(&v->render,&c->actor)){
         const char *reason=c->error?c->error:"图形资源上传失败，保留原角色";
@@ -155,7 +159,7 @@ static void swap(Viewer *v){
             v->failed_count=c->actor.slots;
         snprintf(v->failure,sizeof(v->failure),"%s%s",reason,c->actor.report);
         status(v,reason);
-        candidate_free(c);return;
+        candidate_free(c);refresh_menu(v);return;
     }
     bool same=v->active && !strcmp(c->source.card,v->active->source.card) &&
         !strcmp(c->source.root,v->active->source.root);
@@ -164,7 +168,6 @@ static void swap(Viewer *v){
         v->motion.lids.seed=SDL_rand_bits();
         play(&c->actor,&v->motion,c->clips,0);
         if(!v->keep)camera_fit(&v->camera,&c->actor,v->w,v->h);
-        v->orbit=false;v->pan=false;
     }
     if(same && c->source.slot==v->active->source.slot){
         const Request *last=&v->active->source;
@@ -187,6 +190,7 @@ static void swap(Viewer *v){
     if(v->render.panel)render_panel(&v->render,(Image){0});
     free((void*)v->preview.p);v->preview=(Bytes){0};
     hint(v);
+    refresh_menu(v);
 }
 static void SDLCALL chosen(void *which,const char *const *files,int filter){
     if(!files || !files[0])return;
@@ -209,16 +213,19 @@ static void dress(Viewer *v,int slot){
         enqueue(v,v->active->source.card,slot,NULL);
 }
 static void release_input(Viewer *v){
-    v->orbit=false;v->pan=false;
+    v->orbit=v->right_down=v->pan=false;
+    v->menu.drag=v->menu.moving=false;
     SDL_CaptureMouse(false);
 }
-static void pointer_move(Viewer *v,SDL_MouseMotionEvent e){
+// Measure from the original press in SDL window coordinates. Even a drag
+// that returns to the starting pixel must not become a menu click.
+static void pan_to(Viewer *v,float x,float y){
+    float dx=x-v->press_x,dy=y-v->press_y;
+    if(!v->pan && dx*dx+dy*dy<=16)return;
+    v->pan=true;
     Camera *c=&v->camera;
-    if(v->pan)c->target=sub(c->target,camera_plane(*c,e.xrel,e.yrel,c->distance,(float)v->h));
-    else if(v->orbit){
-        c->yaw+=e.xrel*.008f;
-        c->pitch=clampf(c->pitch+e.yrel*.008f,-1.45f,1.45f);
-    }
+    if(v->active && !v->gallery.dir && v->h>0)
+        c->target=sub(v->press_target,camera_plane(*c,dx,dy,c->distance,(float)v->h));
 }
 static void close_gallery(Viewer *v){
     SDL_StopTextInput(v->window);
@@ -275,8 +282,7 @@ static bool gallery_event(Viewer *v,SDL_Event *e){
     case SDL_EVENT_DROP_FILE:case SDL_EVENT_USER:close_gallery(v);return false;
     case SDL_EVENT_MOUSE_WHEEL:delta=e->wheel.y>0?-1:e->wheel.y<0?1:0;break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
-        if(e->button.button==SDL_BUTTON_RIGHT)close_gallery(v);
-        else if(e->button.button==SDL_BUTTON_LEFT){
+        if(e->button.button==SDL_BUTTON_LEFT){
             int w,h;SDL_GetWindowSizeInPixels(v->window,&w,&h);
             float scale=panel_scale(true,w,h);
             if(scale>0 && v->w>0 && v->h>0){
@@ -336,6 +342,7 @@ static void show_page(Viewer *v,int page){
     Motion *m=&v->motion;
     Actor *a=v->active?&v->active->actor:NULL;
     bool en=v->render.english;
+    if(page==OTHER_SLOTS && (!v->failed_card || v->failed_count<2))page=HOME;
     if(!a && page!=HOME && page!=OTHER_SLOTS)page=HOME;
     #define PAGE(parent,zh,eng) menu_page(p,page,parent,en?L##eng:L##zh)
     #define LINK(cmd,zh,eng) menu_add(p,cmd,en?L##eng:L##zh,false,true)
@@ -459,12 +466,22 @@ static void show_page(Viewer *v,int page){
     #undef PAGE
     #undef LINK
     #undef ROW
+    if(!p->count && p->parent){show_page(v,p->parent);return;}
     menu_draw(p,&v->render,v->w,v->h);
 }
-static void open_menu(Viewer *v,float x,float y){
-    release_input(v);
-    v->menu.anchor_x=(int)x;v->menu.anchor_y=(int)y;
-    show_page(v,HOME);
+static void refresh_menu(Viewer *v){
+    if(v->menu.page)show_page(v,v->menu.page);
+}
+static void toggle_menu(Viewer *v,float x,float y){
+    Menu *m=&v->menu;
+    if(m->page){
+        v->resume_page=m->page;v->resume_scroll=m->scroll;
+        menu_close(m,&v->render);
+    }else{
+        m->anchor_x=(int)x;m->anchor_y=(int)y;
+        m->page=v->resume_page;m->scroll=v->resume_scroll;m->hover=-1;
+        show_page(v,m->page?m->page:HOME);
+    }
 }
 static void change_wear(Viewer *v,int id){
     Request *q=&v->active->source;
@@ -539,29 +556,47 @@ static void command(Viewer *v,int id){
     case QUIT_APP:v->quit=true;break;
     }
 }
-static void event(Viewer *v,SDL_Event *e) {
-    if(v->menu.page){
-        if(e->type==SDL_EVENT_DROP_FILE || e->type==SDL_EVENT_USER || e->type==SDL_EVENT_WINDOW_FOCUS_LOST){
-            menu_close(&v->menu,&v->render);
-        }else if(e->type==SDL_EVENT_MOUSE_WHEEL || e->type==SDL_EVENT_MOUSE_MOTION ||
-                 e->type==SDL_EVENT_MOUSE_BUTTON_DOWN || e->type==SDL_EVENT_MOUSE_BUTTON_UP ||
-                 e->type==SDL_EVENT_KEY_DOWN){
-            int id=menu_input(&v->menu,e);
-            if(id==MENU_BACK)show_page(v,v->menu.parent);
+static void event(Viewer *v,SDL_Event *e){
+    Menu *p=&v->menu;
+    if(e->type==SDL_EVENT_MOUSE_BUTTON_DOWN && e->button.button==SDL_BUTTON_RIGHT){
+        release_input(v);
+        v->press_x=e->button.x;v->press_y=e->button.y;
+        v->press_target=v->camera.target;v->right_down=true;
+        SDL_CaptureMouse(true);
+        return;
+    }
+    if(e->type==SDL_EVENT_MOUSE_BUTTON_UP && e->button.button==SDL_BUTTON_RIGHT){
+        if(!v->right_down)return;
+        pan_to(v,e->button.x,e->button.y);
+        bool click=!v->pan;
+        release_input(v);
+        if(click){
+            if(v->gallery.dir)close_gallery(v);
+            else toggle_menu(v,e->button.x,e->button.y);
+        }
+        return;
+    }
+    if(v->right_down){
+        if(e->type==SDL_EVENT_MOUSE_MOTION){pan_to(v,e->motion.x,e->motion.y);return;}
+        if(e->type==SDL_EVENT_MOUSE_WHEEL || e->type==SDL_EVENT_MOUSE_BUTTON_DOWN ||
+           e->type==SDL_EVENT_MOUSE_BUTTON_UP)return;
+    }
+    if(v->gallery.dir && gallery_event(v,e))return;
+    if(p->page && !v->orbit){
+        bool down=e->type==SDL_EVENT_MOUSE_BUTTON_DOWN && menu_contains(p,e->button.x,e->button.y);
+        bool wheel=e->type==SDL_EVENT_MOUSE_WHEEL && menu_contains(p,e->wheel.mouse_x,e->wheel.mouse_y);
+        if(down || wheel || e->type==SDL_EVENT_MOUSE_BUTTON_UP || e->type==SDL_EVENT_MOUSE_MOTION ||
+           e->type==SDL_EVENT_KEY_DOWN){
+            int id=menu_input(p,e);
+            if(id==MENU_BACK)show_page(v,p->parent);
             else if(id<=OTHER_SLOTS)show_page(v,id);
-            else if(id==MENU_CLOSE)menu_close(&v->menu,&v->render);
-            else if(id>0){
-                int page=v->menu.page,scroll=v->menu.scroll;
-                bool keep=id==LANGUAGE || id==BRIGHTER || id==DIMMER || id==WIDER || id==NARROWER ||
-                    id==OUTLINE || id==PHYSICS || id==BLINK || id>=ITEM;
-                if(!keep)menu_close(&v->menu,&v->render);
-                command(v,id);
-                if(keep){show_page(v,page);v->menu.scroll=scroll;v->menu.dirty=true;}
-            }
+            else if(id>0){command(v,id);refresh_menu(v);}
+            if(down && (p->drag || p->moving))SDL_CaptureMouse(true);
+            if(e->type==SDL_EVENT_MOUSE_BUTTON_UP && e->button.button==SDL_BUTTON_LEFT)
+                SDL_CaptureMouse(false);
             return;
         }
     }
-    if(v->gallery.dir && gallery_event(v,e))return;
     switch(e->type){
     case SDL_EVENT_QUIT:case SDL_EVENT_WINDOW_CLOSE_REQUESTED:v->quit=true;break;
     case SDL_EVENT_DROP_FILE:if(e->drop.data)drop(v,e->drop.data);break;
@@ -572,14 +607,17 @@ static void event(Viewer *v,SDL_Event *e) {
             SDL_free(e->user.data1);
         }
         break;
-    case SDL_EVENT_WINDOW_FOCUS_LOST:release_input(v);break;
-    case SDL_EVENT_MOUSE_MOTION:pointer_move(v,e->motion);break;
+    case SDL_EVENT_WINDOW_FOCUS_LOST:case SDL_EVENT_WINDOW_MINIMIZED:release_input(v);break;
+    case SDL_EVENT_MOUSE_MOTION:
+        if(v->orbit){
+            v->camera.yaw+=e->motion.xrel*.008f;
+            v->camera.pitch=clampf(v->camera.pitch+e->motion.yrel*.008f,-1.45f,1.45f);
+        }
+        break;
     case SDL_EVENT_MOUSE_WHEEL:
         v->camera.distance=clampf(v->camera.distance*expf(-e->wheel.y*.1f),.32f,12);
         break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
-        if(e->button.button==SDL_BUTTON_RIGHT){open_menu(v,e->button.x,e->button.y);break;}
-        if(e->button.button==SDL_BUTTON_MIDDLE)v->pan=true;
         if(e->button.button!=SDL_BUTTON_LEFT)break;
         if(!v->active){
             int w,h;SDL_GetWindowSizeInPixels(v->window,&w,&h);
@@ -588,11 +626,11 @@ static void event(Viewer *v,SDL_Event *e) {
             int x=(int)(560+(e->button.x/v->w-.5f)*w/scale);
             int y=(int)(410+(e->button.y/v->h-.5f)*h/scale);
             switch(welcome_hit(v->root!=NULL,v->preview.p!=NULL,x,y)){
-            case START_LANGUAGE:switch_language(v);break;
+            case START_LANGUAGE:switch_language(v);refresh_menu(v);break;
             case START_FOLDER:browse(v,true,false);break;
             case START_CARD:browse(v,false,false);break;
             case START_LIBRARY:open_gallery(v,false,false);break;
-            case START_MENU:open_menu(v,e->button.x,e->button.y);break;
+            default:break;
             }
             break;
         }
@@ -602,7 +640,6 @@ static void event(Viewer *v,SDL_Event *e) {
         break;
     case SDL_EVENT_MOUSE_BUTTON_UP:
         if(e->button.button==SDL_BUTTON_LEFT)release_input(v);
-        if(e->button.button==SDL_BUTTON_MIDDLE)v->pan=false;
         break;
     case SDL_EVENT_KEY_DOWN:
         // Start pages use buttons and drop targets. Escape still cancels

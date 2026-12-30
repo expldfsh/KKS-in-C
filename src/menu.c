@@ -13,8 +13,9 @@ void menu_close(Menu *m,Render *r){
     if(r->overlay)render_overlay(r,(Image){0},(SDL_FRect){0});
 }
 void menu_page(Menu *m,int page,int parent,const wchar_t *title){
+    if(m->page!=page){m->scroll=0;m->hover=-1;}
     m->title=title;m->page=page;m->parent=parent;
-    m->count=m->scroll=0;m->hover=-1;m->dirty=true;m->drag=false;
+    m->count=0;m->dirty=true;m->drag=m->moving=false;
 }
 void menu_add(Menu *m,int command,const wchar_t *label,bool on,bool branch){
     if(m->count==m->capacity){
@@ -60,9 +61,8 @@ static void paint(Menu *m,HDC dc){
     if(m->count>m->visible){
         wchar_t pos[40];
         swprintf(pos,40,L"%d / %d",m->scroll+m->visible,m->count);
-        label(dc,183,26,78,12,SOFT,pos);
+        label(dc,207,26,70,12,SOFT,pos);
     }
-    label(dc,259,25,22,18,SOFT,L"×");
     rect(dc,17,48,MENU_W-34,1,0,RGB(50,55,69));
     for(int j=0;j<m->visible;j++){
         int i=j+m->scroll,top=MENU_TOP+j*MENU_ROW;
@@ -83,6 +83,7 @@ void menu_draw(Menu *m,Render *r,int width,int height){
     m->wnd_w=width;m->wnd_h=height;
     m->visible=SDL_min(m->count,SDL_clamp((height-MENU_TOP-30)/MENU_ROW,1,64));
     m->scroll=SDL_clamp(m->scroll,0,m->count-m->visible);
+    if(m->hover>=m->count)m->hover=-1;
     m->h=MENU_TOP+MENU_ROW*m->visible+10;
     m->x=SDL_clamp(m->anchor_x,10,SDL_max(10,width-MENU_W-10));
     m->y=SDL_clamp(m->anchor_y,10,SDL_max(10,height-m->h-10));
@@ -108,6 +109,9 @@ void menu_draw(Menu *m,Render *r,int width,int height){
     SelectObject(dc,old);DeleteObject(bmp);DeleteDC(dc);
     m->dirty=!r->overlay;
 }
+bool menu_contains(const Menu *m,float x,float y){
+    return m->page && x>=m->x && x<m->x+MENU_W && y>=m->y && y<m->y+m->h;
+}
 static int hit(Menu *m,float x,float y){
     float dy=y-m->y-MENU_TOP;
     if(x<m->x || x>=m->x+MENU_W || dy<0 || dy>=m->visible*MENU_ROW)return -1;
@@ -123,6 +127,11 @@ int menu_input(Menu *m,const SDL_Event *e){
     int last=m->count-m->visible;
     switch(e->type){
     case SDL_EVENT_MOUSE_MOTION:{
+        if(m->moving){
+            m->anchor_x=(int)e->motion.x-m->grab_x;
+            m->anchor_y=(int)e->motion.y-m->grab_y;
+            m->dirty=true;break;
+        }
         if(m->drag && last>0){scroll(m,e->motion.y);break;}
         int i=hit(m,e->motion.x,e->motion.y);
         if(i!=m->hover){m->hover=i;m->dirty=true;}
@@ -131,13 +140,18 @@ int menu_input(Menu *m,const SDL_Event *e){
     case SDL_EVENT_MOUSE_WHEEL:
         m->scroll=SDL_clamp(m->scroll-(int)roundf(e->wheel.y*3),0,last);
         m->hover=-1;m->dirty=true;break;
-    case SDL_EVENT_MOUSE_BUTTON_UP:m->drag=false;m->dirty=true;break;
+    case SDL_EVENT_MOUSE_BUTTON_UP:
+        if(e->button.button==SDL_BUTTON_LEFT && (m->drag || m->moving)){
+            m->drag=m->moving=false;m->dirty=true;
+        }
+        break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:{
         int x=(int)e->button.x-m->x,y=(int)e->button.y-m->y;
-        if(e->button.button==SDL_BUTTON_RIGHT)return m->parent?MENU_BACK:MENU_CLOSE;
-        if(e->button.button!=SDL_BUTTON_LEFT)break;
-        if(x<0 || x>=MENU_W || y<0 || y>=m->h)return MENU_CLOSE;
-        if(y<MENU_TOP)return x>MENU_W-42?MENU_CLOSE:m->parent?MENU_BACK:0;
+        if(e->button.button!=SDL_BUTTON_LEFT || !menu_contains(m,e->button.x,e->button.y))break;
+        if(y<MENU_TOP){
+            if(m->parent && x<48)return MENU_BACK;
+            m->moving=true;m->grab_x=x;m->grab_y=y;break;
+        }
         if(last && x>MENU_W-15){m->drag=true;scroll(m,e->button.y);break;}
         int i=hit(m,e->button.x,e->button.y);
         if(i>=0)return m->rows[i].command;
@@ -145,7 +159,7 @@ int menu_input(Menu *m,const SDL_Event *e){
     }
     case SDL_EVENT_KEY_DOWN:{
         SDL_Keycode key=e->key.key;
-        if(key==SDLK_ESCAPE || key==SDLK_LEFT)return m->parent?MENU_BACK:MENU_CLOSE;
+        if(key==SDLK_LEFT && m->parent)return MENU_BACK;
         if(!m->count)break;
         if(key==SDLK_DOWN || key==SDLK_UP){
             int i=m->hover<0?m->scroll:(m->hover+(key==SDLK_DOWN?1:m->count-1))%m->count;

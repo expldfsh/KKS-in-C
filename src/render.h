@@ -36,7 +36,7 @@ void render_overlay(Render *r,Image image,SDL_FRect rect);
 void render_panel(Render *r,Image panel);
 void gallery_show(Render *r,const Gallery *g);
 float panel_scale(bool gallery,int w,int h);
-enum { START_NONE,START_CARD,START_LIBRARY,START_MENU,START_FOLDER,START_LANGUAGE };
+enum { START_NONE,START_CARD,START_LIBRARY,START_FOLDER,START_LANGUAGE };
 int welcome_hit(bool ready,bool preview,int x,int y);
 void welcome(Render *r,bool ready,const char *text,Bytes preview);
 Camera camera_default(void);

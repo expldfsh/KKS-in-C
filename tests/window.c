@@ -62,6 +62,36 @@ static void menu_choose(Viewer *v,int action){
     }
     assert(0);
 }
+static void back_page(Viewer *v){
+    int to=v->menu.parent;
+    click_ui(v,SDL_BUTTON_LEFT,v->menu.x+18,v->menu.y+24);
+    assert(to && v->menu.page==to);
+}
+static void gesture_test(Viewer *v){
+    Camera saved=v->camera;
+    SDL_Event e={.type=SDL_EVENT_MOUSE_BUTTON_DOWN};
+    e.button.button=SDL_BUTTON_RIGHT;e.button.x=380;e.button.y=120;event(v,&e);
+    assert(v->right_down && !v->menu.page);
+    SDL_Event move={.type=SDL_EVENT_MOUSE_MOTION};move.motion.x=384;move.motion.y=120;event(v,&move);
+    assert(!v->pan && !v->menu.page);
+    move.motion.x=413;move.motion.y=94;event(v,&move);
+    assert(v->pan && !v->menu.page);
+    V3 wanted=sub(saved.target,camera_plane(saved,33,-26,saved.distance,(float)v->h));
+    assert(len(sub(wanted,v->camera.target))<.00001f);
+    e.type=SDL_EVENT_MOUSE_BUTTON_UP;event(v,&e);
+    assert(!v->right_down && !v->menu.page && len(sub(saved.target,v->camera.target))<.00001f);
+    e.type=SDL_EVENT_MOUSE_BUTTON_DOWN;event(v,&e);
+    SDL_Event lost={.type=SDL_EVENT_WINDOW_FOCUS_LOST};event(v,&lost);
+    e.type=SDL_EVENT_MOUSE_BUTTON_UP;event(v,&e);assert(!v->menu.page);
+    e.type=SDL_EVENT_MOUSE_BUTTON_DOWN;event(v,&e);
+    e.button.x+=29;e.type=SDL_EVENT_MOUSE_BUTTON_UP;event(v,&e);
+    assert(!v->menu.page && len(sub(saved.target,v->camera.target))>.01f);
+    v->camera=saved;
+    e.type=SDL_EVENT_MOUSE_BUTTON_DOWN;e.button.button=SDL_BUTTON_MIDDLE;event(v,&e);
+    event(v,&move);e.type=SDL_EVENT_MOUSE_BUTTON_UP;event(v,&e);
+    assert(!v->pan && !v->orbit && len(sub(v->camera.target,saved.target))<1e-6f);
+    puts("right drag pan, click slop, release-only travel and focus loss OK");
+}
 static void menu_test(Viewer *v){
     click_ui(v,SDL_BUTTON_RIGHT,v->w-1,v->h-1);
     assert(v->menu.page==HOME && v->render.overlay && v->menu.x+MENU_W<=v->w);
@@ -102,26 +132,37 @@ static void menu_test(Viewer *v){
         }
         printf("lid vertices %d/%d in %d expression meshes\n",moved[0],moved[1],a->blink_meshes);
         assert(moved[0] && moved[1]);
-        command(v,EYE_MODE+EYES_MOTION);assert(v->motion.eyes==EYES_MOTION);
-        open_menu(v,25,35);menu_choose(v,MOTIONS);menu_choose(v,STANDS);
+        assert(v->menu.page==EYE_POSES);menu_choose(v,EYE_MODE+EYES_MOTION);
+        assert(v->motion.eyes==EYES_MOTION);
+        back_page(v);menu_choose(v,STANDS);
         assert(v->menu.count==STAND_COUNT && v->menu.visible<v->menu.count);
         SDL_Event wheel={.type=SDL_EVENT_MOUSE_WHEEL};wheel.wheel.y=-20;
+        wheel.wheel.mouse_x=v->menu.x+30;wheel.wheel.mouse_y=v->menu.y+90;
         event(v,&wheel);assert(frame(v,0));
         assert(v->menu.scroll==STAND_COUNT-v->menu.visible);
         Motion saved=v->motion;
         menu_choose(v,CLIP+39);
-        assert(!v->menu.page && v->motion.current==39);
+        assert(v->menu.page==STANDS && v->motion.current==39 && v->menu.rows[39].on);
         assert(frame(v,1.f/60));v->motion=saved;
-        open_menu(v,50,60);menu_choose(v,MOTIONS);
-        click_ui(v,SDL_BUTTON_LEFT,v->menu.x+18,v->menu.y+24);
-        assert(v->menu.page==HOME);
+        int scroll=v->menu.scroll;
+        click_ui(v,SDL_BUTTON_RIGHT,50,60);
+        assert(!v->menu.page);
+        click_ui(v,SDL_BUTTON_RIGHT,50,60);
+        assert(v->menu.page==STANDS && v->menu.scroll==scroll);
+        back_page(v);back_page(v);
         menu_choose(v,LOOKS);assert(v->menu.page==LOOKS);
         menu_draw(&v->menu,&v->render,420,400);
         assert(v->menu.h<=380);
     }
+    int page=v->menu.page;
     click_ui(v,SDL_BUTTON_LEFT,0,0);
-    assert(!v->menu.page && !v->render.overlay && !v->orbit);
-    puts("client menu: bounds, language, outside dismiss verified");
+    assert(v->menu.page==page && !v->orbit);
+    SDL_Event lost={.type=SDL_EVENT_WINDOW_FOCUS_LOST};event(v,&lost);
+    assert(v->menu.page==page);
+    if(v->menu.parent)back_page(v);
+    click_ui(v,SDL_BUTTON_RIGHT,0,0);
+    assert(!v->menu.page && !v->render.overlay);
+    puts("persistent menu, language, scroll restore, focus loss and outside clicks OK");
 }
 static void library_click(Viewer *v,const char *target,int slot){
     Gallery *g=&v->gallery;
@@ -157,6 +198,7 @@ static void library_click(Viewer *v,const char *target,int slot){
     menu_choose(v,SLOT+slot);
     wait_load(v);
     assert(!v->failed_card && v->active->actor.slot==slot && frame(v,1.f/60));
+    assert(v->menu.page==LOOKS && v->menu.rows[slot].on);
     printf("library clicks=%d page turns=%d first=%d menu slot=%d vertices=%d\n",
            depth,pages,first,slot,v->active->actor.nv);
 }
@@ -171,7 +213,7 @@ int main(int argc,char **argv){
     assert(welcome_hit(false,false,560,410)==START_FOLDER);
     assert(welcome_hit(true,false,560,355)==START_CARD);
     assert(welcome_hit(true,false,360,470)==START_LIBRARY);
-    assert(welcome_hit(true,false,560,470)==START_MENU);
+    assert(welcome_hit(true,false,560,470)==START_NONE);
     assert(welcome_hit(true,false,756,470)==START_FOLDER);
     assert(welcome_hit(true,true,560,470)==START_CARD);
     assert(welcome_hit(false,false,12,13)==START_NONE);
@@ -189,8 +231,7 @@ int main(int argc,char **argv){
     assert(v.root && strstr(v.message,"未能保存"));
     click_panel(&v,false,1000,52);assert(v.render.english);
     click_panel(&v,false,1000,52);assert(!v.render.english);
-    click_panel(&v,false,560,470);assert(v.menu.page==HOME);
-    click_ui(&v,SDL_BUTTON_LEFT,0,0);assert(!v.menu.page);
+    click_panel(&v,false,560,470);assert(!v.menu.page);
     SDL_Event shortcut={.type=SDL_EVENT_KEY_DOWN};
     shortcut.key.key=SDLK_F2;event(&v,&shortcut);assert(!v.gallery.dir);
     click_panel(&v,false,360,470);assert(v.gallery.dir);
@@ -208,7 +249,7 @@ int main(int argc,char **argv){
         assert((original&3)!=3 && !(original&1) && !v.active->actor.body_masks);
         push_file(argv[4]);wait_load(&v);
         assert(v.active && v.active->source.outfit && (v.active->actor.garments&1));
-        open_menu(&v,20,20);menu_choose(&v,LOOKS);menu_choose(&v,UNDO);wait_load(&v);
+        click_ui(&v,SDL_BUTTON_RIGHT,20,20);menu_choose(&v,LOOKS);menu_choose(&v,UNDO);wait_load(&v);
         assert(v.active && !v.active->source.outfit && v.active->actor.slot==slot);
         assert(!v.failed_card && v.active->actor.garments==original);
         puts("partial outfit -> try-on -> restore exact layers OK");
@@ -237,16 +278,17 @@ int main(int argc,char **argv){
     printf("drop to preview submitted=%.1f, request through model submission=%.1f ms\n",
         (preview-start)/1e6,(loaded-preview)/1e6);
     assert(v.motion.current==NEUTRAL_STAND);
-    menu_test(&v);
+    gesture_test(&v);menu_test(&v);
     benchmark(&v);
     if(argc==4 && !strcmp(argv[3],"wear")){
         int actions[]={WEAR_HALF,WEAR_OFF,WEAR_LAYER,WEAR_FULL,WEAR_LAYER+1,WEAR_FULL};
         int original=v.active->actor.nv;
+        click_ui(&v,SDL_BUTTON_RIGHT,20,20);menu_choose(&v,LOOKS);menu_choose(&v,WEAR_PAGE);
         for(int i=0;i<6;i++){
-            open_menu(&v,20,20);menu_choose(&v,LOOKS);menu_choose(&v,WEAR_PAGE);
             menu_choose(&v,actions[i]);
             Uint64 start=SDL_GetTicks();
             while(busy(&v.loader)){swap(&v);assert(SDL_GetTicks()-start<30000);SDL_Delay(2);}
+            assert(v.menu.page==WEAR_PAGE);
             Actor *model=&v.active->actor;
             assert(!v.failed_card && v.motion.current==NEUTRAL_STAND);
             if(!i)assert(model->partial&1);
@@ -321,11 +363,14 @@ int main(int argc,char **argv){
     float t=v.motion.time;
     v.camera.yaw=.32f;
     int target=argc>3?atoi(argv[3]):2;
-    dress(&v,1);dress(&v,0);dress(&v,target);wait_load(&v);
+    click_ui(&v,SDL_BUTTON_RIGHT,26,42);menu_choose(&v,LOOKS);
+    menu_choose(&v,SLOT+1);menu_choose(&v,SLOT);menu_choose(&v,SLOT+target);wait_load(&v);
+    assert(v.menu.page==LOOKS && v.menu.rows[target].on);
     assert(v.active->actor.slot==target && v.camera.yaw==.32f && v.motion.time>t);
     Candidate *saved=v.active;
     push_file("does-not-exist.png");wait_load(&v);
-    assert(v.active==saved);
+    assert(v.active==saved && v.menu.page==LOOKS);
+    back_page(&v);click_ui(&v,SDL_BUTTON_RIGHT,10,10);
     printf("drop -> slot %d -> failed drop retained OK\n",v.active->actor.slot);
     if(argc>5){
         int count=saved->actor.ns;

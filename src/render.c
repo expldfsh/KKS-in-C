@@ -577,7 +577,7 @@ bool render_frame(Render *r,const Actor *a,Camera cam,void *capture,int width,in
             .load_op=SDL_GPU_LOADOP_LOAD,.filter=SDL_GPU_FILTER_LINEAR};
         SDL_BlitGPUTexture(cmd,&blit);
     }
-    if(r->overlay && (!capture || !r->window))composite(r,cmd,target);
+    if(r->overlay && !r->gallery && (!capture || !r->window))composite(r,cmd,target);
     if(!capture)return SDL_SubmitGPUCommandBuffer(cmd);
     SDL_GPUTransferBuffer *buf=transfer(r,w*h*4,true);
     if(!buf){SDL_CancelGPUCommandBuffer(cmd);SDL_ReleaseGPUTexture(r->gpu,target);return false;}
