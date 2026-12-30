@@ -69,5 +69,10 @@ float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
     if(kind!=0 || bind.y<-.243 || bind.y>.235 || abs(bind.x)>.155)
         albedo=lerp(albedo,over.rgb,layers.y*over.a);
     float rim=.07*(1-facing)*(kind<=3);
-    return float4(saturate((albedo*tone+rim)*camera.w),1);
+    float3 lit=(albedo*tone+rim)*camera.w;
+    if(layers.w>0 && (kind<=3 || kind==8)){
+        float edge=1-smoothstep(.015,.23,facing);
+        lit=lerp(lit,float3(.10,.08,.13),.75*edge);
+    }
+    return float4(saturate(lit),1);
 }

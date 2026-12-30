@@ -379,7 +379,7 @@ static bool gallery_event(Viewer *v,SDL_Event *e){
     return true;
 }
 enum { FOLDER=1,OPEN_CARD,OPEN_OUTFIT,UNDO,PAUSE,BLINK,GAZE,PHYSICS,POSE,RESET_POSE,RESET_CAMERA,
-    BACKGROUND,BRIGHTER,DIMMER,WIDER,NARROWER,KEEP,REPORT,RETRY,QUIT_APP,NATURAL,SLOW,REGULAR,FAST,STEP,CARDS,OUTFITS,FAILED,RELOAD,PHOTO,ALPHA_PHOTO,POSE_OPEN,POSE_WRITE,POSE_UNDO,TIMELINE,VMD_OPEN,DESK_TOGGLE,DESK_TOP,DESK_PASS,UNLOCK=44,CLIP=50,STYLE=60,SLOT=100,FAILED_SLOT=1200,ITEM=2300 };
+    BACKGROUND,BRIGHTER,DIMMER,WIDER,NARROWER,KEEP,REPORT,RETRY,QUIT_APP,NATURAL,SLOW,REGULAR,FAST,STEP,CARDS,OUTFITS,FAILED,RELOAD,PHOTO,ALPHA_PHOTO,POSE_OPEN,POSE_WRITE,POSE_UNDO,TIMELINE,VMD_OPEN,DESK_TOGGLE,DESK_TOP,DESK_PASS,OUTLINE,RESET_LIGHT,UNLOCK=44,CLIP=50,STYLE=60,SLOT=100,FAILED_SLOT=1200,ITEM=2300 };
 static void option(HMENU menu,int id,const wchar_t *label,bool checked){
     AppendMenuW(menu,MF_STRING|(checked?MF_CHECKED:0),id,label);
 }
@@ -469,6 +469,8 @@ static void menu(Viewer *v){
         option(camera,NARROWER,L"缩小视场角",false);
         option(camera,BRIGHTER,L"调亮",false);
         option(camera,DIMMER,L"调暗",false);
+        option(camera,OUTLINE,L"加深轮廓",v->camera.outline);
+        option(camera,RESET_LIGHT,L"恢复灯光、轮廓与背景",false);
         option(camera,BACKGROUND,L"切换背景",false);
         AppendMenuW(menu,MF_POPUP,(UINT_PTR)camera,L"镜头与灯光");
         HMENU photo=CreatePopupMenu();
@@ -534,6 +536,8 @@ static void menu(Viewer *v){
     }
     case RESET_CAMERA:camera_fit(c,&v->active->actor,v->w,v->h);break;
     case KEEP:v->keep=!v->keep;break;
+    case OUTLINE:c->outline=!c->outline;break;
+    case RESET_LIGHT:c->background=0;c->light=1;c->outline=false;break;
     case BACKGROUND:c->background=(c->background+1)%3;break;
     case WIDER:case NARROWER:c->fov=clampf(c->fov+(id==WIDER?3:-3),12,70);break;
     case BRIGHTER:case DIMMER:c->light=clampf(c->light+(id==BRIGHTER?.1f:-.1f),.5f,1.6f);break;

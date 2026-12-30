@@ -7,6 +7,7 @@ typedef struct {
     V3 target;
     float yaw,pitch,distance,fov,light;
     int background;
+    bool outline;
 } Camera;
 typedef struct {
     SDL_GPUBuffer *vertices,*indices,*palette;

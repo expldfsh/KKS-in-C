@@ -72,6 +72,13 @@ int main(int argc,char **argv){
         break;
     }
     if(argc>7){
+        Camera styled=v.camera;styled.light=.9f;styled.background=1;styled.outline=true;
+        camera_fit(&styled,a,v.w,v.h);
+        assert(styled.outline && styled.background==1 && styled.light==.9f);
+        unsigned char plain[100*100*4],lined[100*100*4];
+        assert(render_frame(&v.render,a,styled,lined,100,100));
+        styled.outline=false;
+        assert(render_frame(&v.render,a,styled,plain,100,100) && memcmp(plain,lined,sizeof(plain)));
         for(int mode=0;mode<4;mode++){
             char *path=NULL;
             SDL_asprintf(&path,"%s-%d.png",argv[7],mode);
