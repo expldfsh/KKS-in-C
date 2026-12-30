@@ -12,6 +12,15 @@ Object *material_map(Unity *u,Object *renderer,const char *slot) {
     }
     return NULL;
 }
+void unpack_rgba(uint8_t *dst,const uint8_t *src,int format,size_t count){
+    for(size_t i=0;i<count;i++,dst+=4,src+=4){
+        if(format==5){ // ARGB32
+            dst[0]=src[1];dst[1]=src[2];dst[2]=src[3];dst[3]=src[0];
+        }else{ // BGRA32
+            dst[0]=src[2];dst[1]=src[1];dst[2]=src[0];dst[3]=src[3];
+        }
+    }
+}
 bool texture_read(Image *img,Unity *u,Object *obj) {
     if(!obj || obj->type->id!=28 || img->pixels)return false;
     Field tex=fields(u,obj);
@@ -19,7 +28,7 @@ bool texture_read(Image *img,Unity *u,Object *obj) {
     if(w<1 || h<1 || w>8192 || h>8192)return false;
     size_t size=(size_t)w*h;
     if(fmt==10 || fmt==12 || fmt==25)size=(w+3)/4*((h+3)/4)*(fmt==10?8:16);
-    else if(fmt==4)size*=4;
+    else if(fmt==4 || fmt==5 || fmt==14)size*=4;
     else if(fmt==3)size*=3;
     else if(fmt!=1)return false;
     if(size>64u*1024*1024)return false;
@@ -53,6 +62,9 @@ bool texture_read(Image *img,Unity *u,Object *obj) {
             pixels[i*4+3]=fmt==1?b.p[i]:255;
         }
         size=(size_t)w*h*4;fmt=4;
+    }else if(fmt==5 || fmt==14){
+        unpack_rgba(pixels,b.p,fmt,(size_t)w*h);
+        fmt=4;
     }else memcpy(pixels,b.p,size);
     *img=(Image){w,h,fmt,size,pixels};
     return true;

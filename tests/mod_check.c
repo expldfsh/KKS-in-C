@@ -5,6 +5,12 @@
 #include <assert.h>
 
 int main(int argc,char **argv) {
+    const uint8_t pixels[]={1,2,3,4,5,6,7,8};
+    uint8_t converted[8];
+    unpack_rgba(converted,pixels,5,2);
+    assert(!memcmp(converted,(uint8_t[]){2,3,4,1,6,7,8,5},8));
+    unpack_rgba(converted,pixels,14,2);
+    assert(!memcmp(converted,(uint8_t[]){3,2,1,4,7,6,5,8},8));
     Package packs[]={
         {.guid="unit.test",.version="v1.11",.rank=1},
         {.guid="UNIT.test",.version="v1.2",.rank=3},
@@ -54,6 +60,17 @@ int main(int argc,char **argv) {
             printf("row=%d method=%d serial=%d objects=%d files=%d\n",m.part.category,m.method,m.unity.version,m.unity.count,m.unity.pack.files);
             if(ref.cat>=400){
                 Image image={0};
+                if(argc>5){
+                    Object *t=find_object(&m.unity,28,m.part.name);
+                    int same=0,total=0;
+                    for(int i=0;i<m.unity.count;i++)if(m.unity.objects[i].type->id==28){
+                        Bytes name=object_name(&m.unity,m.unity.objects+i);
+                        total++;
+                        if(name.n==strlen(m.part.name) && !SDL_strncasecmp((const char*)name.p,m.part.name,name.n))same++;
+                    }
+                    printf("lookup=%d caseInsensitive=%d textures=%d format=%d external=%d\n",!!t,same,total,
+                        number(field(fields(&m.unity,t),"m_TextureFormat")),m.unity.refs);
+                }
                 bool loose=mounted_png(&m,&image,m.part.ab,m.part.name);
                 if(!loose && ok)texture_read(&image,&m.unity,find_object(&m.unity,28,m.part.name));
                 printf("texture %dx%d standalone=%d\n",image.w,image.h,loose);
