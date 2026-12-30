@@ -251,6 +251,11 @@ int main(int argc, char **argv) {
         assert(fill_unbound(&island,2) && points[15].joints[0]==1 && points[14].weights[1]==.25f);
         assert(!fill_unbound(&island,3));
     }
+    Vertex rigid={.joints={16,16,16,16}};
+    assert(!restore_rigid_weight(&rigid,16));
+    rigid.joints[2]=0;assert(!restore_rigid_weight(&rigid,27));
+    rigid.joints[2]=16;assert(restore_rigid_weight(&rigid,27) && rigid.weights[0]==1);
+    assert(!restore_rigid_weight(&rigid,27) && !restore_rigid_weight(&(Vertex){0},1));
     Vertex skin_test={.weights={.6f,.404f,-.004f,0},.joints={0,1,17,0}};
     assert(normalize_weights(&skin_test,2) && skin_test.weights[2]==0 &&
            fabsf(skin_test.weights[0]+skin_test.weights[1]-1)<1e-6f);

@@ -62,6 +62,15 @@ bool normalize_weights(Vertex *vtx,int bones){
     for(int k=0;k<4;k++)vtx->weights[k]/=total;
     return true;
 }
+// Some Unity 5 exports leave a zero weight vector but repeat the same
+// nonzero joint in every lane. There is exactly one possible influence.
+bool restore_rigid_weight(Vertex *vtx,int bones){
+    uint32_t joint=vtx->joints[0];
+    if(bones<=0 || !joint || joint>=(unsigned)bones)return false;
+    for(int i=0;i<4;i++)if(vtx->weights[i]!=0 || vtx->joints[i]!=joint)return false;
+    vtx->weights[0]=1;
+    return true;
+}
 bool repair_residuals(Vertex *vtx){
     float total=0,negative=0;
     for(int i=0;i<4;i++){
@@ -205,9 +214,10 @@ static bool vertices(Mesh *m,Field mesh,Unity *source) {
         }else if(!desc[12].dims)vtx->weights[0]=1;
         if((skin.n || desc[12].dims==4) && !repair_residuals(vtx))return false;
         if(!(len(vtx->pos)<100))return false;
-        if(skin.n && !vtx->weights[0] && !vtx->weights[1] && !vtx->weights[2] && !vtx->weights[3] &&
-           !vtx->joints[0] && !vtx->joints[1] && !vtx->joints[2] && !vtx->joints[3])unbound++;
-        else if(!normalize_weights(vtx,m->nb))return false;
+        if(skin.n && !vtx->weights[0] && !vtx->weights[1] && !vtx->weights[2] && !vtx->weights[3]){
+            if(!vtx->joints[0] && !vtx->joints[1] && !vtx->joints[2] && !vtx->joints[3])unbound++;
+            else if(!restore_rigid_weight(vtx,m->nb))return false;
+        }else if(!normalize_weights(vtx,m->nb))return false;
         float n=len(vtx->normal);
         if(!(n>1e-6f && n<10))vtx->normal=ZERO;
     }

@@ -15,6 +15,7 @@ typedef struct {
     int *ends;
 } Mesh;
 
+bool restore_rigid_weight(Vertex *vtx,int bones);
 bool repair_residuals(Vertex *vtx);
 bool fill_unbound(Mesh *m,int count);
 bool normalize_weights(Vertex *vtx,int bones);
