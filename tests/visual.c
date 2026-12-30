@@ -158,6 +158,19 @@ int main(int argc,char **argv){
         if(!clip_load(&c,&a,argv[1],bundle,studio?name+7:name))goto done;
         printf("pose bindings=%d/%d duration=%.3f frames=%d\n",c.matched,c.ntracks,c.duration,c.frames);
         sample(&a,&c,stamp);
+        if(SDL_getenv("KKS_TEST_SETTLE") && !strcmp(name,"Stand_05_00")){
+            Clip clips[NATIVE_CLIPS]={0};
+            clips[stand_index(5)]=c;
+            Motion motion=motion_start(&a);
+            for(int frame=0;frame<120;frame++)play(&a,&motion,clips,1.f/60,false);
+            int active=0,moved=0;
+            for(int i=0;i<a.nb;i++){
+                const Bone *b=a.bones+i;
+                active+=b->weighted && b->dynamic && !b->spring.root;
+                moved+=len(b->swing)>1e-5f;
+            }
+            printf("settled links=%d moved=%d\n",active,moved);
+        }
     }
     if(argc>9){
         a.eyelids[0]=clampf((float)atof(argv[9]),0,1);
