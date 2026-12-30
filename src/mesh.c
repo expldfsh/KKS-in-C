@@ -80,8 +80,11 @@ static bool vertices(Mesh *m,Field mesh,bool legacy) {
         if(skin.n && (skin.n!=m->nv || skin.stride!=32))return false;
         desc[5]=desc[4];desc[4]=desc[3];
     }
-    if(desc[0].dims!=3 || desc[0].format || (desc[12].dims && desc[12].dims!=desc[13].dims) ||
-       (m->nb>1 && !desc[12].dims && !skin.n))return false;
+    // Rigidly weighted vertices may select different bones. A single
+    // blend index with no explicit weight has an implicit weight of one.
+    bool rigid=!legacy && !desc[12].dims && desc[13].dims==1;
+    if(desc[0].dims!=3 || desc[0].format || (!rigid && desc[12].dims!=desc[13].dims) ||
+       (m->nb>1 && !desc[12].dims && !skin.n && !rigid))return false;
     m->vertices=calloc(m->nv,sizeof(Vertex));
     if(!m->vertices)return false;
     for(int i=0;i<m->nv;i++){
