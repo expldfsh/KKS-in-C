@@ -146,6 +146,8 @@ int main(int argc, char **argv) {
     wink_motion.eyelids[1]=(VmdChannel){.count=2,.keys=wink_keys};
     assert(fabsf(vmd_eye(&wink_motion,.25f,false)-.5f)<1e-5f && vmd_eye(&wink_motion,.25f,true)==0);
     assert(vmd_eye(&wink_motion,.5f,false)==1 && vmd_eye(&wink_motion,1,false)==0);
+    for(int i=0;i<LAYER_COUNT;i++)if(ALL_LAYERS&(1u<<i))assert(clothing_layer(clothes_category(i))==i);
+    assert(clothing_layer(201)==0 && clothing_layer(212)==0 && clothing_layer(126)<0);
     assert(clothing_variant("n_top_b") && clothing_variant("n_bot_c.001"));
     assert(clothing_variant("n_bot_b_extra") && !clothing_variant("n_bot_a"));
     assert(!clothing_variant("n_top_blouse") && !clothing_variant("n_bot_costume"));

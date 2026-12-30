@@ -180,7 +180,7 @@ static void material(Build *ctx,Unity *u,Surface *s,Unity *owner,Object *mat,Val
     }
     if(cat) {
         face_texture(ctx,&s->tex,cat,id);
-    }else if(s->kind==CLOTH || s->kind==FACE){
+    }else if(s->kind==CLOTH || s->kind==FACE || (s->kind==ACCESSORY && clothing_layer(s->category)>=0)){
         if(part){
             named_texture(&s->tex,u,ctx->mount,ctx->root,part,false,&ctx->a->cross_maps,&ctx->a->loose);
             if(s->kind==FACE){
@@ -285,10 +285,15 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
     if(!prefab_read(&p,u,name))return 0;
     int *map=calloc(p.count,sizeof(int));
     int before=a->ns;
+    // A garment in an accessory slot still carries a complete body skin.
+    // Preserve the slot's material edits and visibility, but never parent a
+    // second skeleton (sometimes exported at 100x scale) under its socket.
+    bool wearable=kind==ACCESSORY && part && clothing_layer(part->category)>=0;
+    bool garment=wearable || kind==CLOTH;
     int chain=kind;
     if(kind==ACCESSORY && map_index(ctx->override?ctx->trial_editor.hair:ctx->editor.hair,ctx->accessory).kind)
         chain=HAIR;
-    if(!map || !join(a,&p,parent,kind==BODY || kind==CLOTH,map,chain))goto done;
+    if(!map || !join(a,&p,parent,kind==BODY || garment,map,chain))goto done;
     if(kind<0){a->base=a->nb;goto done;}
     if(kind==HAIR || kind==ACCESSORY || kind==CLOTH){
         Editor *e=ctx->override && kind!=HAIR?&ctx->trial_editor:&ctx->editor;
@@ -301,7 +306,7 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
         snprintf(curve,sizeof(curve),"cf_anmShapeHead%s",suffix?suffix:"_00");
         shape_read(a,u,ctx->root,curve,member(spec,"shapeValueFace"),true);
     }
-    if(kind==ACCESSORY || kind==HAIR){
+    if((kind==ACCESSORY && !wearable) || kind==HAIR){
         Bone *b=a->bones+map[0];
         Value move=item(member(spec,"addMove"),2);
         V3 offset=kind==HAIR?vector(member(spec,"pos"),ZERO):vector(item(move,0),ZERO);
@@ -313,7 +318,7 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
         b->pose=b->rest;
     }
     int selected=1;
-    if(kind==CLOTH){
+    if(garment){
         for(int i=0;i<p.count;i++){
             Joint *j=p.j+i;
             if(j->renderer && j->enabled && j->active && branch_at(&p,i)==2){
@@ -327,7 +332,7 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
     for(int i=0;i<p.count && a->ns<512;i++){
         Joint *j=p.j+i;
         if(!j->renderer || !j->enabled || !j->active)continue;
-        if(kind==CLOTH){
+        if(garment){
             int group=branch_at(&p,i);
             if(group && group!=selected)continue;
         }
@@ -464,6 +469,16 @@ static bool build_actor(Build *job,Outfit *override){
         Value spec=unpack(&list.raw);
         int cat=integer(member(spec,"type"),120);
         if(cat==120)continue;
+        int layer=clothing_layer(cat);
+        if(layer>=0){
+            unsigned bit=1u<<layer;
+            a->configured|=bit;
+            if(a->wear.off&bit)continue;
+            ctx.clothing=layer;
+            ctx.accessory=(int)i;
+            if(piece(&ctx,cat,integer(member(spec,"id"),-1),ACCESSORY,0,spec))a->garments|=bit;
+            continue;
+        }
         char key[128];
         if(!copy_text(key,sizeof(key),member(spec,"parentKey").raw)){a->missing++;continue;}
         int parent=bone(a,key);

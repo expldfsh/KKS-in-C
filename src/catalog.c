@@ -7,6 +7,12 @@ int piece_id(Value list,int index) {
 int clothes_category(int index) {
     return index==8?112:105+index;
 }
+int clothing_layer(int category){
+    if(category>=105 && category<=111)return category-105;
+    if(category==112)return 8;
+    if((category>=200 && category<=202) || (category>=210 && category<=212))return 0;
+    return -1;
+}
 bool open_resource(Unity *u,const char *root,const char *ab) {
     if(!safe_path(ab))return false;
     char *path=NULL;

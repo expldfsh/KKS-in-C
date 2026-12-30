@@ -23,7 +23,7 @@ static int wear_test(const char *root,const char *path,int slot){
         for(int j=0;j<a->ns;j++){
             Surface *s=a->surfaces+j;
             if(s->kind==BODY)nv+=s->mesh.nv;
-            if(s->kind==CLOTH)cloth+=s->mesh.nv;
+            if(s->kind==CLOTH || (s->kind==ACCESSORY && clothing_layer(s->category)>=0))cloth+=s->mesh.nv;
         }
         assert(nv>0 && (i==0 || nv==body_vertices));
         assert(!(a->garments&modes[i].off) && !(a->partial&~modes[i].half));

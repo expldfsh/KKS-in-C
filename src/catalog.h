@@ -16,3 +16,4 @@ const Part *lookup(const Catalog *c,int category,int id);
 bool open_resource(Unity *u,const char *root,const char *ab);
 int piece_id(Value list,int index);
 int clothes_category(int index);
+int clothing_layer(int category);
