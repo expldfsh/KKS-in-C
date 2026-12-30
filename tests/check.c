@@ -120,6 +120,15 @@ static void fabric_controls(void){
     assert(editor_apply(&e,&a,&plain,name,1,5) && !plain.cap.amount);
     plain.cap.uts=true;
     assert(editor_apply(&e,&a,&plain,name,1,5) && plain.cap.amount==.6f && plain.cap.base_normal==1);
+    const uint8_t knit[]="\x91\x85\xaa" "ObjectType" "\x01\xa4" "Slot" "\x05\xaf" "CoordinateIndex"
+        "\x04\xac" "MaterialName" "\xa1x\xaa" "ShaderName" "\xb4" "Rinfu/StockingShader";
+    data=(Bytes){knit,sizeof(knit)-1};
+    e.shaders=unpack(&data);
+    Surface pattern={.kind=CLOTH,.opacity=1,.copy=true};
+    assert(editor_apply(&e,&a,&pattern,name,1,5) && blended(&pattern));
+    assert(pattern.knit.enabled && !pattern.cap.uts && pattern.knit.scale==4);
+    // A previous shader's MatCap float must not enable MatcapIntensity.
+    assert(!pattern.cap.amount && pattern.hosiery);
     assert(surface_map(&plain,MAP_CAP)==plain.fx+FX_CAP && surface_map(&plain,MAP_GLINT_DOWN)==plain.glint+1);
 }
 static void long_editor_list(void){

@@ -47,6 +47,11 @@ typedef struct {
     V3 tint;
 } MatCap;
 typedef struct {
+    bool enabled;
+    float denier,mask,pattern,pattern2,scale,repeat_x,repeat_y,highlight,exponent,rim;
+    V3 skin,tint,light,edge;
+} Stocking;
+typedef struct {
     char name[128];
     int kind;
     Mesh mesh;
@@ -57,6 +62,7 @@ typedef struct {
     Image tex,mask,under,over,fx[FX_COUNT],glint[2];
     V4 glint_color[2],glint_offset,gradient;
     MatCap cap;
+    Stocking knit;
     V4 fx_uv[FX_COUNT],shadow,shade,shade_color[2];
     V3 specular;
     float specular_power,rim_power,normal_scale2;

@@ -32,6 +32,7 @@ cbuffer Material : register(b0,space3) {
     float4 gradient,glintOffset,upperTint,lowerTint;
     float4 depthOrigin;
     float4 cap,capMasking,capTint,viewAxis,capST,capMaskST,capNormalST;
+    float4 knitSkin,knitTint,knitLight,knitRim,knitScale,knitPattern;
 };
 // Card exports can contain RGB tangent normals or an AG pair with a
 // replicated green channel. Only RGB passes through the export gamma curve.
@@ -87,9 +88,11 @@ float3 matcapLight(float3 lit,float3 geom,float3 mapped,float4 tangent,float3 wo
     float3 right=normalize(cross(float3(0,1,0),viewAxis.xyz));
     float3 up=cross(viewAxis.xyz,right);
     float2 st=saturate(.5+.5*float2(dot(n,right),-dot(n,up))/(1-2*cap.z));
-    float3 sampleColor=capMap.SampleLevel(capSampler,clamp(st*capST.xy+capST.zw,.001,.999),cap.w).rgb*capTint.rgb;
+    float3 sampleColor=capMap.SampleLevel(capSampler,clamp(st*capST.xy+capST.zw,.001,.999),cap.w).rgb;
+    if(knitPattern.z>0)sampleColor=linearColor(sampleColor);
+    sampleColor*=capTint.rgb;
     float mask=capMask.Sample(capMaskSampler,uv*capMaskST.xy+capMaskST.zw).r;
-    mask=saturate(lerp(mask,1-mask,capMasking.y)+capMasking.x);
+    mask=knitPattern.z>0?1:saturate(lerp(mask,1-mask,capMasking.y)+capMasking.x);
     return lerp(lit,lerp(lit*sampleColor,lit+sampleColor,cap.y),mask*cap.x);
 }
 bool facePaint(int kind){
@@ -175,6 +178,37 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
     if(kind!=6 && any(texST!=float4(1,1,0,0)))baseUV=frac(baseUV);
     if(any(maskST!=float4(1,1,0,0)))maskUV=frac(maskUV);
     float4 t=baseMap.Sample(tex,baseUV);
+    if(knitPattern.z>0){
+        // The authored pattern and denier tint the yarn, while Maintex.a
+        // alone defines the boundary of this additional material pass.
+        if(layers.y<0)t=overMap.Sample(overSampler,uv);
+        float alpha=t.a*properties.y;
+        clip(alpha-.003);
+        float3 geom=normalize(normal),eye=normalize(camera.xyz-world);
+        float3 normalTex=materialNormal(geom,tangent,world,uv);
+        float edge=1-saturate(abs(dot(normalTex,eye)));
+        float density=pow(max(edge,.0001),max(knitSkin.a,.001));
+        float mask=capMask.Sample(capMaskSampler,uv*capMaskST.xy+capMaskST.zw).r;
+        density+=(1-mask)*knitTint.a;
+        float3 pattern=knitPattern.x*detailMap.Sample(detailSampler,uv*knitScale.x*detailST.xy+detailST.zw).rgb;
+        pattern+=knitPattern.y*rampMap.Sample(rampSampler,uv*knitScale.yz*rampST.xy+rampST.zw).rgb;
+        float3 cloth=lerp(knitSkin.rgb,knitTint.rgb,saturate(lerp(density,1,pattern)));
+        // Exported textile color charts use the same transfer as the
+        // garment underneath. Leave density, patterns and alpha linear.
+        float3 albedo=cloth*(style.w>0?linearColor(t.rgb):t.rgb)*color.rgb;
+        if(layers.y>0){
+            float4 artwork=overMap.Sample(overSampler,uv);
+            albedo=lerp(albedo,artwork.rgb,artwork.a);
+        }
+        if(skinAndView.w==1)return float4(albedo,alpha);
+        if(skinAndView.w==2)return float4(.5+.5*normalTex,alpha);
+        if(skinAndView.w==3)return float4(mask.xxx,alpha);
+        float nl=saturate(dot(normalTex,float3(0,.64278761,.76604444)));
+        float3 lit=albedo+knitLight.rgb*knitLight.w*pow(nl,knitScale.w);
+        lit+=knitRim.rgb*knitRim.w*pow(edge,finish.x);
+        if(cap.x>0)lit=matcapLight(lit,geom,normalTex,tangent,world,uv);
+        return float4(saturate(lit*camera.w),alpha);
+    }
     if(style.x==3){
         float4 overlay=overMap.Sample(overSampler,uv);
         if(layers.y<0)t=overlay;

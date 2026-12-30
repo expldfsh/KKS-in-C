@@ -249,6 +249,12 @@ int main(int argc,char **argv){
             for(int i=0;i<a.ns;i++){
                 Surface *item=a.surfaces+i;
                 if(!item->hosiery)continue;
+                if(item->knit.enabled){
+                    item->knit.denier=0;
+                    item->knit.pattern=item->knit.pattern2=item->knit.highlight=item->cap.amount=0;
+                    layers++;
+                    continue;
+                }
                 if(item->cap.uts && item->fx[FX_CAP].pixels){
                     item->cap.amount=0;
                     layers++;

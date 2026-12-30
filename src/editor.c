@@ -112,7 +112,7 @@ ShaderKind shader_kind(Bytes name){
     if(eq(name,"Shader Forge/main_alpha") || eq(name,"Shader Forge/main_item_studio_alpha") ||
        eq(name,"xukmi/MainAlphaPlus") || eq(name,"xukmi/MainAlphaPlusTess") ||
        eq(name,"xukmi/MainItemStudioAlphaPlus") || eq(name,"Koikano/main_clothes_alpha") ||
-       eq(name,"KKUTSalpha"))return SHADER_ALPHA;
+       eq(name,"KKUTSalpha") || eq(name,"Rinfu/StockingShader"))return SHADER_ALPHA;
     if(eq(name,"Shader Forge/main_opaque") || eq(name,"Shader Forge/main_opaque2") ||
        eq(name,"xukmi/MainOpaquePlus") || eq(name,"xukmi/MainOpaquePlusTess") ||
        eq(name,"Koikano/main_clothes_opaque") || eq(name,"IBL_Shader"))return SHADER_OPAQUE;
@@ -124,6 +124,26 @@ ShaderKind shader_kind(Bytes name){
        eq(name,"Shader Forge/main_item_emission") || eq(name,"xukmi/MainItemPlus") || eq(name,"Koikano/main_clothes_item") ||
        eq(name,"KKUTSitem") || eq(name,"KKUTSclothes") || eq(name,"KKUTS"))return SHADER_BASE;
     return SHADER_OTHER;
+}
+// This family uses different property names, including the case of
+// Maintex. Old properties often survive a shader change on a copy.
+static bool stocking_property(Surface *s,Bytes key,float x){
+    Stocking *k=&s->knit;
+    if(eq(key,"Denier"))k->denier=clampf(x,-.8f,1);
+    else if(eq(key,"DenierMaskPower"))k->mask=clampf(x,0,1);
+    else if(eq(key,"Pattern1Power"))k->pattern=clampf(x,-2,2);
+    else if(eq(key,"Pattern1Scale"))k->scale=clampf(x,0,64);
+    else if(eq(key,"Pattern2Power"))k->pattern2=clampf(x,-1,1);
+    else if(eq(key,"Pattern2X"))k->repeat_x=clampf(x,0,64);
+    else if(eq(key,"Patter2Y"))k->repeat_y=clampf(x,0,64);
+    else if(eq(key,"HighlightPower"))k->exponent=clampf(x,.01f,64);
+    else if(eq(key,"HighlightIntensity"))k->highlight=clampf(x,0,2);
+    else if(eq(key,"MatcapIntensity"))s->cap.amount=clampf(x,0,10);
+    else if(eq(key,"NormalIntensity"))s->rim_power=clampf(x,.01f,64);
+    else if(eq(key,"RimV"))k->rim=clampf(x,0,1);
+    else if(eq(key,"Alpha"))s->opacity=clampf(x,0,1);
+    else return false;
+    return true;
 }
 static bool cap_property(Surface *s,Bytes key,float x){
     MatCap *m=&s->cap;
@@ -151,6 +171,7 @@ static bool property(Surface *s,Bytes key,Value value){
         if(end==buf || *end)return false;
     }
     if(!isfinite(x))return false;
+    if(s->knit.enabled)return stocking_property(s,key,x);
     if(s->cap.uts && cap_property(s,key,x))return true;
     if(eq(key,"Glossiness"))s->gloss=clampf(x,0,1);
     else if(eq(key,"EmissionPower"))s->emission=clampf(x,0,4);
@@ -252,8 +273,10 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
             Value name=member(row,"ShaderName");
             if(name.kind==TEXT){
                 ShaderKind shader=shader_kind(name.raw);
-                if(s->kind==CLOTH || s->kind==ACCESSORY)
+                if(s->kind==CLOTH || s->kind==ACCESSORY){
                     s->cap.uts=eq(name.raw,"KKUTSalpha");
+                    s->knit.enabled=eq(name.raw,"Rinfu/StockingShader");
+                }
                 if(!face_line(s->kind) || shader==SHADER_ALPHA || shader==SHADER_BASE)
                     s->shader=shader;
             }
@@ -265,6 +288,13 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
     s->hosiery=s->category==110 || !strncmp(s->name,"o_panst_",8) ||
         eq(material,"panst") || eq(material,"panst_bt");
     if(s->shader==SHADER_IBL_ALPHA){s->parallax=.002f;s->occlusion=1;}
+    if(s->knit.enabled){
+        s->hosiery=true;
+        s->knit=(Stocking){.enabled=true,.pattern=1,.scale=4,.repeat_x=1,.repeat_y=1,
+            .exponent=1,.rim=1,.skin={.6f,.5f,.5f},.tint={.06f,.06f,.06f},.light=ONE};
+        s->cap=(MatCap){.tint={.5f,.5f,.5f},.normal=1,.add=1};
+        s->colors[0]=ONE;s->rim_power=8;
+    }
     if(s->cap.uts){
         s->cap.tint=ONE;
         s->cap.base_normal=1;
@@ -276,6 +306,13 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
         if(!matches(row,type,slot,e->standalone?-1:a->slot) || !same(member(row,"MaterialName").raw,material))continue;
         Bytes key=member(row,"Property").raw;
         int channel=eq(key,"Color")?0:eq(key,"Color2")?1:eq(key,"Color3")?2:-1;
+        if(s->knit.enabled){
+            V3 *dst=eq(key,"SkinColor")?&s->knit.skin:eq(key,"StockingColorTint")?&s->knit.tint:
+                eq(key,"HighlightColor")?&s->knit.light:eq(key,"RimColor")?&s->knit.edge:
+                eq(key,"MatcapColor")?&s->cap.tint:eq(key,"Color")?s->colors:NULL;
+            if(dst){*dst=vector(member(row,"Value"),*dst);a->edited++;}
+            continue;
+        }
         if(eq(key,"ShadowColor") || eq(key,"shadowcolor")){
             s->shadow=v4(vector(member(row,"Value"),ONE),1);a->edited++;
         }else if(eq(key,"1st_ShadeColor") || eq(key,"2nd_ShadeColor")){
@@ -312,6 +349,13 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
             if(eq(key,"Set_MatcapMask"))extra=FX_CAP_MASK;
             if(eq(key,"NormalMapForMatCap"))extra=FX_CAP_NORMAL;
         }
+        if(s->knit.enabled){
+            // The ordinary ramp and detail slots are unused by this shader.
+            extra=eq(key,"Normalmap")?FX_NORMAL:eq(key,"Pattern1Tex")?FX_DETAIL:
+                eq(key,"Pattern2Tex")?FX_RAMP:eq(key,"DenierMask")?FX_CAP_MASK:
+                eq(key,"Matcap")?FX_CAP:-1;
+            if(extra<0 && !eq(key,"Maintex"))continue;
+        }
         if(extra>=0){
             V4 *st=s->fx_uv+extra;
             bool uv=pair(member(row,"Scale"),&st->x,&st->y);
@@ -320,7 +364,7 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
             if(png.kind==BIN)s->requested[extra]=png.raw;
             continue;
         }
-        Image *map=eq(key,"MainTex")?&s->tex:eq(key,"ColorMask") && s->kind!=FACE?&s->mask:NULL;
+        Image *map=(s->knit.enabled || eq(key,"MainTex"))?&s->tex:eq(key,"ColorMask") && s->kind!=FACE?&s->mask:NULL;
         if(map){
             V4 *transform=map==&s->tex?&s->uv:&s->mask_uv;
             bool scale=pair(member(row,"Scale"),&transform->x,&transform->y);
@@ -372,7 +416,7 @@ void load_details(Actor *a){
         Surface *s=a->surfaces+i;
         Bytes data=s->requested[k];
         s->requested[k]=(Bytes){0};
-        if(k>=FX_CAP && s->cap.amount<=0)continue;
+        if(k>=FX_CAP && s->cap.amount<=0 && !(s->knit.enabled && k==FX_CAP_MASK))continue;
         if(k==FX_CAP_NORMAL && s->cap.normal<=0)continue;
         if(!data.n)continue;
         if(install_layer(a,&s->fx[k],data,true,true)){

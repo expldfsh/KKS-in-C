@@ -470,6 +470,7 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
         V3 gaze=a->eye_look;
         if(s->kind==IRIS && strstr(s->name,"_R"))gaze.x=gaze.z;
         const MatCap *cap=&s->cap;
+        const Stocking *k=&s->knit;
         V4 settings[]={v4(s->colors[0],(float)s->kind),v4(s->colors[1],images[0]!=NULL),v4(s->colors[2],images[1]?(s->kind==BODY && (a->partial&1)?2.f:1.f):0),v4(eye,cam.light),
             {(float)(images[2]!=NULL),s->replace?-1.f:(float)(images[3]!=NULL),(float)s->lens,(float)s->hosiery},s->uv,s->mask_uv,
             {s->cutoff,s->opacity,s->gloss,s->rim},
@@ -485,7 +486,11 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
             {images[MAP_CAP]?cap->amount:0,cap->add,cap->zoom,cap->blur},
             {cap->mask_bias,cap->inverse,cap->normal,cap->uts?cap->base_normal:1},
             v4(cap->tint,cap->alpha_bias),v4(forward,(float)cap->encoding),
-            s->fx_uv[FX_CAP],s->fx_uv[FX_CAP_MASK],s->fx_uv[FX_CAP_NORMAL]};
+            s->fx_uv[FX_CAP],s->fx_uv[FX_CAP_MASK],s->fx_uv[FX_CAP_NORMAL],
+            v4(k->skin,k->enabled?1-k->denier:0),v4(k->tint,k->mask),
+            v4(k->light,k->highlight),v4(k->edge,k->rim),
+            {k->scale,k->repeat_x,k->repeat_y,k->exponent},
+            {images[MAP_DETAIL]?k->pattern:0,images[MAP_RAMP]?k->pattern2:0,(float)k->enabled,0}};
         SDL_PushGPUFragmentUniformData(cmd,0,settings,sizeof(settings));
         SDL_DrawGPUIndexedPrimitives(pass,s->mesh.ni,1,order[j].ii,order[j].vi,0);
     }
