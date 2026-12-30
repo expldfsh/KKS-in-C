@@ -52,8 +52,7 @@ static void refresh_visibility(Actor *a){
         Surface *s=a->surfaces+i;
         if(s->kind==ACCESSORY && !s->hidden && s->hide_hair){hide=true;break;}
     }
-    // Resolve coverage before enabling interaction, including on the first
-    // load. Hidden strands must not intercept a brush aimed at the new hair.
+    // Only visible meshes should drive secondary motion.
     for(int i=0;i<a->nb;i++)a->bones[i].weighted=false;
     for(int i=0;i<a->ns;i++){
         Surface *s=a->surfaces+i;
@@ -83,6 +82,7 @@ static bool join(Actor *a,Prefab *p,int parent,bool shared,int *map,int kind){
     // The Studio head is a separate rig. Custom meshes supply the bind
     // pose for matching joints and can add their own extra controls.
     // Never bind to a namesake in the body, another renderer or garment.
+    int rig=kind==ACCESSORY && !shared?body_armature(p):-1;
     int head=kind==FACE?bone(a,"p_cf_head_bone"):-1,stop=a->nb;
     for(int i=0;i<p->count;i++){
         Joint *j=p->j+i;
@@ -95,7 +95,8 @@ static bool join(Actor *a,Prefab *p,int parent,bool shared,int *map,int kind){
                 continue;
             }
         }
-        int index=shared?bone(a,j->name):-1;
+        if(rig>=0 && i>rig && j->depth<=p->j[rig].depth)rig=-1;
+        int index=shared || (rig>=0 && i>=rig)?bone(a,j->name):-1;
         if(index>=0 && index<a->base){
             // The animation rig contains zeroed deformation pivots. The body
             // prefab supplies their bind transforms, shared by the outfit.

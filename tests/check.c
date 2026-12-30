@@ -330,6 +330,16 @@ int main(int argc, char **argv) {
     assert(clothing_layer(201)==0 && clothing_layer(212)==0 && clothing_layer(126)<0);
     assert(clothing_variant("n_panst_b") && !clothing_variant("n_panst_a"));
     assert(!clothing_variant("n_panst_band") && !clothing_variant("o_panst_00_b"));
+    {
+        Joint joints[]={{.name="prop",.parent=-1},{.name="cf_j_root",.parent=0},
+                        {.name="cf_n_height",.parent=1},{.name="cf_j_hips",.parent=2}};
+        Prefab p={.j=joints,.count=4};
+        assert(body_armature(&p)==1);
+        joints[2].parent=0;
+        assert(body_armature(&p)<0);
+        joints[2].parent=1;joints[3].parent=1;
+        assert(body_armature(&p)<0);
+    }
     assert(clothing_variant("n_top_b") && clothing_variant("n_bot_c.001"));
     assert(clothing_variant("n_bot_b_extra") && !clothing_variant("n_bot_a"));
     assert(!clothing_variant("n_top_blouse") && !clothing_variant("n_bot_costume"));

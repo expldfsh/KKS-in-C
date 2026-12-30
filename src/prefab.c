@@ -59,6 +59,19 @@ static bool visit(Prefab *p,Object *t,int parent,int depth) {
         if(!visit(p,object(u,pointer(next_field(&children))),index,depth+1))return false;
     return true;
 }
+// Some accessory slots carry a complete body armature (e.g. gloves
+// and nails). Only its descendants share deformers with the character.
+// A matching leaf name on a rigid prop is not enough to opt in.
+int body_armature(const Prefab *p){
+    for(int i=2;i<p->count;i++){
+        if(strcmp(p->j[i].name,"cf_j_hips"))continue;
+        int height=p->j[i].parent;
+        if(height<1 || strcmp(p->j[height].name,"cf_n_height"))continue;
+        int root=p->j[height].parent;
+        if(root>=0 && !strcmp(p->j[root].name,"cf_j_root"))return root;
+    }
+    return -1;
+}
 bool prefab_read(Prefab *p,Unity *u,const char *name) {
     *p=(Prefab){.u=u};
     Object *go=find_asset(u,1,name);

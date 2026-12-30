@@ -19,6 +19,7 @@ typedef struct {
     int count,capacity;
 } Prefab;
 
+int body_armature(const Prefab *p);
 bool prefab_read(Prefab *p,Unity *u,const char *name);
 void prefab_free(Prefab *p);
 int joint_id(Prefab *p,int64_t id);
