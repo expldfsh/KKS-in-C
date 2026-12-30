@@ -467,6 +467,9 @@ bool correct_head(Actor *a,Bytes data){
     collar->shape.t.y=neck[1];
     collar->shape.r=angles(neck[3]*PI/180,0,0);
     face->shape.s=fs;
+    // The alternate rig also overrides the collider's 1.2 prefab scale.
+    // Keep it separate from both the rendered head and its facial controls.
+    hit_target(a,"head",ZERO,v(1.08f,1.08f,1.08f),0,false);
     return true;
 }
 void shape_read(Actor *a,Unity *u,const char *root,const char *curve_name,Value sliders,bool head){
