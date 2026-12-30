@@ -10,6 +10,23 @@ static int inspect_objects(const char *path,int type,int limit,int depth) {
         if(type && o->type->id!=type)continue;
         Bytes name=object_name(&u,o);
         printf("%d %.*s [%zu]\n",o->type->id,(int)name.n,name.p,o->size);
+        if(type==49 && depth==-3){
+            Bytes script=string(field(fields(&u,o),"m_Script"));
+            Value table=unpack(&script),keys=member(table,"lstKey"),rows=member(table,"dictList");
+            if(integer(member(table,"categoryNo"),-1)!=105 || rows.kind!=MAP)continue;
+            while(rows.count--){
+                int id=integer(unpack(&rows.raw),-1);
+                Value entry=unpack(&rows.raw),cols=keys;
+                printf("row %d",id);
+                while(cols.raw.n && entry.raw.n){
+                    Bytes key=unpack(&cols.raw).raw,val=unpack(&entry.raw).raw;
+                    if(eq(key,"MainData") || eq(key,"Coordinate") || eq(key,"Kind") || eq(key,"OverBodyMask"))
+                        printf(" %.*s",(int)val.n,val.p);
+                }
+                puts("");
+            }
+            continue;
+        }
         if(type==49 && depth==-2) {
             Bytes s=string(field(fields(&u,o),"m_Script"));
             Value table=unpack(&s),keys=member(table,"lstKey"),rows=member(table,"dictList");
