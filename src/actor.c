@@ -189,6 +189,7 @@ static void material(Build *ctx,Unity *u,Surface *s,Unity *owner,Object *mat,Val
             }else named_texture(&s->mask,u,ctx->mount,ctx->root,part,true,&ctx->a->cross_maps,&ctx->a->loose);
         }
     }
+    if(s->kind==EYESHADE)linked_map(ctx,u,owner,mat,&s->tex,"_MainTex");
     if(s->kind==HAIR || s->kind==CLOTH || s->kind==ACCESSORY){
         linked_map(ctx,u,owner,mat,&s->tex,"_MainTex");
         linked_map(ctx,u,owner,mat,&s->mask,"_ColorMask");
@@ -247,7 +248,7 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
             case HAIR:color=vector(member(spec,k==0?"baseColor":k==1?"startColor":"endColor"),v(.2f,.16f,.2f));break;
             case FACE:if(k==2)color=vector(member(spec,"lipLineColor"),v(.49f,.24f,.21f));break;
             case NOSE:color=v(.43f,.23f,.19f);break;
-            case WHITE:color=ONE;break;
+            case WHITE:case EYESHADE:color=ONE;break;
             case IRIS:color=vector(member(item(member(spec,"pupil"),strstr(s->name,"_R")?1:0),"baseColor"),v(.25f,.3f,.4f));break;
             case EYELINE:case BROW:color=vector(member(spec,style==BROW?"eyebrowColor":"eyelineColor"),v(.15f,.1f,.1f));break;
             case CLOTH:color=vector(member(item(member(spec,"colorInfo"),k),"baseColor"),v(.4f,.4f,.5f));break;
@@ -267,7 +268,7 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
     bool decal=kind==ACCESSORY && !s->edited && !s->lens &&
         !s->tex.pixels && (m.ni<=12 || !SDL_strcasecmp(s->name,"O_nosetama"));
     if(!show || s->opacity<=0)ctx->filtered++;
-    if(!show || decal || s->opacity<=0 || (style==NOSE && !s->tex.pixels)){
+    if(!show || decal || s->opacity<=0 || ((style==NOSE || style==EYESHADE) && !s->tex.pixels)){
         for(int k=0;k<MAP_COUNT;k++)release_map(a,surface_map(s,k));
         mesh_free(&s->mesh);a->ns--;
         if(decal && show && s->opacity>0)missing(a,part?part->category:0,part?part->id:0,ctx->part_guid,"缺失贴花纹理");
@@ -359,6 +360,17 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
         Array materials=array(field(fields(u,j->renderer),"m_Materials"));
         bool split=(kind==ACCESSORY || kind==CLOTH || kind==HAIR) &&
             m.submeshes>1 && m.submeshes<=64 && m.submeshes==materials.n && a->ns+materials.n<=512;
+        // Unity can submit a second material over the last submesh. Upper
+        // eyelashes use this for an independently painted shadow layer.
+        if(style==EYELINE && m.submeshes==1 && materials.n==2 && a->ns<511){
+            Mesh extra={0};
+            bool shadow=mesh_part(&extra,&m,0,1);
+            if(!append_surface(ctx,u,j,kind,style,spec,part,m,element(materials,0),false)){
+                mesh_free(&extra);break;
+            }
+            if(shadow && !append_surface(ctx,u,j,kind,EYESHADE,spec,part,extra,element(materials,1),true))break;
+            continue;
+        }
         if(!split){
             if(!append_surface(ctx,u,j,kind,style,spec,part,m,element(materials,0),false))break;
             continue;

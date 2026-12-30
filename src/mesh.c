@@ -8,8 +8,8 @@ void mesh_free(Mesh *m) {
 // several draws, each with its own lifetime and its own material.
 bool mesh_part(Mesh *out,const Mesh *m,int first,int end){
     *out=(Mesh){0};
-    if(!m->ends || first<0 || end<=first || end>m->submeshes || m->nv<=0 || m->nb<=0)return false;
-    int start=first?m->ends[first-1]:0,stop=m->ends[end-1];
+    if((!m->ends && m->submeshes!=1) || first<0 || end<=first || end>m->submeshes || m->nv<=0 || m->nb<=0)return false;
+    int start=first?m->ends[first-1]:0,stop=m->ends?m->ends[end-1]:m->ni;
     if(start<0 || stop<=start || stop>m->ni || start%3 || stop%3)return false;
     uint32_t *remap=calloc(m->nv,sizeof(uint32_t));
     if(!remap)return false;
@@ -308,7 +308,7 @@ void repair_normals(Mesh *m){
 // Read only the neutral blink channel. The same mesh may carry dozens
 // of unrelated mouth and expression channels. Validate the entire sparse
 // frame before applying it, including the vertex indices supplied by mods.
-static bool blink_frame(Mesh *m,Field shape,Array deltas){
+static bool blink_frame(Mesh *m,Field shape,Array deltas,bool open){
     int start=number(field(shape,"firstVertex")),count=number(field(shape,"vertexCount"));
     if(start<0 || count<=0 || count>m->nv || start>deltas.n-count || deltas.stride!=40)return false;
     for(int i=0;i<count;i++){
@@ -320,7 +320,12 @@ static bool blink_frame(Mesh *m,Field shape,Array deltas){
     for(int i=0;i<count;i++){
         Field d=element(deltas,start+i);
         Vertex *v=m->vertices+number(field(d,"index"));
-        load_raw(field(d,"vertex"),&v->blink,sizeof(v->blink));
+        V3 delta;
+        load_raw(field(d,"vertex"),&delta,sizeof(delta));
+        if(open){
+            v->pos=add(v->pos,delta);
+            v->blink=sub(v->blink,delta);
+        }else v->blink=delta;
     }
     return true;
 }
@@ -328,18 +333,23 @@ bool read_blink(Mesh *m,Field mesh){
     Field f=field(mesh,"m_Shapes");
     Array channels=array(field(f,"channels")),frames=array(field(f,"shapes"));
     if(channels.n>512 || frames.n>2048)return false;
+    int closed=-1,open=-1;
     while(channels.n){
         Field c=next_field(&channels);
         char name[128];
         if(!copy_text(name,sizeof(name),string(field(c,"name"))) ||
            (strncmp(name,"eye_",4) && strncmp(name,"mayuge.",7)))continue;
         size_t n=strlen(name);
-        if(n<7 || strcmp(name+n-7,"_def_cl") || number(field(c,"frameCount"))!=1)continue;
+        if(n<7 || number(field(c,"frameCount"))!=1)continue;
         int index=number(field(c,"frameIndex"));
-        if(index<0 || index>=frames.n)return false;
-        return blink_frame(m,element(frames,index),array(field(f,"vertices")));
+        if(index<0 || index>=frames.n)continue;
+        if(!strcmp(name+n-7,"_def_cl"))closed=index;
+        if(!strcmp(name+n-7,"_def_op"))open=index;
     }
-    return false;
+    Array deltas=array(field(f,"vertices"));
+    if(closed<0 || !blink_frame(m,element(frames,closed),deltas,false))return false;
+    if(open>=0)blink_frame(m,element(frames,open),deltas,true);
+    return true;
 }
 bool mesh_read(Mesh *m,Prefab *p,int node){
     *m=(Mesh){0};

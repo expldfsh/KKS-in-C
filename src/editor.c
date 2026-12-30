@@ -144,6 +144,7 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
             a->edited++;return false;
         }
     }
+    if(s->kind==EYESHADE)s->shader=SHADER_ALPHA;
     if(s->kind==CLOTH || s->kind==ACCESSORY || s->kind==HAIR){
         list=e->shaders;
         for(int i=0;list.raw.n && i<4096;i++){

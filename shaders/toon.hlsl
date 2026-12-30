@@ -124,6 +124,9 @@ float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
             if(trim.w>0)albedo=lerp(1,color.rgb,m.r)*lerp(1,secondary.rgb,m.g)*lerp(1,trim.rgb,m.b);
             albedo*=t.rgb;
         }
+    }else if(kind==10){
+        albedo*=t.rgb;
+        tone=1;
     }else if(kind==9){
         clip(t.a-.37);
         tone=1;

@@ -5,7 +5,7 @@
 #include <SDL3/SDL_atomic.h>
 
 typedef enum { SHADER_BASE, SHADER_HAIR, SHADER_ALPHA, SHADER_IBL_ALPHA, SHADER_OPAQUE, SHADER_OTHER } ShaderKind;
-enum { BODY, FACE, HAIR, CLOTH, EYELINE, WHITE, IRIS, BROW, ACCESSORY, NOSE };
+enum { BODY, FACE, HAIR, CLOTH, EYELINE, WHITE, IRIS, BROW, ACCESSORY, NOSE, EYESHADE };
 typedef struct {
     float damping,elasticity,stiffness,inertia,weight,radius;
     int axis;
