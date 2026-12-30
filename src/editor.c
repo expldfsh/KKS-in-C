@@ -68,6 +68,8 @@ static bool property(Surface *s,Bytes key,Value value){
     if(!isfinite(x))return false;
     if(eq(key,"Glossiness"))s->gloss=clampf(x,0,1);
     else if(eq(key,"Metallic"))s->metallic=clampf(x,0,1);
+    else if(eq(key,"DetailRLineR"))s->detail_strength=clampf(x,0,2);
+    else if(eq(key,"ShadowExtendAnother"))s->shadow_edge=clampf(x,0,1);
     else if(eq(key,"NormalScale"))s->normal_scale=clampf(x,0,4);
     else if(eq(key,"rimV"))s->rim=clampf(x*.07f,0,.24f);
     else if(eq(key,"LineWidthS"))s->outline=clampf(x,0,3);
@@ -88,7 +90,7 @@ void release_map(Actor *a,Image *map){
     }
     *map=(Image){0};
 }
-static bool install_layer(Actor *a,Image *dst,Bytes data,bool mask,bool portrait){
+static bool install_layer(Actor *a,Image *dst,Bytes data,bool mask,bool use_reserve){
     for(int i=0;i<a->ns;i++)for(int k=0;k<MAP_COUNT;k++){
         Image *prior=surface_map(a->surfaces+i,k);
         ImageRef *ref=prior->ref;
@@ -103,7 +105,7 @@ static bool install_layer(Actor *a,Image *dst,Bytes data,bool mask,bool portrait
     }
     // Leave space for skin and eye overlays, which arrive after the outfit.
     size_t limit=a->texture_limit;
-    if(!portrait)limit-=limit/8;
+    if(!use_reserve)limit-=limit/8;
     size_t replaced=dst->ref && dst->ref->users>1?0:dst->size;
     if(replaced>a->texture_bytes)return false;
     size_t used=a->texture_bytes-replaced;
@@ -112,8 +114,8 @@ static bool install_layer(Actor *a,Image *dst,Bytes data,bool mask,bool portrait
     if(!image_png(&img,data,true))return false;
     size_t original=img.size,budget=limit-used;
     if(original>budget && budget<(64u<<10)){free(img.pixels);return false;}
-    if(!portrait && budget<limit/4)budget=SDL_min(budget,16u<<20);
-    if(!portrait && limit-used<limit/16)budget=SDL_min(budget,4u<<20);
+    if(!use_reserve && budget<limit/4)budget=SDL_min(budget,16u<<20);
+    if(!use_reserve && limit-used<limit/16)budget=SDL_min(budget,4u<<20);
     int w=img.w,h=img.h;
     if(!fit_rgba(&img,budget,mask) || !(img.ref=malloc(sizeof(*img.ref)))){
         free(img.pixels);return false;
@@ -157,7 +159,11 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
         if(!matches(row,type,slot,e->standalone?-1:a->slot) || !same(member(row,"MaterialName").raw,material))continue;
         Bytes key=member(row,"Property").raw;
         int channel=eq(key,"Color")?0:eq(key,"Color2")?1:eq(key,"Color3")?2:-1;
-        if(channel>=0){
+        if(eq(key,"ShadowColor") || eq(key,"shadowcolor")){
+            s->shadow=v4(vector(member(row,"Value"),ONE),1);a->edited++;
+        }else if(eq(key,"LineColor")){
+            s->line=v4(vector(member(row,"Value"),ZERO),1);a->edited++;
+        }else if(channel>=0){
             if(channel==0){
                 color_set=true;
                 Value alpha=item(member(row,"Value"),3);
@@ -179,6 +185,15 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
         if(!matches(row,type,slot,e->standalone?-1:a->slot) || !same(member(row,"MaterialName").raw,material))continue;
         Bytes key=member(row,"Property").raw;
         int id=integer(member(row,"TexID"),-1);
+        int extra=eq(key,"NormalMap")?0:eq(key,"NormalMap2")?1:eq(key,"DetailMask")?2:eq(key,"AnotherRamp")?3:-1;
+        if(extra>=0){
+            V4 *st=s->fx_uv+extra;
+            bool uv=pair(member(row,"Scale"),&st->x,&st->y);
+            if(pair(member(row,"Offset"),&st->z,&st->w) || uv)a->uv_edits++;
+            Value png=id<0?(Value){0}:map_index(e->images,id);
+            if(png.kind==BIN)s->requested[extra]=png.raw;
+            continue;
+        }
         Image *map=eq(key,"MainTex")?&s->tex:eq(key,"ColorMask") && s->kind!=FACE?&s->mask:NULL;
         if(map){
             V4 *transform=map==&s->tex?&s->uv:&s->mask_uv;
@@ -199,6 +214,34 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
     if(s->edited && !color_set && !s->mask.pixels && (s->kind==CLOTH || s->kind==ACCESSORY))
         s->colors[0]=ONE;
     return true;
+}
+
+// Queue secondary maps until after the skin, clothing and face have their
+// base layers. These borrowed ranges never survive assembly.
+static int normal_encoding(const Image *map){
+    if(!map->pixels || map->format!=4)return 1;
+    int count=map->w*map->h,step=SDL_max(1,count/1024);
+    int replicated=0,alpha=0,samples=0,green=0;
+    for(int i=0;i<count;i+=step){
+        const uint8_t *p=map->pixels+i*4;
+        samples++;replicated+=abs(p[0]-p[1])<=2 && abs(p[1]-p[2])<=2;
+        alpha+=p[3]<250;green+=p[1];
+    }
+    if(alpha*2<samples || replicated*5<samples*4)return 1;
+    return green>samples*160?3:2;
+}
+void load_details(Actor *a){
+    // Small ramps first. A large detail mask must not displace them.
+    for(int k=3;k>=0;k--)for(int i=0;i<a->ns;i++){
+        Surface *s=a->surfaces+i;
+        Bytes data=s->requested[k];
+        s->requested[k]=(Bytes){0};
+        if(!data.n)continue;
+        if(install_layer(a,&s->fx[k],data,true,true)){
+            if(k<2)s->encoding[k]=normal_encoding(&s->fx[k]);
+            a->edited++;
+        }else a->ignored++;
+    }
 }
 
 static void layer(Actor *a,Surface *s,Value store,Value map,int key,bool over){

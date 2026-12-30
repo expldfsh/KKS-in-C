@@ -170,7 +170,27 @@ int main(int argc,char **argv){
     if(argc>8){cam.target=add(column(a.bones[bone(&a,"cf_j_head")].world,3),v(0,.087f,0));cam.distance=.85f;}
     SDL_Surface *s=SDL_CreateSurface(640,880,SDL_PIXELFORMAT_RGBA32);
     if(s && render_frame(&r,&a,cam,s->pixels,640,880)){
-        if(!strcmp(argv[4],"maps")){
+        if(!strcmp(argv[4],"channels")){
+            // Switch off one bound texture family at a time on the same pose.
+            Uint32 *plain=malloc(640*880*4);
+            int pixels=0;
+            for(int k=MAP_NORMAL;plain && k<MAP_COUNT;k++){
+                SDL_GPUTexture *saved[512]={0};
+                int bindings=0,changed=0;
+                for(int i=0;i<a.ns;i++){
+                    SDL_GPUTexture **slot=r.model.images+i*MAP_COUNT+k;
+                    saved[i]=*slot;bindings+=*slot!=NULL;*slot=NULL;
+                }
+                bool rendered=render_frame(&r,&a,cam,plain,640,880);
+                for(int i=0;i<a.ns;i++)r.model.images[i*MAP_COUNT+k]=saved[i];
+                if(!rendered){pixels=0;break;}
+                for(int i=0;i<640*880;i++)changed+=((Uint32*)s->pixels)[i]!=plain[i];
+                printf("channel=%d bindings=%d changed=%d\n",k,bindings,changed);
+                pixels+=changed;
+            }
+            if(pixels)result=0;
+            free(plain);
+        }else if(!strcmp(argv[4],"maps")){
             // Compare identical poses with and without each class of KCOX
             // data. Keep both renders in memory and report pixel counts only.
             SDL_Surface *plain=SDL_CreateSurface(640,880,SDL_PIXELFORMAT_RGBA32);

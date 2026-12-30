@@ -56,7 +56,7 @@ static SDL_GPUShader *shader(Render *r,bool vertex){
         .code_size=vertex?(spv?sizeof(skin_spv):sizeof(skin_dxil)):(spv?sizeof(toon_spv):sizeof(toon_dxil)),
         .format=spv?SDL_GPU_SHADERFORMAT_SPIRV:SDL_GPU_SHADERFORMAT_DXIL,
         .entrypoint="main",.stage=vertex?SDL_GPU_SHADERSTAGE_VERTEX:SDL_GPU_SHADERSTAGE_FRAGMENT,
-        .num_storage_buffers=vertex?1:0,.num_samplers=vertex?0:4,.num_uniform_buffers=1
+        .num_storage_buffers=vertex?1:0,.num_samplers=vertex?0:MAP_COUNT,.num_uniform_buffers=1
     };
     return SDL_CreateGPUShader(r->gpu,&info);
 }
@@ -374,7 +374,10 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
         V4 settings[]={v4(s->colors[0],(float)s->kind),v4(s->colors[1],images[0]!=NULL),v4(s->colors[2],images[1]!=NULL),v4(eye,cam.light),
             {(float)(images[2]!=NULL),s->replace?-1.f:(float)(images[3]!=NULL),(float)s->lens,cam.outline?s->outline:0},s->uv,s->mask_uv,
             {s->cutoff,s->opacity,s->gloss,s->rim},
-            {(float)s->shader,s->metallic,s->normal_scale,(float)s->edited}};
+            {(float)s->shader,s->metallic,s->normal_scale,(float)s->edited},
+            {images[MAP_NORMAL]?(float)s->encoding[0]:0,images[MAP_NORMAL2]?(float)s->encoding[1]:0,
+                images[MAP_DETAIL]?s->detail_strength:0,images[MAP_RAMP]?1.f+s->shadow_edge:0},
+            s->fx_uv[0],s->fx_uv[1],s->fx_uv[2],s->fx_uv[3],s->shadow,s->line};
         SDL_PushGPUFragmentUniformData(cmd,0,settings,sizeof(settings));
         SDL_DrawGPUIndexedPrimitives(pass,s->mesh.ni,1,ii,vi,0);
         vi+=s->mesh.nv;ii+=s->mesh.ni;

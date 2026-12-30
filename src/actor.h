@@ -33,7 +33,11 @@ typedef struct {
     V4 uv,mask_uv;
     ShaderKind shader;
     float cutoff,opacity,gloss,rim,outline,crown,metallic,normal_scale;
-    Image tex,mask,under,over;
+    Image tex,mask,under,over,fx[4];
+    V4 fx_uv[4],shadow,line;
+    Bytes requested[4];
+    int encoding[2];
+    float detail_strength,shadow_edge;
     bool edited,lens,hidden,clothes_map,replace;
     int accessory,category;
 } Surface;
@@ -41,10 +45,10 @@ typedef struct {
 static inline bool blended(const Surface *s){
     return s->lens || s->opacity<1 || s->shader==SHADER_ALPHA || s->shader==SHADER_IBL_ALPHA;
 }
-enum { MAP_MAIN,MAP_MASK,MAP_UNDER,MAP_OVER,MAP_COUNT };
+enum { MAP_MAIN,MAP_MASK,MAP_UNDER,MAP_OVER,MAP_NORMAL,MAP_NORMAL2,MAP_DETAIL,MAP_RAMP,MAP_COUNT };
 static inline Image *surface_map(Surface *s,int k){
     Image *maps[]={&s->tex,&s->mask,&s->under,&s->over};
-    return maps[k];
+    return k<MAP_NORMAL?maps[k]:&s->fx[k-MAP_NORMAL];
 }
 enum { LAYER_COUNT=9, ALL_LAYERS=0x17f }; // Skip indoor shoes (7).
 typedef struct {unsigned half,off;} Wear;

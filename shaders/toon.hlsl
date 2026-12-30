@@ -6,10 +6,48 @@ Texture2D underMap:register(t2,space2);
 SamplerState underSampler:register(s2,space2);
 Texture2D overMap:register(t3,space2);
 SamplerState overSampler:register(s3,space2);
+Texture2D normalMap:register(t4,space2);
+SamplerState normalSampler:register(s4,space2);
+Texture2D normal2Map:register(t5,space2);
+SamplerState normal2Sampler:register(s5,space2);
+Texture2D detailMap:register(t6,space2);
+SamplerState detailSampler:register(s6,space2);
+Texture2D rampMap:register(t7,space2);
+SamplerState rampSampler:register(s7,space2);
 cbuffer Material : register(b0,space3) {
     float4 color,secondary,trim;
     float4 camera,layers,texST,maskST,properties,style;
+    float4 channels,normalST,normal2ST,detailST,rampST,shadowTint,lineTint;
 };
+// Card exports can contain RGB tangent normals or an AG pair with a
+// replicated green channel. Only RGB passes through the export gamma curve.
+float2 slopes(float4 p,float encoding){
+    if(encoding==2)return float2(p.a,p.g)*2-1;
+    if(encoding==3)return float2(p.a,pow(abs(p.g),2.2))*2-1;
+    return p.rg*2-1;
+}
+float3 materialNormal(float3 n,float4 tangent,float3 world,float2 uv){
+    if(channels.x+channels.y==0)return n;
+    float2 xy=0;
+    if(channels.x>0)xy+=slopes(normalMap.Sample(normalSampler,uv*normalST.xy+normalST.zw),channels.x);
+    if(channels.y>0)xy+=slopes(normal2Map.Sample(normal2Sampler,uv*normal2ST.xy+normal2ST.zw),channels.y);
+    float3 t=tangent.xyz-dot(n,tangent.xyz)*n;
+    float handed=tangent.w;
+    if(abs(handed)<.5 || dot(t,t)<1e-10){
+        float2 ux=ddx(uv),uy=ddy(uv);
+        float3 px=ddx(world),py=ddy(world);
+        float det=ux.x*uy.y-ux.y*uy.x;
+        if(abs(det)<1e-13)return n;
+        t=(px*uy.y-py*ux.y)*sign(det);
+        t-=n*dot(n,t);
+        float3 b=(py*ux.x-px*uy.x)*sign(det);
+        handed=dot(cross(n,t),b)<0?-1:1;
+    }
+    if(dot(t,t)<1e-20)return n;
+    t=normalize(t);
+    xy*=style.z;
+    return normalize(t*xy.x+cross(n,t)*handed*xy.y+n*sqrt(max(.04,1-dot(xy,xy))));
+}
 float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOORD1,
             float3 bind:TEXCOORD2,float3 world:TEXCOORD3,float4 tangent:TEXCOORD4):SV_Target {
     int kind=(int)color.w;
@@ -33,6 +71,9 @@ float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
         if(layers.x>0)clip(under.r-properties.x);
     }else albedo=lerp(albedo,under.rgb,layers.x*under.a);
     float3 n=normalize(normal),eye=normalize(camera.xyz-world);
+    float4 detail=0;
+    if(channels.z>0)detail=detailMap.Sample(detailSampler,uv*detailST.xy+detailST.zw);
+    n=materialNormal(n,tangent,world,uv);
     float facing=saturate(abs(dot(n,eye)));
     if(layers.z>0){
         float edge=pow(1-facing,3);
@@ -91,9 +132,19 @@ float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
         albedo+=.85*(length(q-float2(-.13,.105))<.057);
         tone=1;
     }else if(kind==5)tone=1;
+    if(channels.w>0){
+        float2 rampUV=float2(saturate(.5*light+2-channels.w),.5);
+        float3 ramp=rampMap.Sample(rampSampler,rampUV*rampST.xy+rampST.zw).rgb;
+        tone=lerp(float3(.62,.55,.72),1,ramp);
+    }
+    if(shadowTint.a>0)tone*=lerp(shadowTint.rgb,1,shade);
+    // Detail red selects highlights. In skin atlases it marks the bridge of
+    // the nose and cheek glints, not a dye or a dark decal.
+    float glint=saturate(detail.r*channels.z);
     albedo=lerp(albedo,over.rgb,saturate(layers.y)*over.a);
     float rim=properties.w*(1-facing)*(kind<=3);
     float spec=properties.z*pow(saturate(dot(n,normalize(eye+float3(-.45,.65,.66)))),32)*.22;
+    spec+=glint*(kind<=1?.105:.22)*smoothstep(-.15,.45,light)*(.35+.65*facing);
     if(style.x==3){
         // Sheer fabrics reflect more at grazing angles. Use the map's
         // continuous coverage instead of the opaque garment threshold.
@@ -105,7 +156,7 @@ float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
     float3 lit=(albedo*tone+rim+spec)*camera.w;
     if(layers.w>0 && (kind<=3 || kind==8)){
         float edge=1-smoothstep(.015,max(.016,.23*layers.w),facing);
-        lit=lerp(lit,float3(.10,.08,.13),.75*edge);
+        lit=lerp(lit,lineTint.a>0?lineTint.rgb:float3(.10,.08,.13),.75*edge);
     }
     return float4(saturate(lit),alpha);
 }

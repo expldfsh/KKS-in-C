@@ -231,6 +231,8 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
     Surface *s=surfaces+a->ns++;
     *s=(Surface){.kind=style,.mesh=m,.uv={1,1,0,0},.mask_uv={1,1,0,0},
         .cutoff=style==HAIR?.4f:.48f,.opacity=1,.normal_scale=1,.rim=.07f,.outline=1,.accessory=ctx->accessory,.category=part?part->category:0};
+    s->detail_strength=1;s->shadow_edge=.5f;
+    for(int k=0;k<4;k++)s->fx_uv[k]=(V4){1,1,0,0};
     strcpy(s->name,j->name);
     Unity *owner;
     Object *mat=linked_object(ctx->mount,u,reference,&owner);
@@ -487,6 +489,7 @@ static bool build_actor(Build *job,Outfit *override){
     }
     if(a->garments)clothes_overlays(a,override?override->plugins:card->plugins,override?-1:a->slot);
     apply_overlays(a,card->plugins);
+    load_details(a);
     abmx(a,card->plugins);
     customize_pose(a);
     world_pose(a);

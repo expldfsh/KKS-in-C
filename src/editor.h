@@ -6,6 +6,7 @@ ShaderKind shader_kind(Bytes name);
 void release_map(Actor *a,Image *map);
 bool install_map(Actor *a,Image *dst,Bytes data,bool mask);
 void clothes_overlays(Actor *a,Value plugins,int outfit);
+void load_details(Actor *a);
 void apply_overlays(Actor *a,Value plugins);
 Editor editor_read(Value plugins,int outfit);
 bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,int slot);
