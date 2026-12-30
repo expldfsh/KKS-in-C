@@ -130,6 +130,18 @@ static int face_kind(const char *n,Value face,Value status) {
     if(strstr(n,"hitomi"))return strstr(n,"02")?IRIS:WHITE;
     return -1;
 }
+// A custom head can bake its liner and highlights into the same skinned
+// renderer as the face. These groups share expression deltas, not skin UV
+// overlays, color, opacity or the lip mask of the first material.
+static int face_group(Bytes material,bool secondary){
+    char name[128];
+    if(!copy_text(name,sizeof(name),material))return FACE;
+    if(SDL_strcasestr(name,"eyeline"))return SDL_strcasestr(name,"kage")?EYESHADE:EYELINE;
+    if(SDL_strcasestr(name,"mayuge"))return BROW;
+    if(SDL_strcasestr(name,"sirome"))return WHITE;
+    if(SDL_strcasestr(name,"tooth") || SDL_strcasestr(name,"tang"))return MOUTH;
+    return secondary?FACE_DETAIL:FACE;
+}
 typedef struct {
     const char *root;
     const Catalog *db;
@@ -245,7 +257,7 @@ static void material(Build *ctx,Unity *u,Surface *s,Unity *owner,Object *mat,Val
             }else named_texture(&s->mask,u,ctx->mount,ctx->root,part,true,&ctx->a->cross_maps,&ctx->a->loose);
         }
     }
-    if(s->kind==EYESHADE)linked_map(ctx,u,owner,mat,&s->tex,"_MainTex");
+    if(s->kind==EYESHADE || s->kind==FACE_DETAIL)linked_map(ctx,u,owner,mat,&s->tex,"_MainTex");
     if(s->kind==HAIR || s->kind==CLOTH || s->kind==ACCESSORY || s->kind==MOUTH){
         linked_map(ctx,u,owner,mat,&s->tex,"_MainTex");
         linked_map(ctx,u,owner,mat,&s->mask,"_ColorMask");
@@ -310,7 +322,7 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
             case FACE:if(k==2)color=vector(member(spec,"lipLineColor"),v(.49f,.24f,.21f));break;
             case NOSE:color=v(.43f,.23f,.19f);break;
             case WHITE:color=vector(member(spec,k?"whiteSubColor":"whiteBaseColor"),ONE);break;
-            case MOUTH:color=ONE;break;
+            case FACE_DETAIL:case MOUTH:color=ONE;break;
             case EYESHADE:color=a->skin;break;
             case IRIS:color=vector(member(item(member(spec,"pupil"),strstr(s->name,"_R")?1:0),k?"subColor":"baseColor"),v(.25f,.3f,.4f));break;
             case EYELINE:case BROW:color=vector(member(spec,style==BROW?"eyebrowColor":"eyelineColor"),v(.15f,.1f,.1f));break;
@@ -319,7 +331,7 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
         }
         s->colors[k]=color;
     }
-    if(style==MOUTH)mouth_colors(s,owner,mat);
+    if(style==MOUTH || style==FACE_DETAIL)mouth_colors(s,owner,mat);
     if(style==IRIS){
         s->uv=iris_uv(spec);
         Value x=member(spec,"pupilX"),y=member(spec,"pupilY"),tilt=item(member(spec,"shapeValueFace"),33);
@@ -350,7 +362,7 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
     bool decal=kind==ACCESSORY && !s->edited && !s->lens &&
         !s->tex.pixels && (m.ni<=12 || !SDL_strcasecmp(s->name,"O_nosetama"));
     if(!show || s->opacity<=0)ctx->filtered++;
-    if(!show || decal || s->opacity<=0 || ((style==NOSE || style==EYESHADE) && !s->tex.pixels)){
+    if(!show || decal || s->opacity<=0 || ((style==NOSE || style==EYESHADE || style==FACE_DETAIL) && !s->tex.pixels)){
         for(int k=0;k<MAP_COUNT;k++)release_map(a,surface_map(s,k));
         mesh_free(&s->mesh);a->ns--;
         if(decal && show && s->opacity>0)missing(a,part?part->category:0,part?part->id:0,ctx->part_guid,"缺失贴花纹理");
@@ -550,7 +562,7 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
             expression(ctx,controller,fields(j->mesh_source?j->mesh_source:u,j->mesh),j,style,&m);
         for(int k=0;k<m.nb;k++)m.bones[k].joint=map[m.bones[k].joint];
         Array materials=array(field(fields(u,j->renderer),"m_Materials"));
-        bool split=(kind==ACCESSORY || kind==CLOTH || kind==HAIR) &&
+        bool split=(kind==ACCESSORY || kind==CLOTH || kind==HAIR || style==FACE) &&
             m.submeshes>1 && m.submeshes<=64 && m.submeshes==materials.n && a->ns+materials.n<=512;
         // Unity can submit a second material over the last submesh. Upper
         // eyelashes use this for an independently painted shadow layer.
@@ -577,7 +589,13 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
                 missing(a,part?part->category:0,part?part->id:0,ctx->part_guid,"对象或网格不支持");
                 break;
             }
-            if(!append_surface(ctx,u,j,kind,style,spec,part,group,ref,first>0,(Bytes){0}))break;
+            int draw_style=style;
+            if(style==FACE){
+                Unity *owner=NULL;
+                Object *mat=linked_object(ctx->mount,u,ref,&owner);
+                draw_style=face_group(object_name(owner,mat),first>0 && !same_reference(ref,element(materials,0)));
+            }
+            if(!append_surface(ctx,u,j,kind,draw_style,spec,part,group,ref,first>0,(Bytes){0}))break;
         }
         mesh_free(&m);
     }

@@ -112,7 +112,7 @@ static bool property(Surface *s,Bytes key,Value value){
     else if(eq(key,"rimV"))s->rim=clampf(x*.07f,0,.24f);
     else if(eq(key,"LineWidthS"))s->outline=clampf(x,0,3);
     else if(eq(key,"Cutoff"))s->cutoff=clampf(x,0,1);
-    else if(eq(key,"alpha") && (s->kind==ACCESSORY || s->kind==HAIR || s->kind==CLOTH))
+    else if(eq(key,"alpha") && (s->kind==FACE_DETAIL || s->kind==ACCESSORY || s->kind==HAIR || s->kind==CLOTH))
         s->opacity=clampf(x,0,1);
     else return false;
     return true;
@@ -183,7 +183,7 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
         }
     }
     if(s->kind==EYESHADE)s->shader=SHADER_ALPHA;
-    if(s->kind==CLOTH || s->kind==ACCESSORY || s->kind==HAIR){
+    if(s->kind==CLOTH || s->kind==ACCESSORY || s->kind==HAIR || s->kind==FACE_DETAIL){
         list=e->shaders;
         for(int i=0;list.raw.n && i<4096;i++){
             Value row=unpack(&list.raw);

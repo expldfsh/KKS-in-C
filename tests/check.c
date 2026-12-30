@@ -71,6 +71,15 @@ static void copy_rules(void){
     assert(!material_copies(&e,source,2,0,1,names,2));
     assert(!material_copies(&e,source,1,0,4,names,2));
     assert(material_copies(&e,source,2,0,4,names,2)==2 && eq(names[0],"y") && eq(names[1],"z"));
+    // A hidden secondary face material must not hide the primary skin.
+    const uint8_t floats[]="\x91\x86\xaa" "ObjectType" "\x04\xa4" "Slot" "\x00\xaf" "CoordinateIndex"
+        "\x00\xac" "MaterialName" "\xa1x\xa8" "Property" "\xa5" "alpha" "\xa5" "Value" "\xa1" "0";
+    Bytes f={floats,sizeof(floats)-1};
+    e.floats=unpack(&f);
+    Actor a={.slot=4};
+    Surface skin={.kind=FACE,.opacity=1},extra={.kind=FACE_DETAIL,.opacity=1};
+    assert(editor_apply(&e,&a,&skin,source,4,0) && skin.opacity==1);
+    assert(editor_apply(&e,&a,&extra,source,4,0) && extra.opacity==0 && a.float_edits==1);
     e.standalone=true;
     assert(material_copies(&e,source,2,0,1,names,1)==1 && eq(names[0],"y"));
 }

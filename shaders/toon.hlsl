@@ -147,7 +147,7 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
             if(trim.w>0)albedo=lerp(1,color.rgb,m.r)*lerp(1,secondary.rgb,m.g)*lerp(1,trim.rgb,m.b);
             albedo*=t.rgb;
         }
-    }else if(kind==10){
+    }else if(kind==10 || kind==12){
         albedo*=t.rgb;
         tone=1;
     }else if(kind==9){
