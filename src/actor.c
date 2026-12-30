@@ -98,6 +98,7 @@ typedef struct {
     Actor *a;
     ModIndex index;
     Mounted *mount;
+    const char *part_guid;
     Redirects redirects,trial;
     int accessory,clothing,hair;
     Editor editor,trial_editor;
@@ -208,7 +209,7 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
         if(!j->mesh && j->mesh_ref.bytes.n>=12){
             j->mesh=linked_object(ctx->mount,u,j->mesh_ref,&j->mesh_source);
             if(!j->mesh && number(j->mesh_ref)!=0){
-                missing(a,part?part->category:0,part?part->id:0,NULL,"缺失外部网格");
+                missing(a,part?part->category:0,part?part->id:0,ctx->part_guid,"缺失外部网格");
                 continue;
             }
         }
@@ -218,7 +219,10 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
         int style=kind==FACE?face_kind(j->name):kind;
         if(style<0)continue;
         Mesh m;
-        if(!mesh_read(&m,&p,i)){a->missing++;continue;}
+        if(!mesh_read(&m,&p,i)){
+            missing(a,part?part->category:0,part?part->id:0,ctx->part_guid,"对象或网格不支持");
+            continue;
+        }
         if(m.nv+a->nv>2000000 || m.ni+a->ni>12000000){mesh_free(&m);break;}
         Surface *surfaces=realloc(a->surfaces,(a->ns+1)*sizeof(Surface));
         if(!surfaces){mesh_free(&m);break;}
@@ -260,7 +264,7 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
             free(s->under.pixels);
             free(s->tex.pixels);free(s->mask.pixels);
             mesh_free(&s->mesh);a->ns--;
-            if(decal)missing(a,part?part->category:0,part?part->id:0,NULL,"缺失贴花纹理");
+            if(decal)missing(a,part?part->category:0,part?part->id:0,ctx->part_guid,"缺失贴花纹理");
             continue;
         }
         mark_weights(a,&m);
@@ -274,15 +278,16 @@ static bool piece(Build *ctx,int cat,int id,int style,int parent,Value spec) {
     if(cancelled(ctx))return false;
     bool trial=ctx->override && (style==CLOTH || style==ACCESSORY);
     const Reference *ref=redirect(trial?&ctx->trial:&ctx->redirects,cat,id,trial?-1:ctx->a->slot,ctx->accessory);
+    int previous_missing=ctx->a->missing;
     if(ref){
         Mounted m;
         bool ok=mount_part(&m,&ctx->index,ref);
         if(!strcmp(m.part.name,"p_dummy")){unmount_part(&m);return false;}
         if(m.matches>1)ctx->a->conflicts++;
-        ctx->mount=&m;
+        ctx->mount=&m;ctx->part_guid=ref->guid;
         int count=ok?attach(ctx,&m.unity,m.part.name,style,parent,spec,&m.part):0;
-        ctx->mount=NULL;
-        if(!count)missing(ctx->a,cat,ref->slot,ref->guid,m.issue);
+        ctx->mount=NULL;ctx->part_guid=NULL;
+        if(!count && previous_missing==ctx->a->missing)missing(ctx->a,cat,ref->slot,ref->guid,m.issue);
         unmount_part(&m);
         if(count){ctx->a->custom++;return true;}
         return false;
@@ -295,7 +300,7 @@ static bool piece(Build *ctx,int cat,int id,int style,int parent,Value spec) {
         unity_close(&u);
         if(count)return true;
     }
-    missing(ctx->a,cat,id,NULL,part?"原版资源或网格不可读":"无原版列表行");
+    if(previous_missing==ctx->a->missing)missing(ctx->a,cat,id,NULL,part?"原版资源或网格不可读":"无原版列表行");
     return false;
 }
 static bool build_actor(Build *job,Outfit *override){
