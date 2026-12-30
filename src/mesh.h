@@ -3,6 +3,7 @@
 
 typedef struct {
     V3 pos,normal,blink;
+    V4 tangent;
     float uv[2],uv2[2],weights[4];
     uint32_t joints[4];
 } Vertex;

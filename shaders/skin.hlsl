@@ -10,6 +10,7 @@ struct Vertex {
     float4 weights:TEXCOORD3;
     uint4 joints:TEXCOORD4;
     float3 blink:TEXCOORD5;
+    float4 tangent:TEXCOORD6;
 };
 struct Out {
     float4 position:SV_Position;
@@ -17,6 +18,7 @@ struct Out {
     float2 uv:TEXCOORD1;
     float3 bind:TEXCOORD2;
     float3 world:TEXCOORD3;
+    float4 tangent:TEXCOORD4;
 };
 Out main(Vertex v) {
     // Recess only the upper scalp under an intersecting headpiece. This
@@ -24,15 +26,22 @@ Out main(Vertex v) {
     if(options.x==1)v.p.y-=max(0,v.p.y-.125)*options.y;
     float closed=v.p.x<0?options.z:options.w;
     v.p+=closed*v.blink;
-    float3 p=0,n=0;
+    float3 p=0,x=0,y=0,z=0;
     [unroll] for(uint i=0;i<4;i++){
         uint j=4*v.joints[i];
         float3 a=palette[j].xyz,b=palette[j+1].xyz,c=palette[j+2].xyz;
         p+=v.weights[i]*(v.p.x*a+v.p.y*b+v.p.z*c+palette[j+3].xyz);
-        n+=v.weights[i]*(v.n.x*a+v.n.y*b+v.n.z*c);
+        x+=v.weights[i]*a;y+=v.weights[i]*b;z+=v.weights[i]*c;
     }
     Out o;
-    o.normal=normalize(n);
+    // Cofactors of the blended skin matrix preserve the normal under
+    // nonuniform shape scaling. Do not divide by near-zero determinants.
+    float signDet=dot(x,cross(y,z))<0?-1:1;
+    float3 n=signDet*(v.n.x*cross(y,z)+v.n.y*cross(z,x)+v.n.z*cross(x,y));
+    if(dot(n,n)<1e-18)n=v.n.x*x+v.n.y*y+v.n.z*z;
+    o.normal=dot(n,n)>1e-18?normalize(n):float3(0,0,1);
+    float3 t=v.tangent.x*x+v.tangent.y*y+v.tangent.z*z;
+    o.tangent=float4(t,signDet*v.tangent.w);
     o.position=mul(vp,float4(p,1));
     // Only bias depth under an actual opaque outer layer. Taper each
     // separately so removing the top cannot push bare shoulders backwards.

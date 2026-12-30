@@ -94,7 +94,8 @@ static bool pipeline(Render *r){
         {2,0,SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2,offsetof(Vertex,uv)},
         {3,0,SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,offsetof(Vertex,weights)},
         {4,0,SDL_GPU_VERTEXELEMENTFORMAT_UINT4,offsetof(Vertex,joints)},
-        {5,0,SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,offsetof(Vertex,blink)}
+        {5,0,SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,offsetof(Vertex,blink)},
+        {6,0,SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,offsetof(Vertex,tangent)}
     };
     SDL_GPUColorTargetDescription color={.format=r->format};
     SDL_GPUGraphicsPipelineCreateInfo info={

@@ -11,7 +11,7 @@ cbuffer Material : register(b0,space3) {
     float4 camera,layers,texST,maskST,properties,style;
 };
 float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOORD1,
-            float3 bind:TEXCOORD2,float3 world:TEXCOORD3):SV_Target {
+            float3 bind:TEXCOORD2,float3 world:TEXCOORD3,float4 tangent:TEXCOORD4):SV_Target {
     int kind=(int)color.w;
     float2 baseUV=uv*texST.xy+texST.zw;
     float2 maskUV=uv*maskST.xy+maskST.zw;
