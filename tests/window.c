@@ -77,7 +77,19 @@ static void menu_test(Viewer *v){
         assert(frame(v,1.f/60) && v->motion.time!=t);
         bool old=v->motion.blink;menu_choose(v,BLINK);assert(old!=v->motion.blink);
         menu_choose(v,BLINK);assert(old==v->motion.blink);
-        menu_choose(v,STANDS);
+        menu_choose(v,EYE_POSES);menu_choose(v,EYE_MODE+EYES_LEFT);
+        assert(v->motion.eyes==EYES_LEFT && frame(v,0));
+        float scale[2]={0};
+        Actor *a=&v->active->actor;
+        for(int i=a->base;i<a->nb;i++){
+            Bone *b=a->bones+i;
+            if(!strncmp(b->name,"cf_J_Eye_txdam",14) && fabsf(b->rest.s.y)>.0001f)
+                scale[strstr(b->name,"_R")!=NULL]=fabsf(b->pose.s.y/b->rest.s.y);
+        }
+        printf("left wink: relative eye scales %.3f %.3f\n",scale[0],scale[1]);
+        assert(scale[0]<.2f && scale[1]>.5f);
+        restore_pose(v);assert(v->motion.eyes==EYES_MOTION);
+        open_menu(v,25,35);menu_choose(v,MOTIONS);menu_choose(v,STANDS);
         assert(v->menu.count==STAND_COUNT && v->menu.visible<v->menu.count);
         SDL_Event wheel={.type=SDL_EVENT_MOUSE_WHEEL};wheel.wheel.y=-20;
         event(v,&wheel);assert(frame(v,0));

@@ -427,7 +427,7 @@ static bool gallery_event(Viewer *v,SDL_Event *e){
 }
 enum { FOLDER=1,OPEN_CARD,OPEN_OUTFIT,UNDO,PAUSE,BLINK,GAZE,PHYSICS,POSE,RESET_POSE,RESET_CAMERA,
     BACKGROUND,BRIGHTER,DIMMER,WIDER,NARROWER,KEEP,REPORT,RETRY,QUIT_APP,NATURAL,SLOW,REGULAR,FAST,STEP,CARDS,OUTFITS,FAILED,RELOAD,PHOTO,ALPHA_PHOTO,POSE_OPEN,POSE_WRITE,POSE_UNDO,TIMELINE,VMD_OPEN,DESK_TOGGLE,DESK_TOP,DESK_PASS,OUTLINE,RESET_LIGHT,LANGUAGE,VMD_TRAVEL,MARK_IN,MARK_OUT,MARK_CLEAR,PREVIOUS_FRAME,
-    UNLOCK,CLIP=UNLOCK+5,STYLE=CLIP+NATIVE_CLIPS+1,SLOT=STYLE+IDLE_STYLES,
+    EYE_MODE,UNLOCK=EYE_MODE+EYES_COUNT,CLIP=UNLOCK+5,STYLE=CLIP+NATIVE_CLIPS+1,SLOT=STYLE+IDLE_STYLES,
     FAILED_SLOT=SLOT+1100,ITEM=FAILED_SLOT+1100 };
 static void toggle_desktop(Viewer *v){
     if(v->desktop.hwnd){desktop_close(&v->desktop,&v->render);hint(v);}
@@ -435,7 +435,7 @@ static void toggle_desktop(Viewer *v){
         status(v,desktop_open(&v->desktop,false)?UI(v,"左键拖动小窗   ·   主窗口 F8 关闭","Drag the companion to move it"):UI(v,"无法建立透明小窗","Could not open desktop companion"));
     }
 }
-enum { HOME=-20,LOOKS,PROPS,MOTIONS,STANDS,PACE,PLAYBACK,JOINTS,CAMERA,PHOTOS,DESK,OTHER_SLOTS };
+enum { HOME=-20,LOOKS,PROPS,MOTIONS,STANDS,PACE,PLAYBACK,EYE_POSES,JOINTS,CAMERA,PHOTOS,DESK,OTHER_SLOTS };
 static void show_page(Viewer *v,int page){
     Menu *p=&v->menu;
     Motion *m=&v->motion;
@@ -520,8 +520,16 @@ static void show_page(Viewer *v,int page){
         if(m->external)ROW(VMD_TRAVEL,"应用 VMD 位移","VMD translation",v->vmd.travel);
         if(duration(v)>0)LINK(PLAYBACK,"时间轴与循环","Timeline & loop");
         ROW(PAUSE,"暂停","Pause",m->paused);
-        ROW(BLINK,"自动眨眼","Auto blink",m->blink);
+        LINK(EYE_POSES,"眼部表情","Eye expressions");
+        ROW(BLINK,"自动眨眼","Auto blink",m->blink && m->eyes==EYES_MOTION);
         ROW(GAZE,"跟随视线","Follow pointer",m->tracking);
+        break;
+    }
+    case EYE_POSES:{
+        PAGE(MOTIONS,"眼部表情","Eye expressions");
+        const wchar_t *zh[]={L"跟随动作",L"半闭眼",L"闭眼",L"闭左眼",L"闭右眼"};
+        const wchar_t *eng[]={L"Follow motion",L"Half closed",L"Closed",L"Close left eye",L"Close right eye"};
+        for(int i=0;i<EYES_COUNT;i++)menu_add(p,EYE_MODE+i,en?eng[i]:zh[i],m->eyes==i,false);
         break;
     }
     case PLAYBACK:{
@@ -614,6 +622,7 @@ static void command(Viewer *v,int id){
     else if(id>=STYLE){idle_style(m,id-STYLE,17);hint(v);}
     else if(id>=CLIP){choose_clip(m,id-CLIP,false);hint(v);}
     else if(id>=UNLOCK && id<UNLOCK+5){snapshot_pose(v);m->grip[id-UNLOCK].locked=false;}
+    else if(id>=EYE_MODE && id<EYE_MODE+EYES_COUNT){snapshot_pose(v);m->eyes=id-EYE_MODE;}
     else switch(id){
     case CARDS:case OUTFITS:open_gallery(v,id==OUTFITS,false);break;
     case FOLDER:case OPEN_CARD:case OPEN_OUTFIT:browse(v,id==FOLDER,id==OPEN_OUTFIT);break;
@@ -647,7 +656,7 @@ static void command(Viewer *v,int id){
         break;
     }
     case PAUSE:m->paused=!m->paused;hint(v);break;
-    case BLINK:m->blink=!m->blink;break;
+    case BLINK:m->blink=m->eyes!=EYES_MOTION || !m->blink;m->eyes=EYES_MOTION;break;
     case GAZE:m->tracking=!m->tracking;break;
     case PHYSICS:reset_dynamics(&v->active->actor);m->step=0;m->physics=!m->physics;break;
     case POSE:snapshot_pose(v);m->pose=!m->pose;motion_release(m,true);break;

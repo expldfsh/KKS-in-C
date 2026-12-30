@@ -239,7 +239,10 @@ static void tick(Actor *a,Motion *m,const Clip *clip,const Clip *prior,float dt)
     }
     float blink=m->blink?clampf(1-fabsf(fmodf(m->clock,4.9f)-3.6f)*9,0,1):0;
     float eyelids[2]={blink,blink};
-    if(m->external && m->external->eye_keys)
+    if(m->eyes!=EYES_MOTION){
+        eyelids[0]=m->eyes==EYES_HALF?.5f:(m->eyes==EYES_CLOSED || m->eyes==EYES_LEFT);
+        eyelids[1]=m->eyes==EYES_HALF?.5f:(m->eyes==EYES_CLOSED || m->eyes==EYES_RIGHT);
+    }else if(m->external && m->external->eye_keys)
         for(int side=0;side<2;side++)eyelids[side]=vmd_eye(m->external,m->time,side!=0);
     for(int i=a->base;i<a->nb;i++){
         Bone *b=a->bones+i;

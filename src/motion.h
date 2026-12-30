@@ -8,6 +8,7 @@ typedef struct {
     V3 target,pole;
     float mix;
 } Grip;
+enum { EYES_MOTION,EYES_HALF,EYES_CLOSED,EYES_LEFT,EYES_RIGHT,EYES_COUNT };
 typedef struct {
     Grip grip[5];
     const Vmd *external;
@@ -17,7 +18,7 @@ typedef struct {
     bool blink,tracking,physics,paused,pose;
     float time,clock,step,speed;
     float transition,previous_time,idle_interval,loop_start,loop_end;
-    int current,prior;
+    int current,prior,eyes;
     bool automatic;
     int style;
     uint32_t seed;
