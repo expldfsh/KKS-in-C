@@ -311,7 +311,7 @@ static bool build_actor(Build *job,Outfit *override){
 }
 bool assemble_job(Actor *a,const char *root,const Catalog *db,Card *card,int slot,Outfit *override,
                   SDL_AtomicInt *serial,int expected){
-    *a=(Actor){.slot=slot,.slots=card->count};
+    *a=(Actor){.slot=slot,.slots=card->count,.legacy=card->legacy};
     if(slot<0 || slot>=card->count || integer(member(card->parameter,"sex"),-1)!=1)return false;
     Build ctx={.root=root,.db=db,.card=card,.a=a,.accessory=-1,.override=override!=NULL,.serial=serial,.expected=expected};
     ctx.editor=editor_read(card->plugins,slot);

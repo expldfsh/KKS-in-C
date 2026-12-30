@@ -7,6 +7,7 @@ static bool inspect_one(const char *path,uint64_t size,uint64_t stamp,void *cont
     Source s=source_open(path);
     Card c;
     CardType t=card_read(&c,s.bytes);
+    if(t==CHARACTER && c.legacy)t=LEGACY;
     a->total++;
     a->counts[t]++;
     if(t==CHARACTER){

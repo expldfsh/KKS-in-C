@@ -30,6 +30,7 @@ typedef struct {
     size_t texture_bytes;
     int nb,base,ns,slots,slot,missing,custom,conflicts,modifiers,ignored,shape_rows,edited,overlays,loose,nv,ni;
     V3 skin;
+    bool legacy;
     char report[512];
 } Actor;
 

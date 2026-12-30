@@ -12,6 +12,7 @@ typedef struct {
     Value face, body, hair, parameter, plugins, resolver, outfits;
     Outfit *slots;
     int count, initial;
+    bool legacy;
 } Card;
 
 // Classification for UI previews only. The worker validates the full payload.

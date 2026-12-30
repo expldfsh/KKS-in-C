@@ -3,7 +3,7 @@
 
 const char *card_error(CardType t) {
     static const char *msg[]={"角色卡","服装卡","图片不含附加数据，请使用原始角色卡 PNG",
-        "旧版 KK 卡，暂不支持","未知类型或版本","卡片结构损坏","无法读取文件"};
+        "此旧版 KK 卡的块版本或结构暂不支持","未知类型或版本","卡片结构损坏","无法读取文件"};
     return msg[t];
 }
 V3 vector(Value a,V3 fallback) {
@@ -66,15 +66,29 @@ static CardType header(Bytes src,Bytes *preview,Bytes *tail) {
     uint32_t product=u32(&b);
     Bytes mark=net_string(&b),ver=net_string(&b);
     if(!b.p) return DAMAGED;
-    if(eq(mark,"【KoiKatuChara】") || eq(mark,"【KoiKatuCharaSP】")) return LEGACY;
     if(product!=100 || !eq(ver,"0.0.0")) return UNKNOWN;
     *tail=b;
+    if(eq(mark,"【KoiKatuChara】") || eq(mark,"【KoiKatuCharaSP】"))return LEGACY;
     if(eq(mark,"【KoiKatuClothes】"))return CLOTHES;
     return eq(mark,"【KoiKatuCharaSun】")?CHARACTER:UNKNOWN;
 }
 CardType card_peek(Bytes src,Bytes *preview){
     Bytes tail;
     return header(src,preview,&tail);
+}
+// The two non-Sun families observed locally share this exact directory
+// and shape layout. Reject other versions before interpreting any blocks.
+static bool legacy_layout(Value info){
+    if(info.kind!=LIST || info.count!=5)return false;
+    const char *names[]={"Custom","Coordinate","Parameter","Status","KKEx"};
+    const char *versions[]={"0.0.0","0.0.0","0.0.5","0.0.0","3"};
+    unsigned seen=0;
+    for(int i=0;i<5;i++){
+        Value row=unpack(&info.raw);
+        for(int j=0;j<5;j++)if(eq(member(row,"name").raw,names[j]) &&
+            eq(member(row,"version").raw,versions[j]))seen|=1<<j;
+    }
+    return seen==31;
 }
 CardType card_read(Card *c, Bytes src) {
     *c=(Card){0};
@@ -88,9 +102,11 @@ CardType card_read(Card *c, Bytes src) {
         c->count=1;
         return CLOTHES;
     }
-    if(kind!=CHARACTER)return kind;
+    c->legacy=kind==LEGACY;
+    if(!c->legacy && kind!=CHARACTER)return kind;
     sized(&b);
     Value info=member(segment(&b),"lstInfo");
+    if(c->legacy && !legacy_layout(info))return LEGACY;
     uint64_t n=u64(&b);
     Bytes data=take(&b,n);
     if(!data.p || info.kind!=LIST || info.count>1024) return DAMAGED;
@@ -116,6 +132,8 @@ CardType card_read(Card *c, Bytes src) {
     Value list=c->outfits;
     if(c->face.kind!=MAP || c->body.kind!=MAP || c->hair.kind!=LIST ||
        list.kind!=LIST || !list.count || list.count>1024) return DAMAGED;
+    if(c->legacy && (list.count!=7 || c->hair.count!=4 || member(c->face,"shapeValueFace").count!=52 ||
+        member(c->body,"shapeValueBody").count!=44))return LEGACY;
     c->slots=calloc(list.count,sizeof(Outfit));
     if(!c->slots) return DAMAGED;
     c->count=(int)list.count;
@@ -123,6 +141,7 @@ CardType card_read(Card *c, Bytes src) {
     for(int i=0;i<c->count;i++) {
         Value bin=unpack(&list.raw);
         if(bin.kind!=BIN || !outfit(c->slots+i,bin.raw)) return DAMAGED;
+        if(c->legacy && c->slots[i].clothes.count!=9)return LEGACY;
     }
     return CHARACTER;
 }

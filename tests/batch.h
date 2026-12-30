@@ -10,7 +10,7 @@ static int batch(const char *root,const char *dir,int per_group,bool all){
     for(int i=0;i<files.count;i++){
         Source s=source_open(files.paths[i]);
         Card card;
-        if(card_read(&card,s.bytes)!=CHARACTER || integer(member(card.parameter,"sex"),-1)!=1){
+        if(card_read(&card,s.bytes)!=CHARACTER || card.legacy || integer(member(card.parameter,"sex"),-1)!=1){
             excluded++;goto done;
         }
         int group=SDL_min(card.count,9);

@@ -48,7 +48,7 @@ static void hint(Viewer *v){
         snprintf(s,sizeof(s),"装扮 %d / %d   ·   %s   ·   %s   ·   右键菜单",
             a->slot+1,a->slots,v->active->source.outfit?"临时试穿":v->motion.paused?"静态姿势":
             v->motion.external?"VMD 上身预览":v->motion.current<NATIVE_CLIPS && v->active->clips[v->motion.current].tracks?(v->motion.automatic?"自然待机":"原生动作"):"备用待机",
-            a->missing?"部分部件缺失":"近似还原");
+            a->legacy?"旧卡兼容预览":a->missing?"部分部件缺失":"近似还原");
         status(v,s);
     }
 }
@@ -142,12 +142,12 @@ static void drop(Viewer *v,const char *path){
         CardType type=card_peek(src.bytes,&png);
         free((void*)v->preview.p);
         v->preview=(Bytes){0};
-        if(!v->active && png.n && png.n<=12u<<20 && type==CHARACTER){
+        if(!v->active && png.n && png.n<=12u<<20 && (type==CHARACTER || type==LEGACY)){
             uint8_t *data=malloc(png.n);
             if(data){memcpy(data,png.p,png.n);v->preview=(Bytes){data,png.n};}
         }
         source_close(&src);
-        if(type!=CHARACTER && (type!=CLOTHES || !v->active)){
+        if(type!=CHARACTER && type!=LEGACY && (type!=CLOTHES || !v->active)){
             loader_cancel(&v->loader,false);
             SDL_free(v->waiting);v->waiting=NULL;
             status(v,type==CLOTHES?"请先打开角色卡，再拖入服装卡":card_error(type));
