@@ -36,20 +36,19 @@ foreach(subsystem SHARED RENDER CAMERA HAPTIC JOYSTICK SENSOR HIDAPI TEST_LIBRAR
 endforeach()
 set(SDL_STATIC ON CACHE BOOL "" FORCE)
 add_subdirectory("${sdl}" sdl EXCLUDE_FROM_ALL)
-# SDL 3.2.28 can lose uploaded index data when Vulkan defrag relocates it.
-# Our only persistent GPU buffers are the vertex/index data and skin palette.
-# Use the backend's dedicated allocation path for these few buffers. Keep
-# textures pooled and leave both the verified archive and SDL source intact.
+# SDL 3.2.28 Vulkan can lose model indices and textures when relocating
+# live allocations. Keep pooling, free-region reuse and empty block release.
+# Patch only the generated build copy of this pinned backend.
 if(SDL_VULKAN)
   set(vkdir "${sdl}/src/gpu/vulkan")
   set(vksrc "${vkdir}/SDL_gpu_vulkan.c")
   set(vkcopy "${CMAKE_CURRENT_BINARY_DIR}/SDL_gpu_vulkan.c")
   file(READ "${vksrc}" original)
-  string(REPLACE "VULKAN_BUFFER_TYPE_GPU,\n        false,\n        debugName);"
-                 "VULKAN_BUFFER_TYPE_GPU,\n        true, // KKS-in-C: dedicated model buffers\n        debugName);"
+  string(REPLACE "VULKAN_INTERNAL_MarkAllocationsForDefrag(renderer);"
+                 "/* KKS-in-C: do not move live GPU resources. */"
                  patched "${original}")
   if(patched STREQUAL original)
-    message(FATAL_ERROR "Review Vulkan buffer allocation when updating SDL")
+    message(FATAL_ERROR "Review Vulkan memory relocation when updating SDL")
   endif()
   file(CONFIGURE OUTPUT "${vkcopy}" CONTENT "${patched}" @ONLY)
   set_source_files_properties("${vksrc}" TARGET_DIRECTORY SDL3-static PROPERTIES HEADER_FILE_ONLY YES)

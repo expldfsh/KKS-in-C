@@ -11,7 +11,7 @@ Windows 工程参考 ZZZ-in-C 的提交 `4e59653ff6870ad135186b846c28371895bdc60
 
 | 依赖 | 用途 | 许可 |
 | --- | --- | --- |
-| SDL 3.2.28 | 窗口、线程与 GPU。构建时修改 Vulkan 后端副本，将模型缓冲区改为独立分配，详见 `cmake/deps.cmake` | zlib |
+| SDL 3.2.28 | 窗口、线程与 GPU。构建时修改 Vulkan 后端副本，禁用存活 GPU 资源的搬移，保留分配池，详见 `cmake/deps.cmake` | zlib |
 | miniz 3.0.2 | ZIP、CRC | MIT |
 | stb_image f056911 | 图像解码 | MIT 或公有领域 |
 | DirectXShaderCompiler v1.8.2505.1 | 构建期 HLSL 编译，不随程序发行 | LLVM 等，见发行包内声明 |
