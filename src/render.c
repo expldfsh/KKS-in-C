@@ -196,7 +196,6 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
     V3 eye;
     struct {Mat vp;V4 options;} scene={view(cam,r->w,r->h,&eye)};
     SDL_BindGPUGraphicsPipeline(pass,r->pipeline);
-    SDL_PushGPUVertexUniformData(cmd,0,&scene,sizeof(scene));
     SDL_GPUBufferBinding vertices={m->vertices},indices={m->indices};
     SDL_BindGPUVertexBuffers(pass,0,&vertices,1);
     SDL_BindGPUIndexBuffer(pass,&indices,SDL_GPU_INDEXELEMENTSIZE_32BIT);
@@ -207,6 +206,8 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
         SDL_GPUTexture *tex=m->images[2*i],*mask=m->images[2*i+1];
         SDL_GPUTextureSamplerBinding maps[]={{tex?tex:r->white,r->sampler},{mask?mask:r->white,r->sampler}};
         SDL_BindGPUFragmentSamplers(pass,0,maps,2);
+        scene.options.x=(float)s->kind;
+        SDL_PushGPUVertexUniformData(cmd,0,&scene,sizeof(scene));
         V4 settings[]={v4(s->colors[0],(float)s->kind),v4(s->colors[1],tex!=NULL),v4(s->colors[2],mask!=NULL),v4(eye,cam.light)};
         SDL_PushGPUFragmentUniformData(cmd,0,settings,sizeof(settings));
         SDL_DrawGPUIndexedPrimitives(pass,s->mesh.ni,1,ii,vi,0);
