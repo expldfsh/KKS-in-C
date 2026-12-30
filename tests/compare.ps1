@@ -1,5 +1,5 @@
 # Compare two KKS_BATCH_TRACE logs without printing paths or user data.
-param([Parameter(Mandatory)][string]$Before, [Parameter(Mandatory)][string]$After, [switch]$CompareViews)
+param([Parameter(Mandatory)][string]$Before, [Parameter(Mandatory)][string]$After, [switch]$CompareViews, [switch]$ReportCoverage)
 $ErrorActionPreference = 'Stop'
 function Read-OutfitTrace([string]$File) {
     $rows = @{}
@@ -8,12 +8,12 @@ function Read-OutfitTrace([string]$File) {
     $gpu = $null
     foreach ($line in Get-Content -LiteralPath $File -Encoding UTF8) {
         if ($line -match ' sample=([0-9a-f]{8}) ') { $sample = $Matches[1] }
-        if ($line -match '^view=([01]) visible=(\d+)$') {
-            $angle = $Matches[1]
+        if ($line -match '^(view|body)=([01]) visible=(\d+)$') {
+            $angle = $Matches[1] + $Matches[2]
             if (!$key -or !$rows[$key].Loaded -or $rows[$key].Views.ContainsKey($angle)) {
                 throw 'Unexpected view in trace'
             }
-            $rows[$key].Views[$angle] = [int]$Matches[2]
+            $rows[$key].Views[$angle] = [int]$Matches[3]
             continue
         }
         if ($line -match '^gpu=(\d+) failed=0$') { $gpu = [int]$Matches[1] }
@@ -34,7 +34,7 @@ function Read-OutfitTrace([string]$File) {
         }
     }
     if (!$sample -or !$rows.Count) { throw 'Incomplete trace' }
-    if ($CompareViews -and ($null -eq $gpu -or $gpu -ne @($rows.Values | Where-Object Loaded).Count)) {
+    if (($CompareViews -or $ReportCoverage) -and ($null -eq $gpu -or $gpu -ne @($rows.Values | Where-Object Loaded).Count)) {
         throw 'Failed or missing GPU readback'
     }
     return @{ Sample = $sample; Rows = $rows }
@@ -44,16 +44,29 @@ $b = Read-OutfitTrace $After
 if ($a.Sample -ne $b.Sample -or $a.Rows.Count -ne $b.Rows.Count) { throw 'Different sample sets' }
 $stats = [ordered]@{ Slots = $a.Rows.Count; Before = 0; After = 0; Recovered = 0; Lost = 0; BothSetBlocked = 0;
     BeforeClean = 0; AfterClean = 0; ComparedViews = 0; Cross = 0; Masks = 0; Cloth = 0; Dynamics = 0; UV = 0; Scalars = 0 }
+if ($ReportCoverage) {
+    foreach ($key in 'ViewCount','ViewDifferent','ViewMaxDelta','BodyCount','BodyDifferent','BodyMaxDelta') {
+        $stats[$key] = 0
+    }
+}
 foreach ($id in $a.Rows.Keys) {
     $old = $a.Rows[$id]
     $new = $b.Rows[$id]
     if (!$new -or $new.IDs -ne $old.IDs) { throw 'Different slot IDs' }
-    if ($CompareViews) {
+    if ($CompareViews -or $ReportCoverage) {
         if ($old.Loaded -ne $new.Loaded) { throw "Different load result at $id" }
         if ($old.Loaded) {
-            foreach ($angle in '0','1') {
-                if (!$old.Views[$angle] -or $old.Views[$angle] -ne $new.Views[$angle]) {
-                    throw "Alpha coverage differs at $id, view $angle"
+            $frames = @('view0','view1')
+            if ($old.Views.Count -gt 2 -or $new.Views.Count -gt 2) { $frames += 'body0','body1' }
+            foreach ($angle in $frames) {
+                if (!$old.Views[$angle] -or !$new.Views[$angle]) { throw "Missing coverage at $id, $angle" }
+                $delta = [Math]::Abs($old.Views[$angle] - $new.Views[$angle])
+                if ($CompareViews -and $delta) { throw "Alpha coverage differs at $id, $angle" }
+                if ($ReportCoverage) {
+                    $prefix = if ($angle.StartsWith('body')) { 'Body' } else { 'View' }
+                    $stats[$prefix + 'Count']++
+                    if ($delta) { $stats[$prefix + 'Different']++ }
+                    $stats[$prefix + 'MaxDelta'] = [Math]::Max($stats[$prefix + 'MaxDelta'], $delta)
                 }
                 $stats.ComparedViews++
             }
