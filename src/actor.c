@@ -353,15 +353,23 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
     // shader edit. Keep the accessory slot, tint and visibility semantics.
     if(style==ACCESSORY && !strncmp(j->name,"cf_hair_",8) && s->mask.pixels)
         s->shader=SHADER_HAIR;
+    bool skin_group=false;
     if(style==FACE_DETAIL && mat){
         Unity *shader_owner=NULL;
         Object *shader=linked_object(ctx->mount,owner,field(fields(owner,mat),"m_Shader"),&shader_owner);
         if(shader){
             Bytes name=string(field(field(fields(shader_owner,shader),"m_ParsedForm"),"m_Name"));
             if(shader_kind(name)==SHADER_ALPHA)s->shader=SHADER_ALPHA;
+            // Some heads keep ears and the back of the neck in a second
+            // main_skin group with the prefab's default tint. Apply the
+            // character skin first, then honor any material-specific edit.
+            skin_group=eq(name,"Shader Forge/main_skin");
+            if(skin_group)s->colors[0]=a->skin;
         }
     }
     bool show=editor_apply(active_editor,a,s,material_name,type,slot);
+    if(skin_group && !blended(s) && (s->shader==SHADER_BASE || s->shader==SHADER_OPAQUE))
+        s->kind=FACE_SKIN;
     // Additional draws require independent artwork. A plain material
     // clone, an unsupported effect or a failed texture must not obscure
     // the original surface.
