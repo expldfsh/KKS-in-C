@@ -6,6 +6,28 @@
 #include <miniz.h>
 #include "data.h"
 #include "cards.h"
+#include "bundle.h"
+
+static int bundle_test(const char *path) {
+    Source s=source_open(path);
+    Bundle u;
+    if(!bundle_open(&u,s.bytes)) {source_close(&s);return 1;}
+    Bytes b=bundle_get(&u,0,0,20);
+    uint32_t meta=be32(&b);
+    be32(&b);
+    uint32_t version=be32(&b);
+    printf("files=%d blocks=%d meta=%u serial=%u decoded=%zu\n",u.files,u.count,meta,version,u.decoded);
+    assert(b.p && !bundle_get(&u,0,SIZE_MAX,123).p);
+    if(u.count>1 && u.entries[0].size>u.blocks[0].size+4) {
+        size_t edge=u.blocks[0].size;
+        Bytes span=bundle_get(&u,0,edge-4,8);
+        assert(span.p && !memcmp(span.p,bundle_get(&u,0,edge-4,4).p,4)
+              && !memcmp(span.p+4,bundle_get(&u,0,edge,4).p,4));
+    }
+    bundle_close(&u);
+    source_close(&s);
+    return 0;
+}
 #include <SDL3/SDL_main.h>
 
 static void data_test(void) {
@@ -29,6 +51,10 @@ static void data_test(void) {
 
 int main(int argc, char **argv) {
     if(argc==3 && !strcmp(argv[1],"inspect"))return inspect(argv[2]);
+    if(argc==3 && !strcmp(argv[1],"bundle"))return bundle_test(argv[2]);
+    uint8_t dst[8], in[]={0x22,'a','b',2,0};
+    assert(lz4_read((Bytes){in,5},dst,8) && !memcmp(dst,"abababab",8));
+    assert(!lz4_read((Bytes){in,4},dst,8) && !lz4_read((Bytes){in,5},dst,7));
     card_test();
     data_test();
     TRS bone = {v(1,2,3), axis(v(0,1,0), PI/2), v(1,2,1)};
