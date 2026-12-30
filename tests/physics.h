@@ -192,6 +192,7 @@ static int physics_test(const char *root,const char *path,int slot){
     assert(face_section(a,&after));
     float drift=fabsf(after.height-before.height);
     for(int i=0;i<3;i++)drift=fmaxf(drift,fabsf(after.width[i]-before.width[i]));
+    printf("face groups=%d vertices=%d\n",before.groups,before.vertices);
     printf("headHeight=%.6f jaw10=%.6f jaw20=%.6f jaw30=%.6f drift=%.7f\n",
         before.height,before.width[0],before.width[1],before.width[2],drift);
     assert(drift<1e-4f);
