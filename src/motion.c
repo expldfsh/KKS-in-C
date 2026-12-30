@@ -212,27 +212,58 @@ static V3 collide(const Capsule *shapes,int count,V3 p,float particle){
     }
     return p;
 }
-static void solve_point(PointState *p,V3 start,V3 link,Mat parent,Spring s,const Particle *root,
+// Unity direction transforms use the composed quaternion. The columns
+// of a scaled hierarchy can be skew even after normalization.
+static V3 rotate_vector(V4 rotation,V3 vector){
+    V3 q=xyz(rotation),t=mul(cross(q,vector),2);
+    return add(vector,add(mul(t,rotation.w),cross(q,t)));
+}
+static V4 conjugate(V4 q){return v4(mul(xyz(q),-1),q.w);}
+static V3 rotation_axis(V4 q,int i){
+    return rotate_vector(q,v(i==0,i==1,i==2));
+}
+static void solve_point(PointState *p,V3 start,V3 link,V4 parent,Spring s,const Particle *root,
                         int step,const Capsule *shapes,int count){
     predict(p,start,link,step?ZERO:root->movement,root->force,s,root->steps>0);
     if(root->steps){
         if(s.contacts)p->at=collide(shapes,count,p->at,s.radius*root->scale);
         if(s.axis>=1 && s.axis<=3){
-            V3 normal=unit(column(parent,s.axis-1));
+            V3 normal=rotation_axis(parent,s.axis-1);
             p->at=add(start,perpendicular(sub(p->at,start),normal));
         }
     }
     p->at=fixed_length(start,link,p->at);
 }
-static void aim_link(Bone *b,Mat parent,V3 local,V3 endpoint){
-    V3 target=dir(inverse(parent),sub(endpoint,b->particle.joint.at));
-    V3 original=dir(transform(b->pose),local);
+static void aim_link(Actor *a,Bone *b,V4 parent,V3 local,V3 endpoint){
+    V3 target=sub(endpoint,b->particle.joint.at);
+    // A mirrored component (or its immediate parent) reverses the
+    // matching world direction once, even when both scales are negative.
+    int owner=b->spring.owner;
+    unsigned reflected=0;
+    for(int k=0;k<2 && owner>=0;k++){
+        const Bone *frame=a->bones+owner;
+        V3 scale=frame->pose.s;
+        unsigned mask=(scale.x<0) | ((scale.y<0)<<1) | ((scale.z<0)<<2);
+        for(int axis=0;axis<3;axis++)if((mask&~reflected)&(1u<<axis)){
+            V3 n=rotation_axis(frame->particle.rotation,axis);
+            target=sub(target,mul(n,2*dot(target,n)));
+        }
+        reflected|=mask;
+        owner=frame->parent;
+    }
+    target=rotate_vector(conjugate(parent),target);
+    V3 original=rotate_vector(b->pose.r,local);
     if(len(original)>1e-6f && len(target)>1e-6f)
         b->pose.r=qnorm(qmul(between(original,target),b->pose.r));
 }
 static void update_particles(Actor *a,Motion *m,float dt){
     Capsule shapes[MAX_COLLIDERS];
     world_colliders(a,shapes);
+    for(int i=0;i<a->nb;i++){
+        Bone *b=a->bones+i;
+        V4 parent=b->parent<0?IDQ:a->bones[b->parent].particle.rotation;
+        b->particle.rotation=qnorm(qmul(parent,b->pose.r));
+    }
     int loops=1;
     for(int i=0;i<a->nb;i++){
         Bone *b=a->bones+i;
@@ -247,12 +278,12 @@ static void update_particles(Actor *a,Motion *m,float dt){
             // in the component frame. Neither creates a new skin joint.
             if(!b->children && (s.end_length>0 || len(s.end_offset)>0)){
                 V3 axis=s.end_length>0?mul(sub(at,position(a,b->parent)),s.end_length):
-                    dir(a->bones[s.owner].world,s.end_offset);
+                    rotate_vector(a->bones[s.owner].particle.rotation,s.end_offset);
                 p->tip_local=dir(inverse(b->world),axis);
                 p->tip.at=p->tip.previous=add(at,axis);
             }
             p->owner=position(a,s.owner);
-            p->local_gravity=dir(inverse(b->world),s.gravity);
+            p->local_gravity=rotate_vector(conjugate(p->rotation),s.gravity);
         }
         if(!s.root)continue;
         V3 owner=position(a,s.owner);
@@ -260,7 +291,7 @@ static void update_particles(Actor *a,Motion *m,float dt){
         p->owner=owner;
         p->joint.at=at;
         V3 down=unit(s.gravity);
-        V3 local=dir(b->world,p->local_gravity);
+        V3 local=rotate_vector(p->rotation,p->local_gravity);
         V3 gravity=sub(s.gravity,mul(down,fmaxf(0,dot(local,down))));
         p->scale=len(column(a->bones[s.owner].world,0));
         p->force=mul(add(s.force,gravity),p->scale);
@@ -285,30 +316,30 @@ static void update_particles(Actor *a,Motion *m,float dt){
             Bone *parent=a->bones+b->parent;
             if(parent->spring.chain!=s.chain || !parent->particle.ready)continue;
             V3 link=sub(position(a,i),position(a,b->parent));
-            solve_point(&p->joint,parent->particle.joint.at,link,parent->world,s,root,step,shapes,a->colliders);
+            solve_point(&p->joint,parent->particle.joint.at,link,parent->particle.rotation,s,root,step,shapes,a->colliders);
         }
         if(!b->children && len(p->tip_local)>0)
-            solve_point(&p->tip,p->joint.at,dir(b->world,p->tip_local),b->world,s,root,step,shapes,a->colliders);
+            solve_point(&p->tip,p->joint.at,dir(b->world,p->tip_local),p->rotation,s,root,step,shapes,a->colliders);
     }
     // Apply one world-space endpoint per joint. Rotate the parent only
     // when it has a single child, never pivot a whole fork toward one tip.
     for(int i=0;i<a->nb;i++){
         Bone *b=a->bones+i;
-        if(!b->particle.ready)continue;
+        V4 rotation=b->parent>=0?a->bones[b->parent].particle.rotation:IDQ;
         Mat parent=b->parent>=0?a->bones[b->parent].world:identity();
-        if(!b->spring.root){
+        if(b->particle.ready && !b->spring.root){
             V3 local=point(inverse(parent),b->particle.joint.at);
             if(len(local)<10)b->pose.t=local;
         }
-        if(b->children==1 && i+1<a->nb){
+        if(b->particle.ready && b->children==1 && i+1<a->nb){
             Bone *child=b+1;
             if(child->parent==i && child->particle.ready && child->spring.chain==b->spring.chain)
-                aim_link(b,parent,child->pose.t,child->particle.joint.at);
-        }else if(!b->children && len(b->particle.tip_local)>0)
-            aim_link(b,parent,b->particle.tip_local,b->particle.tip.at);
+                aim_link(a,b,rotation,child->pose.t,child->particle.joint.at);
+        }else if(b->particle.ready && !b->children && len(b->particle.tip_local)>0)
+            aim_link(a,b,rotation,b->particle.tip_local,b->particle.tip.at);
+        b->particle.rotation=qnorm(qmul(rotation,b->pose.r));
         b->world=mm(parent,transform(b->pose));
     }
-    world_pose(a);
 }
 // Manual brushing remains additive. Unauthored fallback links respond
 // to limb contact and motion, without applying extra wind to authored hair.

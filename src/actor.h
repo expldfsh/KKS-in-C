@@ -17,6 +17,7 @@ typedef struct {V3 at,previous;} PointState;
 typedef struct {
     PointState joint,tip;
     V3 tip_local,owner,movement,local_gravity,force;
+    V4 rotation;
     float elapsed,scale;
     int steps;
     bool ready;

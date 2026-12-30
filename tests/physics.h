@@ -80,6 +80,23 @@ static void particle_test(void){
     Particle *leaf=&bones[2].particle;
     assert(fabsf(len(sub(leaf->tip.at,leaf->joint.at))-.1f)<1e-5f);
     assert(len(sub(point(bones[2].world,leaf->tip_local),leaf->tip.at))<1e-5f);
+
+    // A component offset is a direction, unaffected by owner scale.
+    // The parent aims with rotation alone, then places the next joint
+    // using the complete inverse matrix, even for mirrored components.
+    for(int sign=-1;sign<=1;sign+=2){
+        reset_dynamics(&a);
+        bones[0].rest.s=v(2.f*sign,.5f,1);
+        bones[0].spring.force=ZERO;
+        bones[1].rest.t=v(.04f,-.1f,0);
+        bones[2].spring.end_length=0;
+        bones[2].spring.end_offset=v(.03f,-.04f,0);
+        motion_update(&a,&m,NULL,0);
+        assert(fabsf(len(sub(leaf->tip.at,leaf->joint.at))-.05f)<1e-5f);
+        V3 direction=dir(transform((TRS){ZERO,bones[0].pose.r,ONE}),bones[1].rest.t);
+        assert(len(sub(unit(direction),unit(v(.08f,-.05f,0))))<1e-5f);
+        assert(len(sub(position(&a,1),v(.08f*sign,-.05f,0)))<1e-5f);
+    }
 }
 static int physics_test(const char *root,const char *path,int slot){
     Loader loader={0};
@@ -114,6 +131,16 @@ static int physics_test(const char *root,const char *path,int slot){
     V3 *rest=calloc(a->nv,sizeof(V3));
     assert(rest);
     mesh_travel(a,rest,true);
+    // A zero-time physics pass can still orient a scaled chain. Record
+    // the unmodified animation separately for the physics-off check.
+    V3 *disabled=calloc(a->nv,sizeof(V3));
+    assert(disabled);
+    m.physics=false;
+    play(a,&m,c->clips,0,false);
+    mesh_travel(a,disabled,true);
+    m.physics=true;
+    play(a,&m,c->clips,0,false);
+    assert(mesh_travel(a,rest,false)<.00001f);
     FaceSection before,after;
     assert(face_section(a,&before));
     V3 pivot=position(a,selected);
@@ -153,9 +180,13 @@ static int physics_test(const char *root,const char *path,int slot){
     motion_release(&m,false);
     for(int i=0;i<120;i++)play(a,&m,c->clips,1.f/60,false);
     assert(m.strand<0 && len(a->bones[selected].swing)<.001f);
+    reset_dynamics(a);
+    play(a,&m,c->clips,0,false);
+    assert(mesh_travel(a,rest,false)<.00001f);
     m.physics=false;
     play(a,&m,c->clips,.016f,false);
-    assert(mesh_travel(a,rest,false)<.00001f);
+    assert(mesh_travel(a,disabled,false)<.00001f);
+    free(disabled);
     free(rest);
     printf("drag=%.4f release OK\n",held);
     candidate_free(c);
