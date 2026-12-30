@@ -2,7 +2,8 @@
 
 // Each mapping row selects components of position, Euler angles and scale
 // from a named curve. Only components explicitly selected by the table
-// contribute. The neutral key is the reference for prefab-relative deltas.
+// contribute. Head keys specify local targets. Some face prefabs were
+// saved at the first key (including lip corners), others at the midpoint.
 typedef struct {char name[128]; Bytes frames; int count;} Shape;
 
 static bool frame(const Shape *s,int k,float values[9]){
@@ -12,17 +13,21 @@ static bool frame(const Shape *s,int k,float values[9]){
     for(int i=0;i<9;i++)if(!(fabsf(values[i])<1000))return false;
     return true;
 }
-static bool apply(Bone *b,const Shape *s,float value,const int flags[9],bool height){
+static bool apply(Bone *b,const Shape *s,float value,const int flags[9],bool height,bool head){
     float x=clampf(value,-.5f,1.5f)*(s->count-1);
     int k=(int)clampf(floorf(x),0,(float)s->count-2);
     float a[9],z[9],mid[9];
     if(!frame(s,k,a) || !frame(s,k+1,z) || !frame(s,(s->count-1)/2,mid))return false;
+    if(head){
+        memcpy(mid,&b->rest.t,3*sizeof(float));
+        memcpy(mid+6,&b->rest.s,3*sizeof(float));
+    }
     float t[3]={0},r[3]={0},scale[3]={1,1,1};
     for(int i=0;i<3;i++){
         if(flags[i])t[i]=clampf(mixf(a[i],z[i],x-k)-mid[i],-.06f,.06f);
         if(flags[3+i]){
             float d=remainderf(z[i+3]-a[i+3],360);
-            r[i]=remainderf(a[i+3]+(x-k)*d-mid[i+3],360)*PI/180;
+            r[i]=remainderf(a[i+3]+(x-k)*d-(head?0:mid[i+3]),360)*PI/180;
         }
         if(flags[6+i] && mid[i+6]>.001f){
             float v=mixf(a[i+6],z[i+6],x-k);
@@ -30,7 +35,14 @@ static bool apply(Bone *b,const Shape *s,float value,const int flags[9],bool hei
         }
     }
     b->shape.t=add(b->shape.t,v(t[0],t[1],t[2]));
-    b->shape.r=qmul(b->shape.r,angles(r[0],r[1],r[2]));
+    if(flags[3] || flags[4] || flags[5]){
+        V4 turn=angles(r[0],r[1],r[2]);
+        if(head){
+            V4 rest=b->rest.r;
+            V4 undo={-rest.x,-rest.y,-rest.z,rest.w};
+            b->shape.r=qmul(undo,turn);
+        }else b->shape.r=qmul(b->shape.r,turn);
+    }
     b->shape.s.x*=scale[0];b->shape.s.y*=scale[1];b->shape.s.z*=scale[2];
     b->shaped=true;
     return true;
@@ -57,13 +69,13 @@ static void mapping(Actor *a,Shape *curves,int count,Value sliders,char *text,bo
         else continue;
         int target=bone(a,base);
         if(target>=0){
-            if(apply(a->bones+target,s,(float)slider.number,flags,height))a->shape_rows++;
+            if(apply(a->bones+target,s,(float)slider.number,flags,height,head))a->shape_rows++;
         }else if(!head){
             for(int side=0;side<2;side++){
                 char full[144];
                 snprintf(full,sizeof(full),"%s_%c",base,side?'R':'L');
                 target=bone(a,full);
-                if(target>=0 && apply(a->bones+target,s,(float)slider.number,flags,false))a->shape_rows++;
+                if(target>=0 && apply(a->bones+target,s,(float)slider.number,flags,false,false))a->shape_rows++;
             }
         }
     }
