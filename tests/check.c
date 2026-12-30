@@ -74,6 +74,18 @@ int main(int argc, char **argv) {
     if(argc==3 && !strcmp(argv[1],"index"))return index_test(argv[2]);
     card_test();
     {
+        Bone bones[6]={0};
+        for(int i=0;i<6;i++){
+            bones[i].world=identity();bones[i].world.m[14]=(float)(i/3);
+        }
+        Actor a={.bones=bones,.nb=6};
+        Motion motion=motion_start(&a);
+        motion.grip[0]=(Grip){.top=0,.mid=1,.end=2,.locked=true,.target={.2f,.4f,.6f}};
+        motion.grip[1]=(Grip){.top=3,.mid=4,.end=5};
+        assert(pick_limb(&a,&motion,v(0,0,3),v(0,0,-1))==1);
+        assert(motion.grip[0].locked && motion.grip[0].target.x==.2f);
+    }
+    {
         Gallery g={.dir=SDL_strdup("test"),.count=10};
         g.paths=calloc(g.count,sizeof(char*));g.matches=calloc(g.count,sizeof(int));
         for(int i=0;i<g.count;i++)SDL_asprintf(g.paths+i,"test/分组 %d/Ab [%d].PNG",i%2,i);

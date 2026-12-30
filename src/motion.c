@@ -70,6 +70,7 @@ static float body_depth(const Actor *a,V3 eye,V3 ray){
 int pick_limb(const Actor *a,Motion *m,V3 eye,V3 ray){
     float nearest=body_depth(a,eye,ray)+.03f;
     int pick=-1;
+    Grip selected={0};
     for(int i=0;i<5;i++){
         Grip *g=m->grip+i;
         if(g->top<0 || g->mid<0 || g->end<0)continue;
@@ -81,12 +82,14 @@ int pick_limb(const Actor *a,Motion *m,V3 eye,V3 ray){
             float z=contact(eye,ray,pt,radius);
             if(z<nearest && z<1e5f){
                 nearest=z;pick=i;
-                g->proximal=j==2;
-                g->target=i==4?ZERO:j==2?q:r;
-                g->pole=unit(perpendicular(sub(q,p),unit(sub(r,p))));
+                selected=*g;
+                selected.proximal=j==2;
+                if(!g->locked || i<4)selected.target=i==4?ZERO:j==2?q:r;
+                selected.pole=unit(perpendicular(sub(q,p),unit(sub(r,p))));
             }
         }
     }
+    if(pick>=0)m->grip[pick]=selected;
     return pick;
 }
 void brush(Actor *a,V3 eye,V3 ray,V3 delta) {

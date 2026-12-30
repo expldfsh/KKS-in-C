@@ -15,6 +15,7 @@ typedef struct {
     Camera camera;
     char *root,*waiting,*settings;
     int drag,w,h;
+    Grip before_drag;
     V3 start;
     float x,y;
     Uint64 pressed;
@@ -159,7 +160,11 @@ static V3 mouse_ray(Viewer *v,float x,float y,V3 *eye){
     return unit(add(unit(sub(v->camera.target,*eye)),offset));
 }
 static void release_input(Viewer *v,bool cancel){
-    if(cancel && v->drag>=0)v->motion.grip[v->drag].held=false;
+    if(v->drag>=0){
+        Grip *g=v->motion.grip+v->drag;
+        if((cancel || !g->held) && v->before_drag.locked)*g=v->before_drag;
+        if(cancel)g->held=false;
+    }
     motion_release(&v->motion,false);
     v->motion.gaze=ZERO;
     v->drag=-1;v->orbit=false;v->pan=false;
@@ -180,7 +185,7 @@ static void pointer_move(Viewer *v,SDL_MouseMotionEvent e){
             float dx=e.x-v->x,dy=e.y-v->y;
             if(SDL_GetTicks()-v->pressed>=150 || dx*dx+dy*dy>16)g->held=true;
             float depth=dot(sub(v->start,eye),unit(sub(c->target,eye)));
-            g->target=v->drag==4?(V3){dx*.008f,dy*.008f,0}:add(v->start,plane(*c,dx,dy,depth,(float)v->h));
+            g->target=v->drag==4?add(v->start,(V3){dx*.008f,dy*.008f,0}):add(v->start,plane(*c,dx,dy,depth,(float)v->h));
         }else if(m->physics)brush(&v->active->actor,eye,ray,plane(*c,e.xrel,e.yrel,c->distance,(float)v->h));
     }
 }
@@ -408,9 +413,11 @@ static void event(Viewer *v,SDL_Event *e) {
         if(e->button.button!=SDL_BUTTON_LEFT)break;
         if(!v->active){browse(v,!v->root,false);break;}
         V3 eye,ray=mouse_ray(v,e->button.x,e->button.y,&eye);
+        Grip prior[5];memcpy(prior,v->motion.grip,sizeof(prior));
         v->drag=pick_limb(&v->active->actor,&v->motion,eye,ray);
         if(v->drag>=0){
             v->x=e->button.x;v->y=e->button.y;v->pressed=SDL_GetTicks();
+            v->before_drag=prior[v->drag];
             v->start=v->motion.grip[v->drag].target;
         }else if(e->button.clicks==2){
             camera_fit(&v->camera,&v->active->actor,v->w,v->h);
