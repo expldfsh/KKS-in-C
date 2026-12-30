@@ -16,6 +16,16 @@
 #include "physics.h"
 #include "batch.h"
 #include "vmd.h"
+#include "pose.h"
+static bool count_pose(const char *path,uint64_t bytes,uint64_t stamp,void *data){
+    Source src=source_open(path);
+    V3 targets[13];
+    int *counts=data;
+    counts[studio_targets(src.bytes,targets)]++;
+    if(src.bytes.n>500)assert(studio_targets(slice(src.bytes,0,500),targets)!=STUDIO_STANDING);
+    source_close(&src);
+    return true;
+}
 
 static int vmd_test(char **args){
     Loader l={0};
@@ -106,6 +116,12 @@ int main(int argc, char **argv) {
     if(argc==5 && !strcmp(argv[1],"physics"))return physics_test(argv[2],argv[3],atoi(argv[4]));
     if(argc>=5 && !strcmp(argv[1],"batch"))return batch(argv[2],argv[3],atoi(argv[4]),argc==6 && !strcmp(argv[5],"all"));
     if(argc==6 && !strcmp(argv[1],"vmd"))return vmd_test(argv+2);
+    if(argc==3 && !strcmp(argv[1],"studio")){
+        int counts[4]={0};
+        if(!walk_files(argv[2],".dat",count_pose,counts))return 2;
+        printf("invalid=%d unsupported=%d IKoff=%d standing=%d\n",counts[0],counts[1],counts[2],counts[3]);
+        return counts[3]?0:2;
+    }
     card_test();
     {
         Bone bones[3]={
