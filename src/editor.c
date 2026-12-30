@@ -388,8 +388,11 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
     // tint edits, but do not apply the character's skin color a second time.
     if(s->edited && !color_set && (s->kind==BODY || s->kind==FACE || s->kind==FACE_SKIN))
         s->colors[0]=ONE;
-    // A replacement diffuse map with no dye mask carries its own colors.
-    if(s->edited && !color_set && !s->mask.pixels && s->shader!=SHADER_IBL_ALPHA && (s->kind==CLOTH || s->kind==ACCESSORY))
+    // Clothing dyes feed CustomTextureCreate. Replacing its result does
+    // not tint that result again. IBL has no color-mask input even when
+    // the source garment retains the old dye mask after a shader swap.
+    if(s->edited && !color_set && (!s->mask.pixels || s->shader==SHADER_IBL_ALPHA) &&
+       (s->kind==CLOTH || s->kind==ACCESSORY))
         s->colors[0]=ONE;
     return true;
 }

@@ -113,6 +113,14 @@ static void fabric_controls(void){
     Surface bottom={.kind=CLOTH,.category=106,.shader=SHADER_IBL_ALPHA,.opacity=1};
     assert(editor_apply(&e,&a,&bottom,(Bytes){(const uint8_t*)"panst",5},1,1) && bottom.hosiery);
     assert(bottom.parallax==.002f && bottom.occlusion==1);
+    Surface swapped={.kind=CLOTH,.shader=SHADER_IBL_ALPHA,.edited=true,.mask={.pixels=(uint8_t*)"x"}};
+    assert(editor_apply(&e,&a,&swapped,name,1,5) && len(sub(swapped.colors[0],ONE))==0);
+    const uint8_t tint[]="\x91\x86\xaa" "ObjectType" "\x01\xa4" "Slot" "\x05\xaf" "CoordinateIndex"
+        "\x04\xac" "MaterialName" "\xa1x\xa8" "Property" "\xa5" "Color" "\xa5" "Value" "\x94\x00\x01\x00\x01";
+    data=(Bytes){tint,sizeof(tint)-1};
+    e.colors=unpack(&data);
+    assert(editor_apply(&e,&a,&swapped,name,1,5) && len(sub(swapped.colors[0],v(0,1,0)))==0);
+    e.colors=(Value){0};
     const uint8_t matcap[]="\x91\x86\xaa" "ObjectType" "\x01\xa4" "Slot" "\x05\xaf" "CoordinateIndex"
         "\x04\xac" "MaterialName" "\xa1x\xa8" "Property" "\xa6" "MatCap" "\xa5" "Value" "\xa3" "0.6";
     data=(Bytes){matcap,sizeof(matcap)-1};
