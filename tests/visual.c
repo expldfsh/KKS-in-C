@@ -14,6 +14,7 @@ int main(int argc,char **argv){
     if(!SDL_Init(SDL_INIT_VIDEO) || !render_open(&r,NULL))goto done;
     printf("driver: %s samples=%d\n",SDL_GetGPUDeviceDriver(r.gpu),1<<r.samples);
     if(!strcmp(argv[2],"empty") || !strcmp(argv[2],"ready")){
+        r.english=atoi(argv[3])!=0;
         welcome(&r,!strcmp(argv[2],"ready"),"",(Bytes){0});
         SDL_Surface *blank=SDL_CreateSurface(740,560,SDL_PIXELFORMAT_RGBA32);
         if(blank && render_frame(&r,NULL,camera_default(),blank->pixels,740,560) && SDL_SaveBMP(blank,argv[4]))result=0;

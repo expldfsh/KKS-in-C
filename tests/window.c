@@ -56,6 +56,13 @@ int main(int argc,char **argv){
     assert(welcome_hit(true,false,756,470)==START_FOLDER);
     assert(welcome_hit(true,true,560,470)==START_CARD);
     assert(welcome_hit(false,false,12,13)==START_NONE);
+    assert(welcome_hit(false,false,1000,52)==START_LANGUAGE);
+    assert(welcome_hit(true,false,1000,52)==START_LANGUAGE);
+    SDL_asprintf(&v.settings,"%swindow-test.local.ini",SDL_GetBasePath());
+    switch_language(&v);assert(v.render.english && frame(&v,0));
+    v.render.english=false;restore_language(&v);assert(v.render.english);
+    switch_language(&v);assert(!v.render.english);
+    SDL_free(v.settings);v.settings=NULL;
     select_root(&v,"missing",false);assert(!v.root);
     SDL_asprintf(&v.settings,"%skks-window.exe/invalid.ini",SDL_GetBasePath());
     select_root(&v,argv[1],true);

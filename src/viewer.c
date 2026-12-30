@@ -30,6 +30,7 @@ typedef struct {
     Gallery gallery;
 } Viewer;
 
+#define UI(v,zh,en) ((v)->render.english?(en):(zh))
 static void status(Viewer *v,const char *text){
     SDL_strlcpy(v->message,text,sizeof(v->message));
     SDL_SetWindowTitle(v->window,v->active && !v->gallery.dir?v->message:"");
@@ -58,16 +59,16 @@ static void enqueue(Viewer *v,const char *card,int slot,const char *outfit){
     if(!v->root){
         char *copy=SDL_strdup(card);
         SDL_free(v->waiting);v->waiting=copy;
-        status(v,"已记住卡片，请先选择 KKS 文件夹");return;
+        status(v,UI(v,"请先选择 KKS 文件夹","Choose the KKS folder first"));return;
     }
     if(request(&v->loader,v->root,card,slot,outfit))status(v,SDL_GetAtomicInt(&v->loader.indexing)?
-        "正在建立索引…":"正在加载…");
+        UI(v,"正在建立索引…","Indexing…"):UI(v,"正在加载…","Loading…"));
     else status(v,"无法开始加载");
 }
-static char *recent_selection(Viewer *v,bool outfit,const char *save){
+static char *preference(Viewer *v,const char *key,const char *save){
     if(!v->settings)return NULL;
     char *path=NULL,*out=NULL;
-    SDL_asprintf(&path,"%s.%s",v->settings,outfit?"outfit":"recent");
+    SDL_asprintf(&path,"%s.%s",v->settings,key);
     if(!path)return NULL;
     if(save){
         char *temp=NULL;
@@ -82,12 +83,27 @@ static char *recent_selection(Viewer *v,bool outfit,const char *save){
     SDL_free(path);
     return out;
 }
+static char *recent_selection(Viewer *v,bool outfit,const char *save){
+    return preference(v,outfit?"outfit":"recent",save);
+}
+static void switch_language(Viewer *v){
+    v->render.english=!v->render.english;
+    preference(v,"language",UI(v,"zh","en"));
+    if(v->gallery.dir)gallery_show(&v->render,&v->gallery);
+    else hint(v);
+}
+static void restore_language(Viewer *v){
+    char *language=preference(v,"language",NULL);
+    v->render.english=language && !strcmp(language,"en");
+    SDL_free(language);
+    hint(v);
+}
 static void clear_failure(Viewer *v){
     SDL_free(v->failed_card);SDL_free(v->failed_outfit);
     v->failed_card=v->failed_outfit=NULL;v->failure[0]=0;v->failed_count=0;
 }
 static void select_root(Viewer *v,const char *path,bool save){
-    if(!valid_root(path)){status(v,"找不到基础骨架或角色列表，请选择含 abdata 的 KKS 文件夹");return;}
+    if(!valid_root(path)){status(v,UI(v,"请选择含 abdata 的 KKS 文件夹","Select a KKS folder containing abdata"));return;}
     loader_cancel(&v->loader,false);
     clear_failure(v);
     SDL_free(v->root);v->root=SDL_strdup(path);
@@ -629,6 +645,7 @@ static void event(Viewer *v,SDL_Event *e) {
             int x=(int)(560+(e->button.x/v->w-.5f)*w/scale);
             int y=(int)(410+(e->button.y/v->h-.5f)*h/scale);
             switch(welcome_hit(v->root!=NULL,v->preview.p!=NULL,x,y)){
+            case START_LANGUAGE:switch_language(v);break;
             case START_FOLDER:browse(v,true,false);break;
             case START_CARD:browse(v,false,false);break;
             case START_LIBRARY:open_gallery(v,false,false);break;
@@ -752,6 +769,7 @@ int main(int argc,char **argv){
         return ok?0:1;
     }
     SDL_asprintf(&v.settings,"%sviewer.local.ini",SDL_GetBasePath());
+    restore_language(&v);
     char *root=v.settings?SDL_LoadFile(v.settings,NULL):NULL;
     if(root){select_root(&v,root,false);SDL_free(root);}
     for(int i=1;i<argc;i++)drop(&v,argv[i]);

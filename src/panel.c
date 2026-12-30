@@ -97,6 +97,7 @@ static int welcome_y(bool ready,bool preview){
     return preview?466:ready?308:360;
 }
 int welcome_hit(bool ready,bool preview,int x,int y){
+    if(x>=928 && x<1088 && y>=20 && y<78)return START_LANGUAGE;
     y-=welcome_y(ready,preview);
     if(y>=0 && y<100 && x>=320 && x<800)return ready?START_CARD:START_FOLDER;
     x-=272;
@@ -118,6 +119,8 @@ static void panel(Render *r,bool ready,const char *text,Bytes preview,const Gall
         box(dc,12,8,w-24,h-25,40,RGB(250,252,255));
         tiles(dc,gallery,r->english);
     }else{
+        bool en=r->english;
+        control(dc,928,20,160,en?L"中文":L"English");
         int y=welcome_y(ready,preview.p!=NULL);
         if(preview.p)thumbnail(dc,preview,560,35,370,324);
         if(text && *text){
@@ -126,9 +129,9 @@ static void panel(Render *r,bool ready,const char *text,Bytes preview,const Gall
             label(dc,y-76,28,400,RGB(50,68,95),note);
         }
         box(dc,320,y,480,100,42,RGB(48,86,165));
-        label(dc,y+26,34,600,RGB(255,255,255),ready?L"打开角色卡":L"选择 KKS 文件夹");
+        label(dc,y+26,34,600,RGB(255,255,255),ready?(en?L"Open card":L"打开角色卡"):(en?L"Choose KKS folder":L"选择 KKS 文件夹"));
         if(ready){
-            const wchar_t *options[]={L"角色库",L"菜单",L"更换目录"};
+            const wchar_t *options[]={en?L"Library":L"角色库",en?L"Menu":L"菜单",en?L"Folder":L"更换目录"};
             for(int i=0;i<3;i++){
                 int x=272+i*196;
                 box(dc,x,y+126,184,78,32,RGB(250,252,255));
