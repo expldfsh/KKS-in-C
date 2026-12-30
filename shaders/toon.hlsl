@@ -21,7 +21,7 @@ SamplerState lowerSampler:register(s9,space2);
 cbuffer Material : register(b0,space3) {
     float4 color,secondary,trim;
     float4 camera,layers,texST,maskST,properties,style;
-    float4 channels,normalST,normal2ST,detailST,rampST,shadowTint,lineTint,irisControl,skinAndView;
+    float4 channels,normalST,normal2ST,detailST,rampST,shadowTint,irisControl,skinAndView;
     float4 specular,steps,shade1,shade2,finish;
     float4 gradient,glintOffset,upperTint,lowerTint;
     float4 depthOrigin;
@@ -279,10 +279,6 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
     // Painted item emission follows the dyed albedo, independent of the
     // key light. It never makes transparent texels cover the face.
     lit+=albedo*finish.w;
-    if(layers.w>0 && (kind<=3 || kind==8 || kind==13)){
-        float edge=1-smoothstep(.015,max(.016,.23*layers.w),facing);
-        lit=lerp(lit,lineTint.a>0?lineTint.rgb:float3(.10,.08,.13),.75*edge);
-    }
     return float4(saturate(lit),alpha);
 }
 

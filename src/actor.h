@@ -46,10 +46,10 @@ typedef struct {
     V3 colors[3];
     V4 uv,mask_uv,iris;
     ShaderKind shader;
-    float cutoff,opacity,gloss,rim,outline,crown,metallic,normal_scale;
+    float cutoff,opacity,gloss,rim,crown,metallic,normal_scale;
     Image tex,mask,under,over,fx[4],glint[2];
     V4 glint_color[2],glint_offset,gradient;
-    V4 fx_uv[4],shadow,line,shade,shade_color[2];
+    V4 fx_uv[4],shadow,shade,shade_color[2];
     V3 specular;
     float specular_power,rim_power,normal_scale2;
     Bytes requested[4];

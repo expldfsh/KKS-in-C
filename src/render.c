@@ -11,7 +11,7 @@
 #include "finish.dxil.h"
 
 Camera camera_default(void) {
-    return (Camera){.target={0,.88f,0},.distance=4.9f,.fov=23,.pitch=6*PI/180,.light=1};
+    return (Camera){.target={0,.88f,0},.distance=4.9f,.fov=23,.pitch=6*PI/180,.light=1,.background=DEFAULT_BACKGROUND};
 }
 void camera_fit(Camera *c,const Actor *a,int width,int height) {
     float aspect=fmaxf(.2f,(float)width/fmaxf(1,(float)height));
@@ -470,12 +470,12 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
         V3 gaze=a->eye_look;
         if(s->kind==IRIS && strstr(s->name,"_R"))gaze.x=gaze.z;
         V4 settings[]={v4(s->colors[0],(float)s->kind),v4(s->colors[1],images[0]!=NULL),v4(s->colors[2],images[1]?(s->kind==BODY && (a->partial&1)?2.f:1.f):0),v4(eye,cam.light),
-            {(float)(images[2]!=NULL),s->replace?-1.f:(float)(images[3]!=NULL),(float)s->lens,cam.outline?s->outline:0},s->uv,s->mask_uv,
+            {(float)(images[2]!=NULL),s->replace?-1.f:(float)(images[3]!=NULL),(float)s->lens,0},s->uv,s->mask_uv,
             {s->cutoff,s->opacity,s->gloss,s->rim},
             {(float)s->shader,s->metallic,s->normal_scale,(float)s->edited},
             {images[MAP_NORMAL]?(float)s->encoding[0]:0,images[MAP_NORMAL2]?(float)s->encoding[1]:0,
                 images[MAP_DETAIL]?s->detail_strength:0,images[MAP_RAMP]?1.f+s->shadow_edge:0},
-            s->fx_uv[0],s->fx_uv[1],s->fx_uv[2],s->fx_uv[3],s->shadow,s->line,s->kind==IRIS?eye_offset(s->iris,s->uv,gaze):s->iris,v4(a->skin,(float)cam.channel),
+            s->fx_uv[0],s->fx_uv[1],s->fx_uv[2],s->fx_uv[3],s->shadow,s->kind==IRIS?eye_offset(s->iris,s->uv,gaze):s->iris,v4(a->skin,(float)cam.channel),
             v4(s->specular,s->specular_power),s->shade,s->shade_color[0],s->shade_color[1],
             {s->rim_power,s->normal_scale2,split_alpha(s)?(translucent?-1.f:1.f):0,s->emission},s->gradient,s->glint_offset,
             v4(xyz(s->glint_color[0]),images[MAP_GLINT_UP]?s->glint_color[0].w:0),
@@ -521,7 +521,7 @@ static void finish_scene(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPUTexture *tar
     SDL_BindGPUFragmentSamplers(pass,0,maps,2);
     float rect[]={-1,1,2,-2};
     float params[]={1.f/r->w,1.f/r->h,r->h/(2*tanf(cam.fov*PI/360)),
-        cam.channel!=BEAUTY?0:cam.outline?2.f:1.f,bg.r,bg.g,bg.b,bg.a,cam.distance,0,0,0};
+        cam.channel!=BEAUTY?0:1.f,bg.r,bg.g,bg.b,bg.a,cam.distance,0,0,0};
     SDL_PushGPUVertexUniformData(cmd,0,rect,sizeof(rect));
     SDL_PushGPUFragmentUniformData(cmd,0,params,sizeof(params));
     SDL_DrawGPUPrimitives(pass,4,1,0,0);
@@ -545,8 +545,9 @@ bool render_frame(Render *r,const Actor *a,Camera cam,void *capture,int width,in
         release_targets(r);
         r->w=w;r->h=h;
     }
-    SDL_FColor backgrounds[]={{.85f,.89f,.93f,1},{.14f,.16f,.21f,1},{.99f,.94f,.9f,1},{0,0,0,0},{0,0,0,1}};
-    SDL_FColor bg=backgrounds[cam.background==4?4:cam.background&3];
+    uint32_t rgb=cam.background;
+    SDL_FColor bg=cam.transparent?(SDL_FColor){0}:(SDL_FColor){
+        ((rgb>>16)&255)/255.f,((rgb>>8)&255)/255.f,(rgb&255)/255.f,1};
     if(a){
         if(!scene_targets(r) || !palette(r,cmd,a)){
             SDL_SubmitGPUCommandBuffer(cmd);

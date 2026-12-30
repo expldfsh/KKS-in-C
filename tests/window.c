@@ -92,6 +92,29 @@ static void gesture_test(Viewer *v){
     assert(!v->pan && !v->orbit && len(sub(v->camera.target,saved.target))<1e-6f);
     puts("right drag pan, click slop, release-only travel and focus loss OK");
 }
+static void camera_test(Viewer *v){
+    menu_choose(v,CAMERA);
+    Menu *m=&v->menu;
+    Camera saved=v->camera;
+    assert(v->camera.background==0x36393fu);
+    for(int i=2;i<=3;i++){
+        MenuEntry *r=m->rows+i;
+        SDL_Event e={.type=SDL_EVENT_MOUSE_BUTTON_DOWN};
+        e.button.button=SDL_BUTTON_LEFT;e.button.x=m->x+92;e.button.y=m->y+MENU_TOP+i*MENU_ROW+18;
+        event(v,&e);
+        assert(menu_dragging(m) && r->value && fabsf(*r->value-r->min)<.001f);
+        SDL_Event move={.type=SDL_EVENT_MOUSE_MOTION};move.motion.x=m->x+150;move.motion.y=m->y;
+        event(v,&move);
+        assert(fabsf(*r->value-(r->min+r->max)*.5f)<.001f);
+        e.type=SDL_EVENT_MOUSE_BUTTON_UP;e.button.x=m->x+350;event(v,&e);
+        assert(!menu_dragging(m) && fabsf(*r->value-r->max)<.001f && m->page==CAMERA);
+    }
+    menu_choose(v,RESET_CAMERA);assert(v->camera.fov==23 && v->camera.light>1.5f);
+    menu_choose(v,RESET_LIGHT);assert(v->camera.light==1 && m->page==CAMERA);
+    v->camera=saved;
+    back_page(v);
+    puts("camera drag bounds, brightness and independent resets OK");
+}
 static void menu_test(Viewer *v){
     click_ui(v,SDL_BUTTON_RIGHT,v->w-1,v->h-1);
     assert(v->menu.page==HOME && v->render.overlay && v->menu.x+MENU_W<=v->w);
@@ -149,7 +172,7 @@ static void menu_test(Viewer *v){
         assert(!v->menu.page);
         click_ui(v,SDL_BUTTON_RIGHT,50,60);
         assert(v->menu.page==STANDS && v->menu.scroll==scroll);
-        back_page(v);back_page(v);
+        back_page(v);back_page(v);camera_test(v);
         menu_choose(v,LOOKS);assert(v->menu.page==LOOKS);
         menu_draw(&v->menu,&v->render,420,400);
         assert(v->menu.h<=380);
@@ -404,7 +427,7 @@ int main(int argc,char **argv){
             }else{
                 assert(v.active->actor.slot==i);
                 unsigned char pixels[160*220*4];
-                Camera cam=v.camera;cam.background=3;
+                Camera cam=v.camera;cam.transparent=true;
                 assert(render_frame(&v.render,&v.active->actor,cam,pixels,160,220));
                 int visible=0;
                 for(int k=3;k<sizeof(pixels);k+=4)visible+=pixels[k]>0;

@@ -111,7 +111,6 @@ static bool property(Surface *s,Bytes key,Value value){
     else if(eq(key,"SpecularPower"))s->specular_power=clampf(x,0,1);
     else if(eq(key,"rimpower"))s->rim_power=clampf(x,.25f,16);
     else if(eq(key,"rimV"))s->rim=clampf(x*.07f,0,.24f);
-    else if(eq(key,"LineWidthS"))s->outline=clampf(x,0,3);
     else if(eq(key,"Cutoff"))s->cutoff=clampf(x,0,1);
     // A saved property can outlive a shader change. In particular the
     // opaque skin shader has no alpha slider, even on cloned materials.
@@ -215,8 +214,6 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
             s->shade_color[key.p[0]=='2']=v4(vector(member(row,"Value"),ONE),1);a->edited++;
         }else if(eq(key,"SpecularColor")){
             s->specular=vector(member(row,"Value"),ONE);a->edited++;
-        }else if(eq(key,"LineColor")){
-            s->line=v4(vector(member(row,"Value"),ZERO),1);a->edited++;
         }else if(channel>=0){
             if(channel==0){
                 color_set=true;

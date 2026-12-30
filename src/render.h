@@ -3,12 +3,13 @@
 #include "gallery.h"
 #include <SDL3/SDL.h>
 
+#define DEFAULT_BACKGROUND 0x36393Fu
 typedef struct {
     V3 target;
     float yaw,pitch,distance,fov,light;
-    int background;
+    uint32_t background; // 0xRRGGBB
     enum { BEAUTY, ALBEDO, NORMALS, COLOR_MASK } channel;
-    bool outline;
+    bool transparent;
 } Camera;
 typedef struct {
     SDL_GPUBuffer *vertices,*indices,*palette;

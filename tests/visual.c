@@ -33,9 +33,9 @@ static bool block_rows(Render *r){
 static bool check_composite(Render *r,Actor *a,Camera cam){
     enum { W=640,H=880 };
     Uint8 *clear=malloc(W*H*4),*black=malloc(W*H*4);
-    cam.background=3;
+    cam.transparent=true;
     bool ok=clear && black && render_frame(r,a,cam,clear,W,H);
-    cam.background=4;
+    cam.transparent=false;cam.background=0;
     ok=ok && render_frame(r,a,cam,black,W,H);
     int empty=0,solid=0,partial=0,delta=0;
     for(int i=0;ok && i<W*H*4;i+=4){
@@ -59,7 +59,7 @@ static bool visible_views(Render *r,Actor *a,bool portrait,const char *tag){
     enum { W=320,H=440 };
     uint8_t *pixels=malloc(W*H*4);
     if(!pixels)return false;
-    Camera camera=camera_default();camera.background=3;
+    Camera camera=camera_default();camera.transparent=true;
     camera_fit(&camera,a,W,H);
     if(portrait){
         int head=bone(a,"cf_j_head");
@@ -168,7 +168,7 @@ int main(int argc,char **argv){
         render_overlay(&r,(Image){1,1,4,sizeof(tex),tex},(SDL_FRect){.25f,.25f,.5f,.5f});
         if(render_frame(&r,NULL,camera_default(),pixels,64,64)){
             const uint8_t *mid=pixels+(32*64+32)*4;
-            if(mid[0]>pixels[0] && abs(mid[1]*2-pixels[1])<4 && pixels[0]>200 && mid[3]==255)result=0;
+            if(mid[0]>pixels[0] && abs(mid[1]*2-pixels[1])<4 && pixels[0]==54 && pixels[1]==57 && pixels[2]==63 && mid[3]==255)result=0;
         }
         render_overlay(&r,(Image){0},(SDL_FRect){0});
         goto done;
@@ -213,7 +213,7 @@ int main(int argc,char **argv){
     }
     Camera cam=camera_default();
     camera_fit(&cam,&a,640,880);
-    if(SDL_getenv("KKS_TEST_BLACK"))cam.background=4;
+    if(SDL_getenv("KKS_TEST_BLACK"))cam.background=0;
     const char *channel=SDL_getenv("KKS_TEST_CHANNEL");
     if(channel && !strcmp(channel,"albedo"))cam.channel=ALBEDO;
     if(channel && !strcmp(channel,"normals"))cam.channel=NORMALS;

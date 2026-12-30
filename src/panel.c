@@ -115,7 +115,7 @@ static void panel(Render *r,bool ready,const char *text,Bytes preview,const Gall
     HGDIOBJ old=SelectObject(dc,image);
     SelectObject(dc,GetStockObject(NULL_PEN));
     SetBkMode(dc,TRANSPARENT);
-    box(dc,0,0,w+1,h+1,0,RGB(217,227,237));
+    box(dc,0,0,w+1,h+1,0,RGB(DEFAULT_BACKGROUND>>16,(DEFAULT_BACKGROUND>>8)&255,DEFAULT_BACKGROUND&255));
     if(gallery){
         box(dc,12,8,w-24,h-25,40,RGB(250,252,255));
         tiles(dc,gallery,r->english);
@@ -127,7 +127,7 @@ static void panel(Render *r,bool ready,const char *text,Bytes preview,const Gall
         if(text && *text){
             wchar_t note[384]={0};
             MultiByteToWideChar(CP_UTF8,0,text,-1,note,384);
-            label(dc,y-76,28,400,RGB(50,68,95),note);
+            label(dc,y-76,28,400,RGB(242,245,250),note);
         }
         box(dc,320,y,480,100,42,RGB(48,86,165));
         label(dc,y+26,34,600,RGB(255,255,255),ready?(en?L"Open card":L"打开角色卡"):(en?L"Choose KKS folder":L"选择 KKS 文件夹"));

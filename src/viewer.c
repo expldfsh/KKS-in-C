@@ -214,7 +214,7 @@ static void dress(Viewer *v,int slot){
 }
 static void release_input(Viewer *v){
     v->orbit=v->right_down=v->pan=false;
-    v->menu.drag=v->menu.moving=false;
+    menu_release(&v->menu);
     SDL_CaptureMouse(false);
 }
 // Measure from the original press in SDL window coordinates. Even a drag
@@ -333,8 +333,8 @@ static bool gallery_event(Viewer *v,SDL_Event *e){
     return true;
 }
 enum { FOLDER=1,OPEN_CARD,OPEN_OUTFIT,UNDO,BLINK,PHYSICS,RESET_CAMERA,
-    BACKGROUND,BRIGHTER,DIMMER,WIDER,NARROWER,KEEP,REPORT,RETRY,QUIT_APP,CARDS,OUTFITS,FAILED,RELOAD,
-    OUTLINE,RESET_LIGHT,LANGUAGE,WEAR_FULL,WEAR_HALF,WEAR_OFF,WEAR_LAYER,EYE_MODE=WEAR_LAYER+LAYER_COUNT,
+    KEEP,REPORT,RETRY,QUIT_APP,CARDS,OUTFITS,FAILED,RELOAD,
+    RESET_LIGHT,LANGUAGE,WEAR_FULL,WEAR_HALF,WEAR_OFF,WEAR_LAYER,EYE_MODE=WEAR_LAYER+LAYER_COUNT,
     CLIP=EYE_MODE+EYES_COUNT,SLOT=CLIP+STAND_COUNT+1,FAILED_SLOT=SLOT+1100,ITEM=FAILED_SLOT+1100 };
 enum { HOME=-20,LOOKS,WEAR_PAGE,PROPS,MOTIONS,STANDS,EYE_POSES,CAMERA,OTHER_SLOTS };
 static void show_page(Viewer *v,int page){
@@ -452,15 +452,11 @@ static void show_page(Viewer *v,int page){
     }
     case CAMERA:
         PAGE(HOME,"镜头与灯光","Camera & light");
-        ROW(RESET_CAMERA,"恢复构图","Frame character",false);
+        ROW(RESET_CAMERA,"恢复默认相机位置","Reset camera position",false);
         ROW(KEEP,"切换角色保留镜头","Keep camera on switch",v->keep);
-        ROW(WIDER,"扩大视场角","Wider field of view",false);
-        ROW(NARROWER,"缩小视场角","Narrower field of view",false);
-        ROW(BRIGHTER,"调亮","Brighter",false);
-        ROW(DIMMER,"调暗","Dimmer",false);
-        ROW(OUTLINE,"加深轮廓","Darken outlines",v->camera.outline);
-        ROW(RESET_LIGHT,"恢复默认光照与背景","Reset lighting & background",false);
-        ROW(BACKGROUND,"切换背景","Change background",false);
+        menu_slider(p,en?L"FOV":L"视场角",&v->camera.fov,12,70,1,L"°");
+        menu_slider(p,en?L"Light":L"亮度",&v->camera.light,.5f,1.6f,100,L"%");
+        ROW(RESET_LIGHT,"恢复默认亮度","Reset brightness",false);
         break;
     }
     #undef PAGE
@@ -525,11 +521,7 @@ static void command(Viewer *v,int id){
     case PHYSICS:reset_dynamics(&v->active->actor);m->step=0;m->physics=!m->physics;break;
     case RESET_CAMERA:camera_fit(c,&v->active->actor,v->w,v->h);break;
     case KEEP:v->keep=!v->keep;break;
-    case OUTLINE:c->outline=!c->outline;break;
-    case RESET_LIGHT:c->background=0;c->light=1;c->outline=false;break;
-    case BACKGROUND:c->background=c->background==2?4:c->background>=3?0:c->background+1;break;
-    case WIDER:case NARROWER:c->fov=clampf(c->fov+(id==WIDER?3:-3),12,70);break;
-    case BRIGHTER:case DIMMER:c->light=clampf(c->light+(id==BRIGHTER?.1f:-.1f),.5f,1.6f);break;
+    case RESET_LIGHT:c->light=1;break;
     case REPORT:{
         Actor *a=&v->active->actor;
         char info[2048],details[1024];
@@ -591,7 +583,7 @@ static void event(Viewer *v,SDL_Event *e){
             if(id==MENU_BACK)show_page(v,p->parent);
             else if(id<=OTHER_SLOTS)show_page(v,id);
             else if(id>0){command(v,id);refresh_menu(v);}
-            if(down && (p->drag || p->moving))SDL_CaptureMouse(true);
+            if(down && menu_dragging(p))SDL_CaptureMouse(true);
             if(e->type==SDL_EVENT_MOUSE_BUTTON_UP && e->button.button==SDL_BUTTON_LEFT)
                 SDL_CaptureMouse(false);
             return;

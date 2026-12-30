@@ -15,7 +15,7 @@ void menu_close(Menu *m,Render *r){
 void menu_page(Menu *m,int page,int parent,const wchar_t *title){
     if(m->page!=page){m->scroll=0;m->hover=-1;}
     m->title=title;m->page=page;m->parent=parent;
-    m->count=0;m->dirty=true;m->drag=m->moving=false;
+    m->count=0;m->dirty=true;menu_release(m);
 }
 void menu_add(Menu *m,int command,const wchar_t *label,bool on,bool branch){
     if(m->count==m->capacity){
@@ -27,6 +27,27 @@ void menu_add(Menu *m,int command,const wchar_t *label,bool on,bool branch){
     MenuEntry *row=m->rows+m->count++;
     *row=(MenuEntry){.command=command,.on=on,.branch=branch};
     SDL_wcslcpy(row->label,label,SDL_arraysize(row->label));
+}
+enum { SLIDE_LEFT=92,SLIDE_RIGHT=208 };
+void menu_slider(Menu *m,const wchar_t *label,float *value,float min,float max,float scale,const wchar_t *suffix){
+    int i=m->count;
+    menu_add(m,0,label,false,false);
+    if(i==m->count)return;
+    MenuEntry *row=m->rows+i;
+    row->value=value;row->min=min;row->max=max;row->scale=scale;row->suffix=suffix;
+}
+bool menu_dragging(const Menu *m){
+    return m->drag || m->moving || m->slider;
+}
+void menu_release(Menu *m){
+    if(menu_dragging(m))m->dirty=true;
+    m->drag=m->moving=false;m->slider=0;
+}
+static void slide(Menu *m,float x){
+    MenuEntry *r=m->rows+m->slider-1;
+    float t=clampf((x-m->x-SLIDE_LEFT)/(SLIDE_RIGHT-SLIDE_LEFT),0,1);
+    *r->value=roundf(mixf(r->min,r->max,t)*r->scale)/r->scale;
+    m->dirty=true;
 }
 static void rect(HDC dc,int x,int y,int w,int h,int radius,COLORREF c){
     HBRUSH brush=CreateSolidBrush(c);
@@ -68,6 +89,18 @@ static void paint(Menu *m,HDC dc){
         int i=j+m->scroll,top=MENU_TOP+j*MENU_ROW;
         MenuEntry *row=m->rows+i;
         if(i==m->hover || row->on)rect(dc,8,top+1,MENU_W-16,34,8,i==m->hover?HOVER_BG:RGB(27,39,50));
+        if(row->value){
+            wchar_t value[24];
+            swprintf(value,24,L"%d%ls",(int)roundf(*row->value*row->scale),row->suffix);
+            float t=clampf((*row->value-row->min)/(row->max-row->min),0,1);
+            int x=SLIDE_LEFT+(int)roundf(t*(SLIDE_RIGHT-SLIDE_LEFT));
+            label(dc,19,top+17,68,14,TEXT_INK,row->label);
+            rect(dc,SLIDE_LEFT,top+16,SLIDE_RIGHT-SLIDE_LEFT,4,2,RGB(70,82,102));
+            if(x>SLIDE_LEFT)rect(dc,SLIDE_LEFT,top+16,x-SLIDE_LEFT,4,2,AQUA);
+            rect(dc,x-6,top+12,12,12,6,AQUA);
+            label(dc,225,top+17,52,14,AQUA,value);
+            continue;
+        }
         label(dc,19,top+17,231,15,row->on?AQUA:TEXT_INK,row->label);
         if(row->branch)arrow(dc,264,top+18,1,SOFT);
         else if(row->on)rect(dc,256,top+14,8,8,4,AQUA);
@@ -127,6 +160,7 @@ int menu_input(Menu *m,const SDL_Event *e){
     int last=m->count-m->visible;
     switch(e->type){
     case SDL_EVENT_MOUSE_MOTION:{
+        if(m->slider){slide(m,e->motion.x);break;}
         if(m->moving){
             m->anchor_x=(int)e->motion.x-m->grab_x;
             m->anchor_y=(int)e->motion.y-m->grab_y;
@@ -141,8 +175,9 @@ int menu_input(Menu *m,const SDL_Event *e){
         m->scroll=SDL_clamp(m->scroll-(int)roundf(e->wheel.y*3),0,last);
         m->hover=-1;m->dirty=true;break;
     case SDL_EVENT_MOUSE_BUTTON_UP:
-        if(e->button.button==SDL_BUTTON_LEFT && (m->drag || m->moving)){
-            m->drag=m->moving=false;m->dirty=true;
+        if(e->button.button==SDL_BUTTON_LEFT){
+            if(m->slider)slide(m,e->button.x);
+            menu_release(m);
         }
         break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:{
@@ -154,7 +189,9 @@ int menu_input(Menu *m,const SDL_Event *e){
         }
         if(last && x>MENU_W-15){m->drag=true;scroll(m,e->button.y);break;}
         int i=hit(m,e->button.x,e->button.y);
-        if(i>=0)return m->rows[i].command;
+        if(i>=0 && m->rows[i].value){
+            if(x>=SLIDE_LEFT-10 && x<=SLIDE_RIGHT+10){m->slider=i+1;slide(m,e->button.x);}
+        }else if(i>=0)return m->rows[i].command;
         break;
     }
     case SDL_EVENT_KEY_DOWN:{
