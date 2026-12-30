@@ -16,6 +16,7 @@ typedef struct {
     Candidate *active;
     char *failed_card,*failed_outfit;
     int failed_slot,failed_count;
+    bool restore_basic;
     char failure[896];
     Motion motion,undo;
     Vmd vmd;
@@ -47,6 +48,8 @@ static float duration(Viewer *v){
 }
 static void hint(Viewer *v){
     if(!v->active)status(v,"");
+    else if(v->active->actor.basic)
+        status(v,UI(v,"原装扮不可用，暂用基础服装","Outfit unavailable · Basic clothing"));
     else if(v->timeline && duration(v)>0)
         status(v,UI(v,"时间轴","Timeline"));
     else {
@@ -228,6 +231,7 @@ static void swap(Viewer *v){
     }
     if(!same)recent_selection(v,false,c->source.card);
     if(c->source.outfit)recent_selection(v,true,c->source.outfit);
+    v->restore_basic=same && c->source.outfit && (v->active->actor.basic || v->restore_basic);
     candidate_free(v->active);
     v->active=c;
     v->motion.strand=-1;v->motion.pull=ZERO;
@@ -480,12 +484,15 @@ static void show_page(Viewer *v,int page){
         int count=retry?v->failed_count:a->slots;
         for(int i=0;i<count;i++){
             wchar_t s[48];swprintf(s,48,en?L"Outfit %d":L"装扮 %d",i+1);
-            menu_add(p,(retry?FAILED_SLOT:SLOT)+i,s,!retry && a->slot==i && !v->active->source.outfit,false);
+            menu_add(p,(retry?FAILED_SLOT:SLOT)+i,s,!retry && !a->basic && a->slot==i && !v->active->source.outfit,false);
         }
         if(retry)break;
         ROW(OUTFITS,"服装库","Outfit library",false);
         ROW(OPEN_OUTFIT,"试穿服装卡…","Try outfit card…",false);
-        if(v->active->source.outfit)ROW(UNDO,"恢复原装","Restore outfit",false);
+        if(v->active->source.outfit){
+            if(v->restore_basic)ROW(UNDO,"恢复基础服装","Restore basic clothing",false);
+            else ROW(UNDO,"恢复原装","Restore outfit",false);
+        }
         for(int i=0;i<a->ns;i++)if(a->surfaces[i].kind==ACCESSORY){
             LINK(PROPS,"饰品","Accessories");break;
         }
@@ -635,8 +642,8 @@ static void command(Viewer *v,int id){
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING,UI(v,"上次加载失败","Load details"),details,v->window);break;
     }
     case RELOAD:enqueue(v,v->failed_card,v->failed_slot,v->failed_outfit);break;
-    case RETRY:enqueue(v,v->active->source.card,v->active->actor.slot,v->active->source.outfit);break;
-    case UNDO:dress(v,v->active->actor.slot);break;
+    case RETRY:enqueue(v,v->active->source.card,v->active->actor.basic?-1:v->active->actor.slot,v->active->source.outfit);break;
+    case UNDO:enqueue(v,v->active->source.card,v->restore_basic?-1:v->active->actor.slot,NULL);break;
     case NATURAL:idle_style(m,0,17);hint(v);break;
     case SLOW:case REGULAR:case FAST:m->speed=id==SLOW?.5f:id==FAST?1.5f:1;break;
     case VMD_OPEN:{
@@ -707,6 +714,7 @@ static void command(Viewer *v,int id){
         snprintf(info,sizeof(info),format,a->slot+1,a->slots,a->ns,a->nb,a->custom,a->loose,a->cross_maps,
             a->conflicts,a->shape_rows,a->modifiers,a->ignored,a->edited,a->overlays,a->body_masks,
             a->cloth_maps,a->spring_roots,a->spring_edits,a->reduced,a->missing,details);
+        if(a->basic)SDL_strlcat(info,UI(v,"\n暂用基础服装，原卡未更改","\nBasic clothing · Original card unchanged"),sizeof(info));
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION,UI(v,"部件信息","Part details"),info,v->window);
         break;
     }

@@ -82,6 +82,17 @@ static bool prepare_actor(Candidate *c,Loader *l,const Catalog *db,Card *card,Ou
         }
         actor_free(&next);
     }
+    if(q.serial!=SDL_GetAtomicInt(&l->serial))return false;
+    Actor basic={0};
+    if(assemble_basic(&basic,q.root,db,card,first,&l->serial,q.serial)){
+        actor_free(&c->actor);
+        c->actor=basic;
+        return true;
+    }
+    if(!garment_failure(basic.failure)){
+        actor_free(&c->actor);
+        c->actor=basic;
+    }else actor_free(&basic);
     return false;
 }
 static int SDLCALL load(void *data) {

@@ -47,7 +47,7 @@ static int open_batch(const char *root,const char *dir,int limit,Render *r){
     Gallery files={0};
     Loader loader={0};
     if(limit<1 || !gallery_batch(&files,dir))return 2;
-    int opened=0,blocked=0,failed=0,legacy=0,old_opened=0,total=0,alternate=0;
+    int opened=0,blocked=0,failed=0,legacy=0,old_opened=0,total=0,alternate=0,basic=0;
     mz_ulong crc=0;
     for(int i=0;i<files.count && total<limit;i++){
         Source file=source_open(files.paths[i]);
@@ -71,17 +71,17 @@ static int open_batch(const char *root,const char *dir,int limit,Render *r){
             Motion m=motion_start(&c->actor);
             play(&c->actor,&m,c->clips,1.f/60,false);
             visible=c->source.slot==c->actor.slot && c->alternate==(initial!=c->actor.slot) && visible_frame(r,&c->actor);
-            if(visible){opened++;old_opened+=old;alternate+=c->source.slot!=initial;}
+            if(visible){opened++;old_opened+=old;alternate+=c->source.slot!=initial;basic+=c->actor.basic;}
             else failed++;
         }
-        printf("open=%d legacy=%d initial=%d slot=%d visible=%d missing=%d issue=%s\n",
-            i,old,initial,c->source.slot,visible,c->actor.missing,c->error?c->error:"-");
+        printf("open=%d legacy=%d initial=%d slot=%d visible=%d basic=%d missing=%d issue=%s\n",
+            i,old,initial,c->source.slot,visible,c->actor.basic,c->actor.missing,c->error?c->error:"-");
         fflush(stdout);
         candidate_free(c);
     }
     loader_cancel(&loader,true);gallery_free(&files);
-    printf("total=%d visible=%d blocked=%d failed=%d legacy=%d legacyVisible=%d alternate=%d sample=%08lx\n",
-        total,opened,blocked,failed,legacy,old_opened,alternate,crc);
+    printf("total=%d visible=%d blocked=%d failed=%d legacy=%d legacyVisible=%d alternate=%d basic=%d sample=%08lx\n",
+        total,opened,blocked,failed,legacy,old_opened,alternate,basic,crc);
     return opened && !failed?0:1;
 }
 int main(int argc,char **argv){

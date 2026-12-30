@@ -184,6 +184,23 @@ int main(int argc,char **argv){
         return 0;
     }
     click_panel(&v,true,990,45);assert(!v.gallery.dir);
+    if(argc==5 && !strcmp(argv[3],"basic")){
+        push_file(argv[2]);wait_load(&v);
+        Candidate *first=v.active;
+        assert(first && first->actor.basic && strstr(v.message,"基础服装"));
+        int slot=first->actor.slot;
+        open_menu(&v,20,20);menu_choose(&v,LOOKS);
+        menu_choose(&v,SLOT+slot);wait_load(&v);
+        assert(v.active==first && v.failed_card && v.failed_slot==slot && v.failed_count);
+        push_file(argv[4]);wait_load(&v);
+        assert(v.active && v.active->source.outfit && !v.active->actor.basic && v.restore_basic);
+        open_menu(&v,20,20);menu_choose(&v,LOOKS);menu_choose(&v,UNDO);wait_load(&v);
+        assert(v.active && v.active->actor.basic && !v.active->source.outfit && !v.restore_basic);
+        assert(!v.failed_card && frame(&v,1.f/60));
+        puts("basic clothing -> rejected exact outfit retained -> try-on -> restore OK");
+        shutdown_viewer(&v);
+        return 0;
+    }
     SDL_free(v.settings);v.settings=NULL;SDL_free(v.root);v.root=NULL;
     if(argc>5){
         select_root(&v,argv[1],false);
