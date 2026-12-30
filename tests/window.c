@@ -3,6 +3,7 @@
 #include <assert.h>
 #include "../src/viewer.c"
 #include <psapi.h>
+#include "budget.h"
 
 static void wait_load(Viewer *v){
     Uint64 start=SDL_GetTicks();
@@ -152,11 +153,16 @@ int main(int argc,char **argv){
             SDL_WaitForGPUIdle(v.render.gpu);
             PROCESS_MEMORY_COUNTERS_EX stats={0};
             if(GetProcessMemoryInfo(GetCurrentProcess(),(PROCESS_MEMORY_COUNTERS*)&stats,sizeof(stats)))
-                printf("cycle=%d workingMiB=%zu commitMiB=%zu\n",i,stats.WorkingSetSize>>20,stats.PrivateUsage>>20);
+                printf("cycle=%d workingMiB=%zu commitMiB=%zu gpuLocalMiB=%lld\n",i,stats.WorkingSetSize>>20,stats.PrivateUsage>>20,local_budget());
             fflush(stdout);
         }
     }
-    if(cycles)for(int i=0;i<600;i++)assert(frame(&v,1.f/60));
+    if(cycles){
+        for(int i=0;i<600;i++)assert(frame(&v,1.f/60));
+        assert(!busy(&v.loader) && !v.loader.thread);
+        SDL_WaitForGPUIdle(v.render.gpu);
+        printf("idle gpuLocalMiB=%lld, jobs=0\n",local_budget());
+    }
     shutdown_viewer(&v);
     return 0;
 }
