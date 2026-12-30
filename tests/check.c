@@ -175,6 +175,11 @@ int main(int argc, char **argv) {
     skin_test.weights[0]=-.02f;assert(!normalize_weights(&skin_test,2));
     skin_test.weights[0]=NAN;assert(!normalize_weights(&skin_test,2));
     skin_test.weights[0]=.5f;skin_test.joints[0]=3;assert(!normalize_weights(&skin_test,2));
+    Vertex tri[4]={ {.normal={0,0,-1}}, {.pos={1,0,0}}, {.pos={0,1,0}}, {0} };
+    uint32_t face_indices[]={0,1,2};
+    Mesh bad_normals={.vertices=tri,.indices=face_indices,.nv=4,.ni=3};
+    repair_normals(&bad_normals);
+    assert(tri[0].normal.z==-1 && tri[1].normal.z==-1 && tri[2].normal.z==-1 && tri[3].normal.y==1);
     Vertex exported={.weights={.75f,.29f,-.04f,0},.joints={0,1,9,0}};
     assert(legacy_residuals(&exported) && normalize_weights(&exported,2));
     assert(exported.weights[2]==0 && fabsf(exported.weights[0]+exported.weights[1]-1)<1e-6f);

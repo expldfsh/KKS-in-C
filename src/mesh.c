@@ -111,7 +111,9 @@ static bool vertices(Mesh *m,Field mesh,bool legacy) {
             memcpy(vtx->joints,weights.bytes.p+16,16);
             if(!legacy_residuals(vtx))return false;
         }else if(!desc[12].dims)vtx->weights[0]=1;
-        if(!normalize_weights(vtx,m->nb) || !(len(vtx->pos)<100 && len(vtx->normal)<10))return false;
+        if(!normalize_weights(vtx,m->nb) || !(len(vtx->pos)<100))return false;
+        float n=len(vtx->normal);
+        if(!(n>1e-6f && n<10))vtx->normal=ZERO;
     }
     return true;
 }
@@ -166,12 +168,36 @@ static bool bind(Mesh *m,Prefab *p,int node,Field mesh){
     }
     return true;
 }
+// Preserve authored normals. Rebuild only absent or non-finite ones from
+// incident triangles, aligning their winding with intact neighbours.
+void repair_normals(Mesh *m){
+    int first=0;
+    while(first<m->nv && dot(m->vertices[first].normal,m->vertices[first].normal)>0)first++;
+    if(first==m->nv)return;
+    V3 *sum=calloc(m->nv,sizeof(V3));
+    if(sum){
+        for(int i=0;i<m->ni;i+=3){
+            const uint32_t *t=m->indices+i;
+            Vertex a=m->vertices[t[0]],b=m->vertices[t[1]],c=m->vertices[t[2]];
+            V3 face=cross(sub(b.pos,a.pos),sub(c.pos,a.pos));
+            if(dot(face,add(a.normal,add(b.normal,c.normal)))<0)face=mul(face,-1);
+            for(int k=0;k<3;k++)sum[t[k]]=add(sum[t[k]],face);
+        }
+    }
+    for(int i=first;i<m->nv;i++){
+        V3 *n=&m->vertices[i].normal;
+        if(!dot(*n,*n))*n=sum && len(sum[i])>1e-8f?unit(sum[i]):v(0,1,0);
+    }
+    free(sum);
+}
 bool mesh_read(Mesh *m,Prefab *p,int node){
     *m=(Mesh){0};
     Joint *j=p->j+node;
     if(!j->mesh || !j->renderer || j->mesh->type->id!=43)return false;
     Field mesh=fields(p->u,j->mesh);
-    if(bind(m,p,node,mesh) && vertices(m,mesh,p->u->version==17) && triangles(m,mesh))return true;
+    if(bind(m,p,node,mesh) && vertices(m,mesh,p->u->version==17) && triangles(m,mesh)){
+        repair_normals(m);return true;
+    }
     mesh_free(m);
     return false;
 }

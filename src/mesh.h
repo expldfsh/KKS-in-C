@@ -16,6 +16,7 @@ typedef struct {
 
 bool legacy_residuals(Vertex *vtx);
 bool normalize_weights(Vertex *vtx,int bones);
+void repair_normals(Mesh *m);
 bool mesh_read(Mesh *m,Prefab *p,int node);
 void mesh_free(Mesh *m);
 V3 deform(const Vertex *vertex,const Mat *palette);
