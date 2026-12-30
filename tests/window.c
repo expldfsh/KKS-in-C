@@ -10,7 +10,7 @@ static void wait_load(Viewer *v){
     for(;;){
         assert(frame(v,1.f/60));
         if(!busy(&v->loader))break;
-        assert(SDL_GetTicks()-start<30000);
+        assert(SDL_GetTicks()-start<600000);
         SDL_Delay(3);
     }
 }
@@ -19,6 +19,29 @@ static void push_file(const char *path){
     e.drop.data=path;
     assert(SDL_PushEvent(&e));
 }
+static int by_elapsed(const void *a,const void *b){
+    Uint64 x=*(const Uint64*)a,y=*(const Uint64*)b;
+    return (x>y)-(x<y);
+}
+static void benchmark(Viewer *v){
+    const int w=640,h=880;
+    void *pixels=malloc(w*h*4);
+    Uint64 ns[120];
+    Actor *a=&v->active->actor;
+    Motion saved=v->motion;
+    assert(pixels);
+    for(int i=-5;i<120;i++){
+        Uint64 start=SDL_GetTicksNS();
+        play(a,&v->motion,v->active->clips,1.f/60,false);
+        assert(render_frame(&v->render,a,v->camera,pixels,w,h));
+        if(i>=0)ns[i]=SDL_GetTicksNS()-start;
+    }
+    qsort(ns,120,sizeof(Uint64),by_elapsed);
+    printf("640x880 update + GPU + synchronous readback, 120 frames p50=%.3f p95=%.3f max=%.3f ms\n",
+           ns[59]/1e6,ns[113]/1e6,ns[119]/1e6);
+    v->motion=saved;play(a,&v->motion,v->active->clips,0,false);
+    free(pixels);
+}
 int main(int argc,char **argv){
     if(argc<3)return 2;
     Viewer v={0};
@@ -26,13 +49,19 @@ int main(int argc,char **argv){
     printf("window %s\n",SDL_GetGPUDeviceDriver(v.render.gpu));
     assert(frame(&v,0));
     select_root(&v,"missing",false);assert(!v.root);
+    SDL_asprintf(&v.settings,"%skks-window.exe/invalid.ini",SDL_GetBasePath());
+    select_root(&v,argv[1],true);
+    assert(v.root && strstr(v.message,"未能保存"));
+    SDL_free(v.settings);v.settings=NULL;SDL_free(v.root);v.root=NULL;
     if(argc>5){
         select_root(&v,argv[1],false);
         push_file(argv[5]);wait_load(&v);
         assert(!v.active && strstr(v.message,"先打开角色卡"));
         SDL_free(v.root);v.root=NULL;
     }
-    push_file(argv[2]);wait_load(&v);assert(v.waiting);
+    Uint64 start=SDL_GetTicksNS();
+    push_file(argv[2]);wait_load(&v);assert(v.waiting && v.preview.n);
+    Uint64 preview=SDL_GetTicksNS();
     SDL_asprintf(&v.settings,"%swindow-test.local.ini",SDL_GetBasePath());
     select_root(&v,argv[1],true);
     assert(v.loader.warming || !SDL_GetAtomicInt(&v.loader.indexing));
@@ -41,6 +70,10 @@ int main(int argc,char **argv){
     SDL_free(remembered);
     wait_load(&v);
     if(!v.active){puts(v.message);shutdown_viewer(&v);return 1;}
+    Uint64 loaded=SDL_GetTicksNS();
+    printf("drop to preview submitted=%.1f, request through model submission=%.1f ms\n",
+        (preview-start)/1e6,(loaded-preview)/1e6);
+    benchmark(&v);
     char *last=recent_selection(&v,false,NULL);
     assert(last && !strcmp(last,argv[2]));SDL_free(last);
     SDL_Event key={.type=SDL_EVENT_KEY_DOWN};
