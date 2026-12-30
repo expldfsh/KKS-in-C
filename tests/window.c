@@ -2,6 +2,7 @@
 #undef NDEBUG
 #include <assert.h>
 #include "../src/viewer.c"
+#include <psapi.h>
 
 static void wait_load(Viewer *v){
     Uint64 start=SDL_GetTicks();
@@ -25,7 +26,11 @@ int main(int argc,char **argv){
     assert(frame(&v,0));
     select_root(&v,"missing",false);assert(!v.root);
     push_file(argv[2]);wait_load(&v);assert(v.waiting);
-    select_root(&v,argv[1],false);
+    SDL_asprintf(&v.settings,"%swindow-test.local.ini",SDL_GetBasePath());
+    select_root(&v,argv[1],true);
+    char *remembered=SDL_LoadFile(v.settings,NULL);
+    assert(remembered && !strcmp(remembered,argv[1]) && valid_root(remembered));
+    SDL_free(remembered);
     wait_load(&v);
     if(!v.active){puts(v.message);shutdown_viewer(&v);return 1;}
     Actor *a=&v.active->actor;
@@ -51,12 +56,27 @@ int main(int argc,char **argv){
     assert(v.drag<0 && !v.motion.grip[0].held);
     float t=v.motion.time;
     v.camera.yaw=.32f;
-    dress(&v,1);dress(&v,0);dress(&v,2);wait_load(&v);
-    assert(v.active->actor.slot==2 && v.camera.yaw==.32f && v.motion.time>t);
+    int target=argc>3?atoi(argv[3]):2;
+    dress(&v,1);dress(&v,0);dress(&v,target);wait_load(&v);
+    assert(v.active->actor.slot==target && v.camera.yaw==.32f && v.motion.time>t);
     Candidate *saved=v.active;
     push_file("does-not-exist.png");wait_load(&v);
     assert(v.active==saved);
     printf("drop -> grip %.3f -> focus loss -> slot %d -> failed drop retained OK\n",travel,v.active->actor.slot);
+    int cycles=argc>4?atoi(argv[4]):0;
+    for(int i=1;i<=cycles;i++){
+        int slot=i%2?0:target;
+        dress(&v,slot);wait_load(&v);
+        assert(v.active->actor.slot==slot);
+        if(i%5==0){
+            SDL_WaitForGPUIdle(v.render.gpu);
+            PROCESS_MEMORY_COUNTERS_EX stats={0};
+            if(GetProcessMemoryInfo(GetCurrentProcess(),(PROCESS_MEMORY_COUNTERS*)&stats,sizeof(stats)))
+                printf("cycle=%d workingMiB=%zu commitMiB=%zu\n",i,stats.WorkingSetSize>>20,stats.PrivateUsage>>20);
+            fflush(stdout);
+        }
+    }
+    if(cycles)for(int i=0;i<600;i++)assert(frame(&v,1.f/60));
     shutdown_viewer(&v);
     return 0;
 }
