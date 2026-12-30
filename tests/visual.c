@@ -1,4 +1,5 @@
 #include "render.h"
+#include "menu.h"
 #include "clip.h"
 #include <SDL3/SDL_main.h>
 
@@ -13,6 +14,20 @@ int main(int argc,char **argv){
     int result=1;
     if(!SDL_Init(SDL_INIT_VIDEO) || !render_open(&r,NULL))goto done;
     printf("driver: %s samples=%d\n",SDL_GetGPUDeviceDriver(r.gpu),1<<r.samples);
+    if(!strcmp(argv[2],"menu")){
+        Menu m={.anchor_x=380,.anchor_y=144};
+        menu_page(&m,1,0,L"菜单");
+        menu_add(&m,1,L"角色库",false,false);
+        menu_add(&m,2,L"角色装扮",false,true);
+        menu_add(&m,3,L"自动眨眼",true,false);
+        menu_add(&m,4,L"English",false,false);
+        m.hover=1;
+        menu_draw(&m,&r,640,400);
+        SDL_Surface *frame=SDL_CreateSurface(640,400,SDL_PIXELFORMAT_RGBA32);
+        if(r.overlay && frame && render_frame(&r,NULL,camera_default(),frame->pixels,640,400) &&
+           SDL_SaveBMP(frame,argv[4]))result=0;
+        SDL_DestroySurface(frame);menu_close(&m,&r);goto done;
+    }
     if(!strcmp(argv[2],"overlay")){
         uint8_t tex[]={255,0,0,128},pixels[64*64*4];
         render_overlay(&r,(Image){1,1,4,sizeof(tex),tex},(SDL_FRect){.25f,.25f,.5f,.5f});
