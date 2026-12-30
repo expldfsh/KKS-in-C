@@ -42,7 +42,7 @@ void read_dynamics(Actor *a,Prefab *p,int *map,Value edits,int outfit,int access
             if(!field(f,"m_Damping").node || !field(f,"m_Stiffness").node)continue;
             int root=joint_id(p,pointer(field(f,"m_Root")));
             if(root<0 || map[root]<a->base)continue;
-            Spring param={.authored=true,.weight=number(field(f,"m_Enabled"))?1.f:0.f,
+            Spring param={.authored=true,.contacts=array(field(f,"m_Colliders")).n>0,.weight=number(field(f,"m_Enabled"))?1.f:0.f,
                 .damping=scalar(f,"m_Damping",.2f),.elasticity=scalar(f,"m_Elasticity",.1f),
                 .stiffness=scalar(f,"m_Stiffness",.1f),.inertia=scalar(f,"m_Inert",0),
                 .radius=scalar(f,"m_Radius",0),.axis=number(field(f,"m_FreezeAxis"))};

@@ -317,6 +317,10 @@ int main(int argc, char **argv) {
     Mat skin[2]={identity(),transform((TRS){ZERO,axis(v(0,0,1),PI/2),ONE})};
     assert(len(sub(deform(&vertex,skin),v(.25f,.75f,0)))<1e-5f);
     data_test();shared_maps();
+    V3 anchor=v(.2f,.3f,0),crossing=v(.02f,.3f,0);
+    V3 safe=limit_swing(anchor,crossing,ZERO,v(0,1,0),.08f);
+    assert(fabsf(safe.x-.08f)<1e-5f && safe.y==anchor.y);
+    assert(len(sub(limit_swing(crossing,crossing,ZERO,v(0,1,0),.08f),crossing))<1e-6f);
     const char *ibl="IBL_Shader_alpha";
     Surface sheer={.opacity=1,.shader=shader_kind((Bytes){(const uint8_t*)ibl,strlen(ibl)})};
     assert(sheer.shader==SHADER_IBL_ALPHA && blended(&sheer));

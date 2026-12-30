@@ -9,7 +9,7 @@ enum { BODY, FACE, HAIR, CLOTH, EYELINE, WHITE, IRIS, BROW, ACCESSORY, NOSE, EYE
 typedef struct {
     float damping,elasticity,stiffness,inertia,weight,radius;
     int axis;
-    bool authored,root;
+    bool authored,root,contacts;
     V3 force;
 } Spring;
 typedef struct {

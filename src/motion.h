@@ -14,7 +14,7 @@ typedef struct {
     const Vmd *external;
     V3 gaze,look,pull;
     int strand;
-    int head,neck;
+    int head,neck,hips,chest;
     bool blink,tracking,physics,paused,pose;
     float time,clock,step,speed;
     float transition,previous_time,idle_interval,loop_start,loop_end;
@@ -36,5 +36,6 @@ void motion_update(Actor *a,Motion *m,const Clip *clip,float elapsed);
 void motion_release(Motion *m,bool clear_locks);
 V3 position(const Actor *a,int index);
 int pick_limb(const Actor *a,Motion *m,V3 eye,V3 ray);
+V3 limit_swing(V3 rest,V3 trial,V3 start,V3 end,float radius);
 int pick_strand(const Actor *a,V3 eye,V3 ray);
 void brush(Actor *a,V3 eye,V3 ray,V3 delta);

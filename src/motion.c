@@ -15,6 +15,7 @@ Motion motion_start(Actor *a){
         m.grip[i]=(Grip){bone(a,names[i][0]),bone(a,names[i][1]),bone(a,names[i][2])};
     }
     m.head=bone(a,"cf_j_head");m.neck=bone(a,"cf_j_neck");
+    m.hips=bone(a,"cf_j_waist02");m.chest=bone(a,"cf_j_spine03");
     m.grip[4]=(Grip){m.neck,m.head,m.head};
     return m;
 }
@@ -132,6 +133,35 @@ void reset_dynamics(Actor *a){
         b->anchored=false;
     }
 }
+static V3 capsule_delta(V3 p,V3 start,V3 end){
+    V3 axis=sub(end,start);
+    float t=clampf(dot(axis,sub(p,start))/fmaxf(dot(axis,axis),1e-8f),0,1);
+    return sub(p,add(start,mul(axis,t)));
+}
+// Some packaged chains leave null collider references for the character
+// controller to populate. Respect existing intersections in the rest pose.
+V3 limit_swing(V3 rest,V3 trial,V3 start,V3 end,float radius){
+    V3 delta=capsule_delta(trial,start,end);
+    if(dot(delta,delta)>=radius*radius)return trial;
+    V3 initial=capsule_delta(rest,start,end);
+    float distance=len(delta),bound=fminf(radius,len(initial));
+    if(distance>=bound)return trial;
+    V3 outside=distance>1e-6f?unit(delta):unit(initial);
+    return add(trial,mul(outside,bound-distance));
+}
+static V3 body_contact(Actor *a,Motion *m,V3 rest,V3 trial,float size){
+    if(m->hips>=0 && m->chest>=0)
+        trial=limit_swing(rest,trial,position(a,m->hips),position(a,m->chest),.10f+size);
+    for(int j=0;j<4;j++){
+        Grip *limb=m->grip+j;
+        if(limb->top<0 || limb->mid<0)continue;
+        V3 root=position(a,limb->top),joint=position(a,limb->mid);
+        float radius=clampf(len(sub(root,joint))*.16f,.022f,.079f);
+        trial=limit_swing(rest,trial,root,joint,radius+size);
+        if(limb->end>=0)trial=limit_swing(rest,trial,joint,position(a,limb->end),radius*.77f+size);
+    }
+    return trial;
+}
 // Solve around the animated link, with roots anchored to their prefab.
 // Re-evaluate from the sampled pose each frame so branches cannot accumulate
 // length or feed their last simulated position back into their own inertia.
@@ -194,6 +224,12 @@ static void dynamics(Actor *a,Motion *m,float dt) {
         // would leave every vertex near that pivot virtually stationary.
         V4 q=axis(b->swing,len(b->swing)*weight);
         V3 moved=dir(transform((TRS){ZERO,q,ONE}),link);
+        if(s.contacts || !s.authored){
+            V3 at=column(parent,3);
+            V3 limited=body_contact(a,m,p,add(at,moved),fminf(s.radius,.03f));
+            V3 adjusted=sub(limited,at);
+            if(len(adjusted)>1e-5f)moved=mul(unit(adjusted),length);
+        }
         V3 local=dir(inverse(parent),moved);
         if(!(len(local)>.00001f && len(local)<2))continue;
         V4 change=between(b->pose.t,local);
