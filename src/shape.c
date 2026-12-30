@@ -232,8 +232,90 @@ static void fit_skirt(Actor *a,const Skirt *sk){
         a->shape_rows++;
     }
 }
+// Collider controls are separate from the render skeleton. Their source
+// rows can be split across several sliders (notably the arms and hips).
+typedef struct {V3 t,s;bool set;} Hit;
+typedef struct {
+    Hit bust[2],siri[6],waist[5],belly[3],upper[3],shoulder[3],arm[3],spine[2],height;
+    V3 aid;
+} HitShapes;
+static Hit *hit_source(HitShapes *h,const char *name){
+    if(!strcmp(name,"spinety_shape"))return &h->height;
+    if(!strcmp(name,"berry_shape"))return h->belly;
+    struct {const char *name;Hit *values;int first,count;} lists[]={
+        {"bust_shape",h->bust,1,2},{"siri_shape",h->siri,1,6},
+        {"waist_shape",h->waist,1,5},{"berry_shape",h->belly,1,3},
+        {"spine02_shape",h->upper,1,3},{"shoulder_shape",h->shoulder,1,3},
+        {"arm_shape",h->arm,2,3},{"spine01_shape",h->spine,1,2}
+    };
+    for(int i=0;i<SDL_arraysize(lists);i++){
+        size_t n=strlen(lists[i].name);
+        if(strncmp(name,lists[i].name,n) || !name[n] || name[n+1])continue;
+        int index=name[n]-'0'-lists[i].first;
+        if(index>=0 && index<lists[i].count)return lists[i].values+index;
+    }
+    return NULL;
+}
+static V3 scales(V3 a,V3 b){return v(a.x*b.x,a.y*b.y,a.z*b.z);}
+static void hit_target(Actor *a,const char *name,V3 p,V3 size,unsigned axes,bool paired){
+    if(!(len(p)<1 && len(size)<8))return;
+    for(int i=0;i<=(int)paired;i++){
+        char key[64];
+        snprintf(key,sizeof(key),"cf_hit_%s%s",name,paired?(i?"_R":"_L"):"");
+        int n=bone(a,key);
+        if(n<0 || n>=a->base)continue;
+        Bone *b=&a->bones[n];
+        b->shape=(TRS){i?v(-p.x,p.y,p.z):p,IDQ,size};
+        b->absolute=axes|TARGET_SCALE;
+        b->shaped=true;
+        a->shape_rows++;
+    }
+}
+static void fit_colliders(Actor *a,HitShapes *h){
+    const unsigned xyz=TARGET_X|TARGET_Y|TARGET_Z,yz=TARGET_Y|TARGET_Z;
+    Hit *b=h->bust;
+    if(b[0].set && b[1].set)
+        hit_target(a,"bust02",add(b[0].t,v(0,0,b[1].t.z)),mul(b[0].s,b[1].s.x),xyz,true);
+    Hit *q=h->shoulder;
+    if(q[0].set && q[1].set && q[2].set){
+        V3 p=add(add(q[0].t,q[1].t),v(q[2].t.x,q[2].t.y,0));
+        V3 size=scales(scales(q[0].s,q[1].s),scales(q[2].s,h->aid));
+        hit_target(a,"shoulder",p,size,xyz,true);
+    }
+    Hit *arm=h->arm;
+    if(arm[0].set && arm[1].set && arm[2].set){
+        V3 size=mul(scales(arm[0].s,scales(arm[1].s,arm[2].s)),h->aid.x);
+        hit_target(a,"arm",ZERO,v(1,size.y,size.z),0,true);
+    }
+    Hit *u=h->upper,*s=h->spine;
+    if(u[0].set && u[1].set && u[2].set){
+        V3 p=v(0,u[0].t.y+u[1].t.y+u[2].t.y,u[2].t.z);
+        hit_target(a,"spine02_L",p,scales(h->aid,scales(u[1].s,u[2].s)),yz,false);
+    }
+    if(s[0].set && s[1].set)
+        hit_target(a,"spine01",v(0,0,s[0].t.z+s[1].t.z),scales(h->aid,scales(s[0].s,s[1].s)),TARGET_Z,false);
+    Hit *w=h->waist;
+    if(w[0].set && w[1].set && w[2].set && w[3].set && w[4].set){
+        float y=h->height.t.y;
+        for(int i=0;i<5;i++)y+=w[i].t.y;
+        V3 size=mul(scales(scales(w[2].s,w[3].s),scales(h->aid,w[4].s)),w[0].s.x*w[1].s.x);
+        hit_target(a,"waist_L",v(0,y,w[1].t.z+w[2].t.z),size,yz,false);
+    }
+    Hit *e=h->belly;
+    if(e[0].set && e[1].set && e[2].set){
+        V3 p=add(e[0].t,v(0,2*h->height.t.y+e[1].t.y+e[2].t.y,e[1].t.z+e[2].t.z));
+        hit_target(a,"berry",p,scales(scales(e[0].s,e[1].s),scales(h->aid,e[2].s)),xyz,false);
+    }
+    Hit *r=h->siri;
+    for(int i=0;i<6;i++)if(!r[i].set)return;
+    V3 p=v(0,r[2].t.y+r[3].t.y+r[5].t.y,r[0].t.z+r[2].t.z+r[5].t.z);
+    for(int i=0;i<6;i++)p.x+=r[i].t.x;
+    V3 size=mul(scales(scales(r[0].s,r[2].s),scales(h->aid,r[3].s)),r[5].s.x);
+    hit_target(a,"siri",p,size,xyz,true);
+}
 static void mapping(Actor *a,Shape *curves,int count,Value sliders,char *text,bool head) {
     Skirt skirt={0};
+    HitShapes hits={.aid=ONE};
     float hip_width=0,hip_depth=0,hip_offset=0;
     char *last=NULL;
     for(char *row=strtok_s(text,"\r\n",&last);row;row=strtok_s(NULL,"\r\n",&last)){
@@ -252,8 +334,21 @@ static void mapping(Actor *a,Shape *curves,int count,Value sliders,char *text,bo
         else if(height)strcpy(base,"cf_n_height");
         else if(!strcmp(key,"cf_a_height_aid")){
             Bone control={.shape=REST};
-            if(apply(&control,s,(float)slider.number,flags,true,false))
+            if(apply(&control,s,(float)slider.number,flags,true,false)){
+                hits.aid=control.shape.s;
                 a->shape_rows+=height_aid(a,control.shape.s);
+            }
+            continue;
+        }
+        else if(!strncmp(key,"cf_a_hit_",9)){
+            Hit *target=hit_source(&hits,key+9);
+            if(!target)continue;
+            Bone control={.shape=REST};
+            if(target->set){
+                control.shape.t=target->t;control.shape.s=target->s;
+            }
+            if(apply(&control,s,(float)slider.number,flags,false,true))
+                *target=(Hit){control.shape.t,control.shape.s,true};
             continue;
         }
         else if(!strncmp(key,"cf_a_sk_",8)){
@@ -309,6 +404,7 @@ static void mapping(Actor *a,Shape *curves,int count,Value sliders,char *text,bo
     }
     if(head)return;
     fit_skirt(a,&skirt);
+    fit_colliders(a,&hits);
     for(int side=0;side<2;side++){
         int i=bone(a,side?"cf_s_siri_R":"cf_s_siri_L");
         if(i<0 || i>=a->base)continue;
