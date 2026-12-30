@@ -68,9 +68,21 @@ static bool pair(Value v,float *x,float *y){
 ShaderKind shader_kind(Bytes name){
     if(!name.p || !name.n)return SHADER_BASE;
     if(eq(name,"IBL_Shader_alpha"))return SHADER_IBL_ALPHA;
-    if(eq(name,"Shader Forge/main_alpha") || eq(name,"Shader Forge/main_item_studio_alpha"))return SHADER_ALPHA;
-    if(eq(name,"Shader Forge/main_opaque"))return SHADER_OPAQUE;
-    if(eq(name,"Shader Forge/main_hair_front") || eq(name,"Shader Forge/main_hair"))return SHADER_HAIR;
+    // Map surface behavior only. Tessellation and vendor lighting models
+    // are not reproduced by selecting their underlying blend family.
+    if(eq(name,"Shader Forge/main_alpha") || eq(name,"Shader Forge/main_item_studio_alpha") ||
+       eq(name,"xukmi/MainAlphaPlus") || eq(name,"xukmi/MainAlphaPlusTess") ||
+       eq(name,"xukmi/MainItemStudioAlphaPlus") || eq(name,"Koikano/main_clothes_alpha") ||
+       eq(name,"KKUTSalpha"))return SHADER_ALPHA;
+    if(eq(name,"Shader Forge/main_opaque") || eq(name,"Shader Forge/main_opaque2") ||
+       eq(name,"xukmi/MainOpaquePlus") || eq(name,"xukmi/MainOpaquePlusTess") ||
+       eq(name,"Koikano/main_clothes_opaque") || eq(name,"IBL_Shader"))return SHADER_OPAQUE;
+    if(eq(name,"Shader Forge/main_hair_front") || eq(name,"Shader Forge/main_hair") ||
+       eq(name,"xukmi/HairFrontPlus") || eq(name,"xukmi/HairFrontPlusReflect") ||
+       eq(name,"xukmi/HairPlus"))return SHADER_HAIR;
+    if(eq(name,"Shader Forge/main_item") || eq(name,"Shader Forge/main_item_studio") ||
+       eq(name,"xukmi/MainItemPlus") || eq(name,"Koikano/main_clothes_item") ||
+       eq(name,"KKUTSitem") || eq(name,"KKUTSclothes") || eq(name,"KKUTS"))return SHADER_BASE;
     return SHADER_OTHER;
 }
 static bool property(Surface *s,Bytes key,Value value){
@@ -88,6 +100,13 @@ static bool property(Surface *s,Bytes key,Value value){
     else if(eq(key,"DetailRLineR"))s->detail_strength=clampf(x,0,2);
     else if(eq(key,"ShadowExtendAnother"))s->shadow_edge=clampf(x,0,1);
     else if(eq(key,"NormalScale"))s->normal_scale=clampf(x,0,4);
+    else if(eq(key,"NormalScale2"))s->normal_scale2=clampf(x,0,4);
+    else if(eq(key,"1st_ShadeColor_Step"))s->shade.x=clampf(x,0,1);
+    else if(eq(key,"1st_ShadeColor_Feather"))s->shade.y=clampf(x,.001f,1);
+    else if(eq(key,"2nd_ShadeColor_Step"))s->shade.z=clampf(x,0,1);
+    else if(eq(key,"2nd_ShadeColor_Feather"))s->shade.w=clampf(x,.001f,1);
+    else if(eq(key,"SpecularPower"))s->specular_power=clampf(x,0,1);
+    else if(eq(key,"rimpower"))s->rim_power=clampf(x,.25f,16);
     else if(eq(key,"rimV"))s->rim=clampf(x*.07f,0,.24f);
     else if(eq(key,"LineWidthS"))s->outline=clampf(x,0,3);
     else if(eq(key,"Cutoff"))s->cutoff=clampf(x,0,1);
@@ -179,6 +198,10 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
         int channel=eq(key,"Color")?0:eq(key,"Color2")?1:eq(key,"Color3")?2:-1;
         if(eq(key,"ShadowColor") || eq(key,"shadowcolor")){
             s->shadow=v4(vector(member(row,"Value"),ONE),1);a->edited++;
+        }else if(eq(key,"1st_ShadeColor") || eq(key,"2nd_ShadeColor")){
+            s->shade_color[key.p[0]=='2']=v4(vector(member(row,"Value"),ONE),1);a->edited++;
+        }else if(eq(key,"SpecularColor")){
+            s->specular=vector(member(row,"Value"),ONE);a->edited++;
         }else if(eq(key,"LineColor")){
             s->line=v4(vector(member(row,"Value"),ZERO),1);a->edited++;
         }else if(channel>=0){
@@ -203,7 +226,7 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
         if(!matches(row,type,slot,e->standalone?-1:a->slot) || !same(member(row,"MaterialName").raw,material))continue;
         Bytes key=member(row,"Property").raw;
         int id=integer(member(row,"TexID"),-1);
-        int extra=eq(key,"NormalMap")?0:eq(key,"NormalMap2")?1:eq(key,"DetailMask")?2:eq(key,"AnotherRamp")?3:-1;
+        int extra=eq(key,"NormalMap")?0:(eq(key,"NormalMap2") || eq(key,"NormalMapDetail"))?1:eq(key,"DetailMask")?2:eq(key,"AnotherRamp")?3:-1;
         if(extra>=0){
             V4 *st=s->fx_uv+extra;
             bool uv=pair(member(row,"Scale"),&st->x,&st->y);

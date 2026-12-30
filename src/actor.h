@@ -34,7 +34,9 @@ typedef struct {
     ShaderKind shader;
     float cutoff,opacity,gloss,rim,outline,crown,metallic,normal_scale;
     Image tex,mask,under,over,fx[4];
-    V4 fx_uv[4],shadow,line;
+    V4 fx_uv[4],shadow,line,shade,shade_color[2];
+    V3 specular;
+    float specular_power,rim_power,normal_scale2;
     Bytes requested[4];
     int encoding[2];
     float detail_strength,shadow_edge;

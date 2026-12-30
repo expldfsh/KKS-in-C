@@ -233,6 +233,8 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
     *s=(Surface){.kind=style,.mesh=m,.uv={1,1,0,0},.mask_uv={1,1,0,0},
         .cutoff=style==HAIR?.4f:.48f,.opacity=1,.normal_scale=1,.rim=.07f,.outline=1,.accessory=ctx->accessory,.category=part?part->category:0};
     s->detail_strength=1;s->shadow_edge=.5f;
+    s->specular=ONE;s->normal_scale2=1;s->rim_power=2;
+    s->shade=(V4){.5f,.04f,.25f,.04f};
     for(int k=0;k<4;k++)s->fx_uv[k]=(V4){1,1,0,0};
     strcpy(s->name,j->name);
     Unity *owner;

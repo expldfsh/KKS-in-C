@@ -403,7 +403,9 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
             {(float)s->shader,s->metallic,s->normal_scale,(float)s->edited},
             {images[MAP_NORMAL]?(float)s->encoding[0]:0,images[MAP_NORMAL2]?(float)s->encoding[1]:0,
                 images[MAP_DETAIL]?s->detail_strength:0,images[MAP_RAMP]?1.f+s->shadow_edge:0},
-            s->fx_uv[0],s->fx_uv[1],s->fx_uv[2],s->fx_uv[3],s->shadow,s->line,s->iris,v4(a->skin,(float)cam.channel)};
+            s->fx_uv[0],s->fx_uv[1],s->fx_uv[2],s->fx_uv[3],s->shadow,s->line,s->iris,v4(a->skin,(float)cam.channel),
+            v4(s->specular,s->specular_power),s->shade,s->shade_color[0],s->shade_color[1],
+            {s->rim_power,s->normal_scale2}};
         SDL_PushGPUFragmentUniformData(cmd,0,settings,sizeof(settings));
         SDL_DrawGPUIndexedPrimitives(pass,s->mesh.ni,1,ii,vi,0);
         vi+=s->mesh.nv;ii+=s->mesh.ni;

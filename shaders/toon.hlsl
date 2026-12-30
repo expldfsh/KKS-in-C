@@ -18,6 +18,7 @@ cbuffer Material : register(b0,space3) {
     float4 color,secondary,trim;
     float4 camera,layers,texST,maskST,properties,style;
     float4 channels,normalST,normal2ST,detailST,rampST,shadowTint,lineTint,irisControl,skinAndView;
+    float4 specular,steps,shade1,shade2,finish;
 };
 // Card exports can contain RGB tangent normals or an AG pair with a
 // replicated green channel. Only RGB passes through the export gamma curve.
@@ -32,8 +33,8 @@ float2 slopes(float4 p,float encoding){
 float3 materialNormal(float3 n,float4 tangent,float3 world,float2 uv){
     if(channels.x+channels.y==0)return n;
     float2 xy=0;
-    if(channels.x>0)xy+=slopes(normalMap.Sample(normalSampler,uv*normalST.xy+normalST.zw),channels.x);
-    if(channels.y>0)xy+=slopes(normal2Map.Sample(normal2Sampler,uv*normal2ST.xy+normal2ST.zw),channels.y);
+    if(channels.x>0)xy+=slopes(normalMap.Sample(normalSampler,uv*normalST.xy+normalST.zw),channels.x)*style.z;
+    if(channels.y>0)xy+=slopes(normal2Map.Sample(normal2Sampler,uv*normal2ST.xy+normal2ST.zw),channels.y)*finish.y;
     float3 t=tangent.xyz-dot(n,tangent.xyz)*n;
     float handed=tangent.w;
     if(abs(handed)<.5 || dot(t,t)<1e-10){
@@ -48,7 +49,6 @@ float3 materialNormal(float3 n,float4 tangent,float3 world,float2 uv){
     }
     if(dot(t,t)<1e-20)return n;
     t=normalize(t);
-    xy*=style.z;
     return normalize(t*xy.x+cross(n,t)*handed*xy.y+n*sqrt(max(.04,1-dot(xy,xy))));
 }
 float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangent){
@@ -162,6 +162,13 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
         float3 ramp=rampMap.Sample(rampSampler,rampUV*rampST.xy+rampST.zw).rgb;
         tone=lerp(float3(.62,.55,.72),1,ramp);
     }
+    if(shade1.a>0 || shade2.a>0){
+        float l=saturate(.5+.5*light);
+        float3 mid=shade1.a>0?shade1.rgb:1;
+        float3 dark=shade2.a>0?shade2.rgb:mid;
+        float3 shadow=lerp(dark,mid,smoothstep(steps.z-steps.w,steps.z,l));
+        tone=lerp(shadow,1,smoothstep(steps.x-steps.y,steps.x,l));
+    }
     if(shadowTint.a>0)tone*=lerp(shadowTint.rgb,1,shade);
     // Detail red selects highlights. In skin atlases it marks the bridge of
     // the nose and cheek glints, not a dye or a dark decal.
@@ -184,7 +191,7 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
         // Unpainted stock garments need more shading from the geometry.
         albedo*=style.w?lerp(.93,1.12,wrap):lerp(.73,1.04,wrap);
         albedo+=ambient*(1-saturate(luma))*lerp(.3,1,darkness);
-        rim=properties.w*float3(.92,.82,1)*pow(1-facing,2)*(.5+.5*shade);
+        rim=properties.w*float3(.92,.82,1)*pow(1-facing,finish.x)*(.5+.5*shade);
     }else if(kind<=1){
         tone*=float3(1.025,.982,1.014);
         rim=properties.w*float3(1,.65,.65)*(1-facing);
@@ -204,7 +211,8 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
         spec+=sheen*properties.z*(.08+.22*style.y);
         alpha=lerp(alpha,1,fresnel*.45);
     }
-    float3 lit=(albedo*tone+rim+spec)*camera.w;
+    spec+=specular.w*pow(saturate(dot(n,normalize(eye+key))),24)*.18;
+    float3 lit=(albedo*tone+rim+spec*specular.rgb)*camera.w;
     if((strand || fabric) && !style.w){
         float3 highlight=max(0,lit-.82);
         lit=min(lit,.82)+highlight/(1+highlight*4.2);
