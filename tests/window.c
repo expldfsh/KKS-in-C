@@ -60,6 +60,10 @@ static void menu_test(Viewer *v){
     click_ui(v,SDL_BUTTON_RIGHT,v->w-1,v->h-1);
     assert(v->menu.page==HOME && v->render.overlay && v->menu.x+MENU_W<=v->w);
     menu_choose(v,LANGUAGE);assert(v->render.english && !wcscmp(v->menu.title,L"Menu"));
+    char detail[192];
+    local_details(true,"无法读取文件\n105/42  无可用上装  test.guid",detail,sizeof(detail));
+    assert(strstr(detail,"Cannot read") && strstr(detail,"105/42 No usable top  test.guid"));
+    if(v->active)assert(strstr(v->message,"Outfit"));
     menu_choose(v,LANGUAGE);assert(!v->render.english);
     if(v->active){
         float t=v->motion.time;

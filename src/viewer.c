@@ -3,6 +3,7 @@
 #include "desktop.h"
 #include "render.h"
 #include "menu.h"
+#include "language.h"
 #include <SDL3/SDL_main.h>
 #include <windows.h>
 
@@ -34,6 +35,7 @@ typedef struct {
 
 #define UI(v,zh,en) ((v)->render.english?(en):(zh))
 static void status(Viewer *v,const char *text){
+    text=localized(v->render.english,text);
     SDL_strlcpy(v->message,text,sizeof(v->message));
     SDL_SetWindowTitle(v->window,v->active && !v->gallery.dir?v->message:"");
     if(!v->active && !v->gallery.dir)welcome(&v->render,v->root!=NULL,text,v->preview);
@@ -46,14 +48,14 @@ static float duration(Viewer *v){
 static void hint(Viewer *v){
     if(!v->active)status(v,"");
     else if(v->timeline && duration(v)>0)
-        status(v,"拖动底部时间轴   ·   I 起点   O 终点   C 清除   ·   T 收起");
+        status(v,UI(v,"时间轴","Timeline"));
     else {
         Actor *a=&v->active->actor;
         char s[256];
-        snprintf(s,sizeof(s),"装扮 %d / %d   ·   %s   ·   %s",
-            a->slot+1,a->slots,v->active->source.outfit?"临时试穿":v->motion.paused?"静态姿势":
-            v->motion.external?"VMD":v->motion.current<NATIVE_CLIPS && v->active->clips[v->motion.current].tracks?(v->motion.automatic?"自然待机":"原生动作"):"备用待机",
-            a->legacy?"旧卡兼容预览":a->missing?"部分部件缺失":"近似还原");
+        snprintf(s,sizeof(s),UI(v,"装扮 %d / %d   ·   %s   ·   %s","Outfit %d / %d   ·   %s   ·   %s"),
+            a->slot+1,a->slots,v->active->source.outfit?UI(v,"临时试穿","Try-on"):v->motion.paused?UI(v,"静态姿势","Paused"):
+            v->motion.external?"VMD":v->motion.current<NATIVE_CLIPS && v->active->clips[v->motion.current].tracks?(v->motion.automatic?UI(v,"自然待机","Auto idle"):UI(v,"原生动作","Animation")):UI(v,"备用待机","Idle"),
+            a->legacy?UI(v,"旧卡兼容预览","Legacy card"):a->missing?UI(v,"部分部件缺失","Some parts missing"):UI(v,"近似还原","Local model"));
         status(v,s);
     }
 }
@@ -65,7 +67,7 @@ static void enqueue(Viewer *v,const char *card,int slot,const char *outfit){
     }
     if(request(&v->loader,v->root,card,slot,outfit))status(v,SDL_GetAtomicInt(&v->loader.indexing)?
         UI(v,"正在建立索引…","Indexing…"):UI(v,"正在加载…","Loading…"));
-    else status(v,"无法开始加载");
+    else status(v,UI(v,"无法开始加载","Could not start loading"));
 }
 static char *preference(Viewer *v,const char *key,const char *save){
     if(!v->settings)return NULL;
@@ -115,7 +117,7 @@ static void select_root(Viewer *v,const char *path,bool save){
         char *tmp=NULL;
         SDL_asprintf(&tmp,"%s.tmp",v->settings);
         if(!tmp || !SDL_SaveFile(tmp,v->root,strlen(v->root)) || !SDL_RenamePath(tmp,v->settings))
-            status(v,"文件夹已选定，未能保存偏好。可继续拖入角色卡");
+            status(v,UI(v,"文件夹已选定，未能保存偏好。可继续拖入角色卡","Folder selected. Settings could not be saved"));
         SDL_free(tmp);
     }
     if(v->waiting && v->root){
@@ -137,7 +139,7 @@ static void drop(Viewer *v,const char *path){
     if(SDL_GetPathInfo(path,&info) && info.type==SDL_PATHTYPE_DIRECTORY){select_root(v,path,true);return;}
     size_t n=strlen(path);
     if(n>=4 && !SDL_strcasecmp(path+n-4,".dat")){
-        if(!v->active){status(v,"请先打开角色卡，再载入姿势");return;}
+        if(!v->active){status(v,UI(v,"请先打开角色卡，再载入姿势","Open a character before loading a pose"));return;}
         Source src=source_open(path);
         V3 points[13];
         StudioType type=studio_targets(src.bytes,points);
@@ -145,13 +147,13 @@ static void drop(Viewer *v,const char *path){
         Motion next=v->motion;
         if(type==STUDIO_STANDING && studio_apply(&v->active->actor,v->active->clips,&next,points)){
             snapshot_pose(v);v->motion=next;v->drag=-1;
-            status(v,"Studio 站姿预览   ·   仅四肢 IK   ·   Ctrl+Z 撤销");
-        }else if(type==STUDIO_IK_OFF)status(v,"此姿势未开启 IK，暂不支持 Studio FK");
-        else status(v,"不支持此姿势，仅支持 Studio 101 部分站姿 IK");
+            status(v,UI(v,"Studio 站姿预览   ·   仅四肢 IK   ·   Ctrl+Z 撤销","Studio pose · Limb IK only"));
+        }else if(type==STUDIO_IK_OFF)status(v,UI(v,"此姿势未开启 IK，暂不支持 Studio FK","IK disabled. Studio FK is unsupported"));
+        else status(v,UI(v,"不支持此姿势，仅支持 Studio 101 部分站姿 IK","Only selected Studio 101 standing poses work"));
         return;
     }
     if(n>=4 && !SDL_strcasecmp(path+n-4,".vmd")){
-        if(!v->active){status(v,"请先打开角色卡，再载入 VMD");return;}
+        if(!v->active){status(v,UI(v,"请先打开角色卡，再载入 VMD","Open a character before loading VMD"));return;}
         Source src=source_open(path);
         if(vmd_load(&v->vmd,&v->active->actor,src.bytes)){
             v->can_undo=false;
@@ -159,18 +161,18 @@ static void drop(Viewer *v,const char *path){
             choose_clip(m,0,false);
             seek_motion(&v->active->actor,m,0);
             m->external=&v->vmd;m->paused=false;
-            status(v,"VMD   ·   身体与手指旋转");
-        }else status(v,"VMD 格式有误或没有可映射的骨骼轨道");
+            status(v,UI(v,"VMD   ·   身体与手指旋转","VMD · Body and fingers"));
+        }else status(v,UI(v,"VMD 格式有误或没有可映射的骨骼轨道","Invalid VMD or no matching bone tracks"));
         source_close(&src);
         return;
     }
     if(n>=7 && !SDL_strcasecmp(path+n-7,".kkpose")){
-        if(!v->active){status(v,"请先打开角色卡，再载入姿势");return;}
+        if(!v->active){status(v,UI(v,"请先打开角色卡，再载入姿势","Open a character before loading a pose"));return;}
         Source src=source_open(path);
         Motion next=v->motion;
         if(pose_read(src.bytes,&v->active->actor,v->active->clips,&next)){
             snapshot_pose(v);v->motion=next;v->drag=-1;hint(v);
-        }else status(v,"姿势文件损坏，或当前角色缺少对应关节或动作");
+        }else status(v,UI(v,"姿势文件损坏，或当前角色缺少对应关节或动作","Invalid pose, missing joint or missing clip"));
         source_close(&src);
         return;
     }
@@ -283,7 +285,7 @@ static void scrub(Viewer *v,float x){
     float t=clampf((x/v->w-.06f)/.88f,0,.99999f)*duration(v);
     seek_motion(&v->active->actor,&v->motion,t);
     char label[180];
-    snprintf(label,sizeof(label),"%.2f / %.2f 秒   ·   I 起点   O 终点   C 清除   ·   空格播放",t,duration(v));
+    snprintf(label,sizeof(label),UI(v,"%.2f / %.2f 秒","%.2f / %.2f s"),t,duration(v));
     status(v,label);
 }
 static void pointer_move(Viewer *v,SDL_MouseMotionEvent e){
@@ -326,7 +328,7 @@ static void close_gallery(Viewer *v){
 }
 static void open_gallery(Viewer *v,bool outfit,bool defaults){
     if(!v->root){browse(v,true,false);return;}
-    if(outfit && !v->active){status(v,"请先打开角色卡，再选择服装");return;}
+    if(outfit && !v->active){status(v,UI(v,"请先打开角色卡，再选择服装","Open a character before choosing an outfit"));return;}
     release_input(v,true);
     loader_cancel(&v->loader,false);
     char *dir=NULL;
@@ -336,7 +338,7 @@ static void open_gallery(Viewer *v,bool outfit,bool defaults){
     // Preferences reorder enumerated results only. Never load arbitrary files from them.
     bool ok=dir && gallery_scan(&v->gallery,dir,outfit,defaults,current?current:last);
     SDL_free(dir);
-    if(!ok){SDL_free(last);status(v,"目录读取失败，请检查文件夹");return;}
+    if(!ok){SDL_free(last);status(v,UI(v,"目录读取失败，请检查文件夹","Cannot open this folder"));return;}
     Gallery *g=&v->gallery;
     // Start at the supported character directory when present. The parent
     // button still exposes every sibling, including custom folders.
@@ -428,7 +430,7 @@ enum { FOLDER=1,OPEN_CARD,OPEN_OUTFIT,UNDO,PAUSE,BLINK,GAZE,PHYSICS,POSE,RESET_P
 static void toggle_desktop(Viewer *v){
     if(v->desktop.hwnd){desktop_close(&v->desktop,&v->render);hint(v);}
     else if(v->active){
-        status(v,desktop_open(&v->desktop,false)?"左键拖动小窗   ·   主窗口 F8 关闭":"无法建立透明小窗");
+        status(v,desktop_open(&v->desktop,false)?UI(v,"左键拖动小窗   ·   主窗口 F8 关闭","Drag the companion to move it"):UI(v,"无法建立透明小窗","Could not open desktop companion"));
     }
 }
 enum { HOME=-20,LOOKS,PROPS,MOTIONS,PACE,JOINTS,CAMERA,PHOTOS,DESK,OTHER_SLOTS };
@@ -586,7 +588,11 @@ static void command(Viewer *v,int id){
     else switch(id){
     case CARDS:case OUTFITS:open_gallery(v,id==OUTFITS,false);break;
     case FOLDER:case OPEN_CARD:case OPEN_OUTFIT:browse(v,id==FOLDER,id==OPEN_OUTFIT);break;
-    case FAILED:SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING,"上次加载失败",v->failure,v->window);break;
+    case FAILED:{
+        char details[1536];
+        local_details(v->render.english,v->failure,details,sizeof(details));
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING,UI(v,"上次加载失败","Load details"),details,v->window);break;
+    }
     case RELOAD:enqueue(v,v->failed_card,v->failed_slot,v->failed_outfit);break;
     case RETRY:enqueue(v,v->active->source.card,v->active->actor.slot,v->active->source.outfit);break;
     case UNDO:dress(v,v->active->actor.slot);break;
@@ -625,22 +631,30 @@ static void command(Viewer *v,int id){
     case PHOTO:case ALPHA_PHOTO:photo_dialog(v,id==ALPHA_PHOTO);break;
     case DESK_TOGGLE:toggle_desktop(v);break;
     case DESK_TOP:case DESK_PASS:
-        if(!desktop_option(&v->desktop,id==DESK_TOP))status(v,"无法更改小窗设置");
-        else status(v,"主窗口按 F8 即可关闭小窗");
+        if(!desktop_option(&v->desktop,id==DESK_TOP))status(v,UI(v,"无法更改小窗设置","Could not change companion settings"));
+        else status(v,UI(v,"主窗口按 F8 即可关闭小窗","Companion settings updated"));
         break;
     case REPORT:{
         Actor *a=&v->active->actor;
-        char info[1024];
-        snprintf(info,sizeof(info),"装扮 %d / %d，%d 个网格，%d 个节点\n"
-            "Mod 部件 %d，独立贴图 %d，重复 GUID 引用 %d\n"
-            "优先匹配游戏版本，再比较包版本号和路径顺序。\n"
-            "体型映射 %d 行，ABMX %d 项，忽略 %d 项\n"
-            "材质编辑 %d 项，皮肤叠图 %d 层\n"
-            "缺失或不支持 %d 项（部分按类别/编号列出）%s\n"
-            "材质、体型、表情与物理为近似还原。",
-            a->slot+1,a->slots,a->ns,a->nb,a->custom,a->loose,a->conflicts,a->shape_rows,
-            a->modifiers,a->ignored,a->edited,a->overlays,a->missing,a->report);
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION,"部件信息",info,v->window);
+        char info[2048],details[1024];
+        local_details(v->render.english,a->report,details,sizeof(details));
+        const char *format=UI(v,
+            "装扮 %d / %d，网格 %d，节点 %d\n"
+            "Mod 部件 %d，独立图 %d，跨包图 %d，重复 GUID %d\n"
+            "体型映射 %d，ABMX %d，忽略 %d\n"
+            "材质编辑 %d，皮肤叠图 %d，身体遮罩 %d，服装贴图 %d\n"
+            "动态链 %d，动态骨骼编辑 %d\n"
+            "缺失或不支持 %d%s",
+            "Outfit %d / %d, meshes %d, joints %d\n"
+            "Mod parts %d, standalone maps %d, external maps %d, duplicate GUIDs %d\n"
+            "Shape rows %d, ABMX %d, skipped %d\n"
+            "Material edits %d, skin layers %d, body masks %d, clothing maps %d\n"
+            "Spring chains %d, dynamic edits %d\n"
+            "Missing or unsupported %d%s");
+        snprintf(info,sizeof(info),format,a->slot+1,a->slots,a->ns,a->nb,a->custom,a->loose,a->cross_maps,
+            a->conflicts,a->shape_rows,a->modifiers,a->ignored,a->edited,a->overlays,a->body_masks,
+            a->cloth_maps,a->spring_roots,a->spring_edits,a->missing,details);
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION,UI(v,"部件信息","Part details"),info,v->window);
         break;
     }
     case QUIT_APP:v->quit=true;break;
@@ -677,13 +691,13 @@ static void event(Viewer *v,SDL_Event *e) {
             if(e->user.code==PICK_ROOT)select_root(v,e->user.data1,true);
             else if(e->user.code==SAVE_POSE){
                 bool ok=v->active && pose_save(e->user.data1,&v->active->actor,&v->motion);
-                status(v,ok?"已保存动作时间和锁定关节":"未保存，请选择新的 .kkpose 文件名");
+                status(v,ok?UI(v,"已保存动作时间和锁定关节","Pose saved"):UI(v,"未保存，请选择新的 .kkpose 文件名","Choose an unused .kkpose name"));
             }
             else if(e->user.code==SAVE_PHOTO || e->user.code==SAVE_ALPHA){
                 int w,h;SDL_GetWindowSizeInPixels(v->window,&w,&h);
                 bool ok=v->active && photograph(&v->render,&v->active->actor,v->camera,w,h,
                     e->user.code==SAVE_ALPHA,e->user.data1);
-                status(v,ok?"照片已保存":"未保存，请选不存在的 .png 文件名，或缩小窗口再试");
+                status(v,ok?UI(v,"照片已保存","Photo saved"):UI(v,"未保存，请选不存在的 .png 文件名，或缩小窗口再试","Choose an unused PNG name or reduce the window size"));
             }else drop(v,e->user.data1);
             SDL_free(e->user.data1);
         }
@@ -756,9 +770,9 @@ static void event(Viewer *v,SDL_Event *e) {
             Motion *m=&v->motion;
             float t=fmodf(m->time,duration(v));
             if(e->key.key==SDLK_C){m->loop_start=m->loop_end=0;hint(v);}
-            else if(e->key.key==SDLK_I){m->loop_start=t;m->loop_end=0;status(v,"已设起点，拖到稍后位置按 O 设置终点");}
-            else if(t>m->loop_start+.03f){m->automatic=false;m->loop_end=t;status(v,"区间循环已启用   ·   C 清除");}
-            else status(v,"终点须在起点之后");
+            else if(e->key.key==SDLK_I){m->loop_start=t;m->loop_end=0;status(v,UI(v,"已设起点，拖到稍后位置按 O 设置终点","Loop start set"));}
+            else if(t>m->loop_start+.03f){m->automatic=false;m->loop_end=t;status(v,UI(v,"区间循环已启用   ·   C 清除","Loop enabled"));}
+            else status(v,UI(v,"终点须在起点之后","End must be after start"));
         }
         else if(v->active && (e->key.key==SDLK_RIGHT || e->key.key==SDLK_LEFT)){
             seek_motion(&v->active->actor,&v->motion,v->motion.time+(e->key.key==SDLK_RIGHT?1.f:-1.f)/30);
@@ -788,7 +802,7 @@ static bool frame(Viewer *v,float dt){
     }
     if(v->active && v->desktop.hwnd && !desktop_update(&v->desktop,&v->render,&v->active->actor,v->camera)){
         desktop_close(&v->desktop,&v->render);
-        status(v,"小窗绘制失败，已恢复普通模式");
+        status(v,UI(v,"小窗绘制失败，已恢复普通模式","Companion rendering failed"));
     }
     menu_draw(&v->menu,&v->render,v->w,v->h);
     return render_frame(&v->render,v->active?&v->active->actor:NULL,v->camera,NULL,0,0);
@@ -840,7 +854,7 @@ int main(int argc,char **argv){
         Uint64 now=SDL_GetTicksNS();
         bool ok=frame(&v,(now-last)*1e-9f);
         last=now;
-        if(!ok){SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"绘制失败",SDL_GetError(),v.window);break;}
+        if(!ok){SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,UI((&v),"绘制失败","Rendering failed"),SDL_GetError(),v.window);break;}
         if(!v.active)SDL_Delay(16);
     }
     shutdown_viewer(&v);
