@@ -1,4 +1,5 @@
 #include "loader.h"
+#include "pose.h"
 #include "render.h"
 #include <SDL3/SDL_main.h>
 #include <windows.h>
@@ -11,7 +12,8 @@ typedef struct {
     char *failed_card,*failed_outfit;
     int failed_slot,failed_count;
     char failure[896];
-    Motion motion;
+    Motion motion,undo;
+    bool can_undo;
     Camera camera;
     char *root,*waiting,*settings;
     int drag,w,h;
@@ -73,9 +75,29 @@ static void select_root(Viewer *v,const char *path,bool save){
         SDL_free(v->waiting);v->waiting=NULL;
     }
 }
+static void snapshot_pose(Viewer *v){
+    v->undo=v->motion;v->can_undo=true;
+    for(int i=0;i<5;i++)v->undo.grip[i].held=false;
+}
+static void restore_pose(Viewer *v){
+    if(!v->can_undo)return;
+    v->motion=v->undo;v->can_undo=false;v->drag=-1;
+    hint(v);
+}
 static void drop(Viewer *v,const char *path){
     SDL_PathInfo info;
     if(SDL_GetPathInfo(path,&info) && info.type==SDL_PATHTYPE_DIRECTORY){select_root(v,path,true);return;}
+    size_t n=strlen(path);
+    if(n>=7 && !SDL_strcasecmp(path+n-7,".kkpose")){
+        if(!v->active){status(v,"请先打开角色卡，再载入姿势");return;}
+        Source src=source_open(path);
+        Motion next=v->motion;
+        if(pose_read(src.bytes,&v->active->actor,v->active->clips,&next)){
+            snapshot_pose(v);v->motion=next;v->drag=-1;hint(v);
+        }else status(v,"姿势文件损坏，或当前角色缺少对应关节或动作");
+        source_close(&src);
+        return;
+    }
     {
         Source src=source_open(path);
         Bytes png;
@@ -116,6 +138,7 @@ static void swap(Viewer *v){
     bool same=v->active && !strcmp(c->source.card,v->active->source.card) &&
         !strcmp(c->source.root,v->active->source.root);
     if(!same){
+        v->can_undo=false;
         v->motion=motion_start(&c->actor);
         if(!v->keep)camera_fit(&v->camera,&c->actor,v->w,v->h);
         v->drag=-1;v->orbit=false;v->pan=false;
@@ -133,7 +156,7 @@ static void SDLCALL chosen(void *which,const char *const *files,int filter){
     e.user.data1=SDL_strdup(files[0]);
     if(!SDL_PushEvent(&e))SDL_free(e.user.data1);
 }
-enum { PICK_ROOT=1, SAVE_PHOTO, SAVE_ALPHA };
+enum { PICK_ROOT=1, SAVE_PHOTO, SAVE_ALPHA, SAVE_POSE };
 static void photo_dialog(Viewer *v,bool transparent){
     static const SDL_DialogFileFilter png={"PNG","png"};
     SDL_ShowSaveFileDialog(chosen,(void*)(intptr_t)(transparent?SAVE_ALPHA:SAVE_PHOTO),v->window,&png,1,NULL);
@@ -164,6 +187,10 @@ static void release_input(Viewer *v,bool cancel){
         Grip *g=v->motion.grip+v->drag;
         if((cancel || !g->held) && v->before_drag.locked)*g=v->before_drag;
         if(cancel)g->held=false;
+    }
+    if(!cancel && v->motion.pose && v->drag>=0 && v->motion.grip[v->drag].held){
+        snapshot_pose(v);
+        v->undo.grip[v->drag]=v->before_drag;
     }
     motion_release(&v->motion,false);
     v->motion.gaze=ZERO;
@@ -268,7 +295,7 @@ static bool gallery_event(Viewer *v,SDL_Event *e){
     return true;
 }
 enum { FOLDER=1,OPEN_CARD,OPEN_OUTFIT,UNDO,PAUSE,BLINK,GAZE,PHYSICS,POSE,RESET_POSE,RESET_CAMERA,
-    BACKGROUND,BRIGHTER,DIMMER,WIDER,NARROWER,KEEP,REPORT,RETRY,QUIT_APP,NATURAL,SLOW,REGULAR,FAST,STEP,CARDS,OUTFITS,FAILED,RELOAD,PHOTO,ALPHA_PHOTO,CLIP=50,SLOT=100,FAILED_SLOT=1200 };
+    BACKGROUND,BRIGHTER,DIMMER,WIDER,NARROWER,KEEP,REPORT,RETRY,QUIT_APP,NATURAL,SLOW,REGULAR,FAST,STEP,CARDS,OUTFITS,FAILED,RELOAD,PHOTO,ALPHA_PHOTO,POSE_OPEN,POSE_WRITE,POSE_UNDO,UNLOCK=44,CLIP=50,SLOT=100,FAILED_SLOT=1200 };
 static void option(HMENU menu,int id,const wchar_t *label,bool checked){
     AppendMenuW(menu,MF_STRING|(checked?MF_CHECKED:0),id,label);
 }
@@ -316,8 +343,16 @@ static void menu(Viewer *v){
         option(clips,GAZE,L"跟随视线",m->tracking);
         AppendMenuW(menu,MF_POPUP,(UINT_PTR)clips,L"待机与表情");
         option(menu,PHYSICS,L"头发与衣摆物理",m->physics);
-        option(menu,POSE,L"摆姿锁定",m->pose);
-        option(menu,RESET_POSE,L"释放所有关节",false);
+        HMENU pose=CreatePopupMenu();
+        option(pose,POSE,L"摆姿锁定",m->pose);
+        const wchar_t *joints[]={L"释放左臂",L"释放右臂",L"释放左腿",L"释放右腿",L"释放头部"};
+        for(int i=0;i<5;i++)if(m->grip[i].locked)option(pose,UNLOCK+i,joints[i],false);
+        option(pose,RESET_POSE,L"释放所有关节",false);
+        if(v->can_undo)option(pose,POSE_UNDO,L"撤销摆姿     Ctrl+Z",false);
+        AppendMenuW(pose,MF_SEPARATOR,0,NULL);
+        option(pose,POSE_WRITE,L"保存姿势…",false);
+        option(pose,POSE_OPEN,L"载入姿势…",false);
+        AppendMenuW(menu,MF_POPUP,(UINT_PTR)pose,L"互动与摆姿");
         option(camera,RESET_CAMERA,L"恢复构图",false);
         option(camera,KEEP,L"切换角色保留镜头",v->keep);
         option(camera,WIDER,L"扩大视场角",false);
@@ -344,6 +379,7 @@ static void menu(Viewer *v){
     if(id>=FAILED_SLOT)enqueue(v,v->failed_card,id-FAILED_SLOT,NULL);
     else if(id>=SLOT)dress(v,id-SLOT);
     else if(id>=CLIP){choose_clip(m,id-CLIP,false);hint(v);}
+    else if(id>=UNLOCK && id<UNLOCK+5){snapshot_pose(v);m->grip[id-UNLOCK].locked=false;}
     else switch(id){
     case CARDS:case OUTFITS:open_gallery(v,id==OUTFITS,false);break;
     case FOLDER:case OPEN_CARD:case OPEN_OUTFIT:browse(v,id==FOLDER,id==OPEN_OUTFIT);break;
@@ -358,8 +394,15 @@ static void menu(Viewer *v){
     case BLINK:m->blink=!m->blink;break;
     case GAZE:m->tracking=!m->tracking;break;
     case PHYSICS:m->physics=!m->physics;break;
-    case POSE:m->pose=!m->pose;motion_release(m,true);break;
-    case RESET_POSE:motion_release(m,true);break;
+    case POSE:snapshot_pose(v);m->pose=!m->pose;motion_release(m,true);break;
+    case RESET_POSE:snapshot_pose(v);motion_release(m,true);break;
+    case POSE_UNDO:restore_pose(v);break;
+    case POSE_OPEN:case POSE_WRITE:{
+        static const SDL_DialogFileFilter filter={"KKS-in-C","kkpose"};
+        if(id==POSE_WRITE)SDL_ShowSaveFileDialog(chosen,(void*)SAVE_POSE,v->window,&filter,1,NULL);
+        else SDL_ShowOpenFileDialog(chosen,NULL,v->window,&filter,1,NULL,false);
+        break;
+    }
     case RESET_CAMERA:camera_fit(c,&v->active->actor,v->w,v->h);break;
     case KEEP:v->keep=!v->keep;break;
     case BACKGROUND:c->background=(c->background+1)%3;break;
@@ -392,6 +435,10 @@ static void event(Viewer *v,SDL_Event *e) {
     case SDL_EVENT_USER:
         if(e->user.data1){
             if(e->user.code==PICK_ROOT)select_root(v,e->user.data1,true);
+            else if(e->user.code==SAVE_POSE){
+                bool ok=v->active && pose_save(e->user.data1,&v->active->actor,&v->motion);
+                status(v,ok?"已保存动作时间和锁定关节":"未保存，请选择新的 .kkpose 文件名");
+            }
             else if(e->user.code==SAVE_PHOTO || e->user.code==SAVE_ALPHA){
                 int w,h;SDL_GetWindowSizeInPixels(v->window,&w,&h);
                 bool ok=v->active && photograph(&v->render,&v->active->actor,v->camera,w,h,
@@ -440,6 +487,7 @@ static void event(Viewer *v,SDL_Event *e) {
             hint(v);
         }
         else if(e->key.key>=SDLK_1 && e->key.key<=SDLK_9)dress(v,e->key.key-SDLK_1);
+        else if(e->key.key==SDLK_Z && (e->key.mod & SDL_KMOD_CTRL))restore_pose(v);
         else if(e->key.key==SDLK_F2 || e->key.key==SDLK_F3)open_gallery(v,e->key.key==SDLK_F3,false);
         else if(e->key.key==SDLK_O)browse(v,false,false);
         else if(e->key.key==SDLK_R)browse(v,true,false);
