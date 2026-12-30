@@ -228,9 +228,9 @@ int main(int argc,char **argv){
     menu_test(&v);
     benchmark(&v);
     if(argc==4 && !strcmp(argv[3],"wear")){
-        int actions[]={WEAR_HALF,WEAR_OFF,WEAR_LAYER,WEAR_FULL};
+        int actions[]={WEAR_HALF,WEAR_OFF,WEAR_LAYER,WEAR_FULL,WEAR_LAYER+1,WEAR_FULL};
         int original=v.active->actor.nv;
-        for(int i=0;i<4;i++){
+        for(int i=0;i<6;i++){
             open_menu(&v,20,20);menu_choose(&v,LOOKS);menu_choose(&v,WEAR_PAGE);
             menu_choose(&v,actions[i]);
             Uint64 start=SDL_GetTicks();
@@ -240,7 +240,8 @@ int main(int argc,char **argv){
             if(!i)assert(model->partial&1);
             if(i==1)assert(!model->garments && !model->body_masks);
             if(i==2)assert(model->garments==1);
-            if(i==3)assert(model->nv==original && !model->wear.off && !model->wear.half);
+            if(i==4)assert(model->wear.off==2 && !(model->garments&2));
+            if(i==3 || i==5)assert(model->nv==original && !model->wear.off && !model->wear.half);
         }
         puts("clothing menu: half / off / individual / full roundtrip OK");
         shutdown_viewer(&v);return 0;

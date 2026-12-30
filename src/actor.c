@@ -313,11 +313,14 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
         b->pose=b->rest;
     }
     int selected=1;
-    if(kind==CLOTH && (a->wear.half&(1u<<ctx->clothing))){
+    if(kind==CLOTH){
         for(int i=0;i<p.count;i++){
             Joint *j=p.j+i;
             if(j->renderer && j->enabled && j->active && branch_at(&p,i)==2){
-                selected=2;break;
+                unsigned bit=1u<<ctx->clothing;
+                a->has_half|=bit;
+                if(a->wear.half&bit)selected=2;
+                break;
             }
         }
     }
@@ -438,18 +441,22 @@ static bool build_actor(Build *job,Outfit *override){
     // Each garment is optional. An empty stock entry or a missing redirect
     // must never replace the chosen coordinate or discard the shared body.
     for(int i=0;i<LAYER_COUNT && !cancelled(&ctx);i++){
-        if(!(ALL_LAYERS&(1u<<i)) || (a->wear.off&(1u<<i)))continue;
+        unsigned bit=1u<<i;
+        if(!(ALL_LAYERS&bit))continue;
+        int id=piece_id(o.clothes,i),cat=clothes_category(i);
+        const Reference *replacement=redirect(override?&ctx.trial:&ctx.redirects,cat,id,override?-1:a->slot,-1);
+        if(id>0 || replacement)a->configured|=bit;
+        if(a->wear.off&bit)continue;
         unsigned outer=a->garments & ~a->partial;
         if((i==2 && (outer&1)) || (i==3 && (outer&2)))continue;
         ctx.clothing=i;
-        int id=piece_id(o.clothes,i),before=a->ns;
-        if(!i && (id==1 || id==2) && o.sub.count>=3 &&
-           !redirect(override?&ctx.trial:&ctx.redirects,105,id,override?-1:a->slot,-1)){
+        int before=a->ns;
+        if(!i && (id==1 || id==2) && o.sub.count>=3 && !replacement){
             for(int k=0;k<3;k++){
                 int sub=integer(item(o.sub,k),-1),cat=(id==1?200:210)+k;
                 if(sub>=0)piece(&ctx,cat,sub,CLOTH,0,item(o.clothes,0));
             }
-        }else if(id>=0)piece(&ctx,clothes_category(i),id,CLOTH,0,item(o.clothes,i));
+        }else if(id>=0)piece(&ctx,cat,id,CLOTH,0,item(o.clothes,i));
         if(a->ns>before)a->garments|=1u<<i;
     }
     Value list=o.accessories;

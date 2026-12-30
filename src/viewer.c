@@ -228,6 +228,20 @@ static void swap(Viewer *v){
         if(!v->keep)camera_fit(&v->camera,&c->actor,v->w,v->h);
         v->drag=-1;v->orbit=false;v->pan=false;
     }
+    if(same && c->source.slot==v->active->source.slot){
+        const Request *last=&v->active->source;
+        bool outfit=(!last->outfit && !c->source.outfit) ||
+            (last->outfit && c->source.outfit && !strcmp(last->outfit,c->source.outfit));
+        if(outfit && (last->wear.half!=c->source.wear.half || last->wear.off!=c->source.wear.off)){
+            int hidden=-1;
+            for(int i=0;i<v->active->actor.ns;i++){
+                const Surface *s=&v->active->actor.surfaces[i];
+                if(s->kind!=ACCESSORY || !s->hidden || s->accessory==hidden)continue;
+                hidden=s->accessory;
+                toggle_accessory(&c->actor,hidden);
+            }
+        }
+    }
     if(!same)recent_selection(v,false,c->source.card);
     if(c->source.outfit)recent_selection(v,true,c->source.outfit);
     candidate_free(v->active);
@@ -507,7 +521,7 @@ static void show_page(Viewer *v,int page){
         };
         for(int i=0;i<LAYER_COUNT;i++){
             unsigned bit=1u<<i;
-            if(!(ALL_LAYERS&bit))continue;
+            if(!((a->configured|a->garments)&bit))continue;
             const wchar_t *state=w.off&bit?(en?L"Off":L"脱下"):
                 a->partial&bit?(en?L"Half":L"半穿"):
                 a->garments&bit?(en?L"On":L"穿上"):(en?L"Auto":L"自动");
@@ -652,7 +666,7 @@ static void change_wear(Viewer *v,int id){
         int i=id-WEAR_LAYER;
         unsigned bit=1u<<i;
         if(w.off&bit)w.off&=~bit;
-        else if(i<=3 && !(w.half&bit))w.half|=bit;
+        else if((v->active->actor.has_half&bit) && !(w.half&bit))w.half|=bit;
         else{w.half&=~bit;w.off|=bit;}
     }
     if(request_wear(&v->loader,q->root,q->card,q->slot,q->outfit,w))

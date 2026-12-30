@@ -52,7 +52,7 @@ typedef struct {
     int blink_meshes;
     float eyelids[2];
     Wear wear;
-    unsigned garments,partial;
+    unsigned garments,partial,has_half,configured;
     char report[512];
     AssemblyFailure failure;
 } Actor;
