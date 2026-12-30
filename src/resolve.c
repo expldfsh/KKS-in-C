@@ -148,6 +148,21 @@ bool mounted_png(Mounted *m,Image *image,const char *bundle,const char *name){
     mz_free(allocation);
     return ok;
 }
+// Only the liners and their shadow use a head-specific atlas. Check
+// the exact high-poly variant before falling back to the common map.
+bool face_map(Image *out,Unity *u,Mounted *m,const Part *map,int head,bool shadow,int *loose){
+    const char *name=shadow?map->eye_shadow:map->name;
+    if(!*name || !strcmp(name,"0"))return false;
+    char variant[sizeof(map->name)+12];
+    bool specific=head>0 && (map->category==412 || map->category==413);
+    if(specific)snprintf(variant,sizeof(variant),"%s_%d",name,head);
+    for(int i=specific;i>=0;i--){
+        const char *key=i?variant:name;
+        if(m && mounted_png(m,out,map->ab,key)){(*loose)++;return true;}
+        if(u && texture_read(out,u,find_asset(u,28,key)))return true;
+    }
+    return false;
+}
 void unmount_part(Mounted *m){
     for(int i=0;i<m->dependency_count;i++){
         unity_close(&m->dependencies[i].unity);

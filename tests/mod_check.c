@@ -27,6 +27,32 @@ static void asset_names(void){
     assert(find_asset(&file,1,"HAT")==objects+1);
 }
 
+static void head_atlas(void){
+    // Two small alpha textures, with and without a custom head suffix.
+    uint8_t data[][29]={
+        {3,0,0,0,'l','i','d',0,0,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,30},
+        {5,0,0,0,'l','i','d','_','7',0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,70}
+    };
+    Node n[8]={{.end=n+8},{.name="m_Name",.size=12,.end=n+2},
+               {.name="m_Width",.size=4,.end=n+3},{.name="m_Height",.size=4,.end=n+4},
+               {.name="m_TextureFormat",.size=4,.end=n+5},{.name="image data",.array=true,.size=-1,.end=n+8},
+               {.size=4,.end=n+7},{.size=1,.end=n+8}};
+    Type tex={28,n};
+    Object objects[]={{1,0,29,&tex},{2,29,29,&tex}};
+    Entry entry={.size=sizeof(data)};
+    Block block={.size=sizeof(data)};
+    Unity file={.pack={.file={(uint8_t*)data,sizeof(data)},.count=1,.blocks=&block,.files=1,.entries=&entry},
+                .count=2,.objects=objects};
+    int loose=0;
+    for(int i=0;i<6;i++){
+        Part p={.category=i==2?413:i==5?406:412,.name="lid",.eye_shadow="lid"};
+        if(i==1)strcpy(p.name,"absent");
+        Image img={0};
+        assert(face_map(&img,&file,NULL,&p,i==3?0:i==4?8:7,i==1,&loose));
+        assert(img.pixels[3]==(i<3?70:30) && !loose);
+        free(img.pixels);
+    }
+}
 static void streamed_data(void){
     uint8_t data[]={1,2,3,4,5,6,7,8};
     uint8_t info[]={2,0,0,0,4,0,0,0,6,0,0,0,'a','/','d','a','t','a'};
@@ -43,7 +69,7 @@ static void streamed_data(void){
 }
 
 int main(int argc,char **argv) {
-    asset_names();streamed_data();
+    asset_names();head_atlas();streamed_data();
     const uint8_t pixels[]={1,2,3,4,5,6,7,8};
     uint8_t converted[8];
     unpack_rgba(converted,pixels,5,2);

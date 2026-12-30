@@ -33,6 +33,7 @@ typedef struct {
 Object *linked_object(Mounted *m,Unity *src,Field ref,Unity **owner);
 bool mount_part(Mounted *m,const ModIndex *index,const Reference *ref);
 bool mounted_png(Mounted *m,Image *image,const char *bundle,const char *name);
+bool face_map(Image *out,Unity *u,Mounted *m,const Part *map,int head,bool shadow,int *loose);
 void unmount_part(Mounted *m);
 bool bundle_resource(Unity *u,void **allocation,Mounted *m,const char *root,const char *ab);
 bool named_texture(Image *img,Unity *u,Mounted *m,const char *root,const Part *part,

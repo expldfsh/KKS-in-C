@@ -206,16 +206,13 @@ static void linked_map(Build *ctx,Unity *source,Unity *owner,Object *mat,Image *
 }
 static void face_texture(Build *ctx,Image *out,int cat,int id,bool shadow){
     if(id<0)return;
+    int head=integer(member(ctx->card->face,"headId"),0);
     const Reference *ref=redirect(&ctx->redirects,cat,id,ctx->a->slot,-1);
     if(ref){
         Mounted m;
         bool packed=mount_part(&m,&ctx->index,ref);
         if(empty_face_map(&m.part)){unmount_part(&m);return;}
-        const char *name=shadow?m.part.eye_shadow:m.part.name;
-        if(*name && strcmp(name,"0")){
-            if(mounted_png(&m,out,m.part.ab,name))ctx->a->loose++;
-            else if(packed)texture_read(out,&m.unity,find_asset(&m.unity,28,name));
-        }
+        face_map(out,packed?&m.unity:NULL,&m,&m.part,head,shadow,&ctx->a->loose);
         if(!shadow && m.matches>1)ctx->a->conflicts++;
         if(!shadow && !out->pixels)missing(ctx->a,cat,ref->slot,ref->guid,m.issue);
         unmount_part(&m);
@@ -227,7 +224,7 @@ static void face_texture(Build *ctx,Image *out,int cat,int id,bool shadow){
     Unity source;
     const char *name=map?(shadow?map->eye_shadow:map->name):"";
     if(*name && strcmp(name,"0") && strcmp(map->ab,"0") && open_resource(&source,ctx->root,map->ab)){
-        texture_read(out,&source,find_asset(&source,28,name));
+        face_map(out,&source,NULL,map,head,shadow,&ctx->a->loose);
         unity_close(&source);
     }
 }
