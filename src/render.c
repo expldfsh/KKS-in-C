@@ -294,8 +294,8 @@ bool render_frame(Render *r,const Actor *a,Camera cam,void *capture,int width,in
     SDL_GPURenderPass *pass=SDL_BeginGPURenderPass(cmd,&color,1,&z);
     if(a)draw(r,cmd,pass,a,cam);
     SDL_EndGPURenderPass(pass);
-    if(!a && r->panel){
-        float scale=fminf(.5f,fminf(w/1220.f,h/920.f));
+    if(r->panel && (!a || r->gallery)){
+        float scale=panel_scale(r->gallery,w,h);
         int pw=(int)(1120*scale),ph=(int)(820*scale);
         SDL_GPUBlitInfo blit={.source={.texture=r->panel,.w=1120,.h=820},
             .destination={.texture=target,.x=(w-pw)/2,.y=(h-ph)/2,.w=pw,.h=ph},

@@ -1,5 +1,6 @@
 #pragma once
 #include "actor.h"
+#include "gallery.h"
 #include <SDL3/SDL.h>
 
 typedef struct {
@@ -23,9 +24,12 @@ typedef struct {
     SDL_GPUSampleCount samples;
     int w,h;
     Model model;
+    bool gallery;
 } Render;
 
 void render_panel(Render *r,Image panel);
+void gallery_show(Render *r,const Gallery *g);
+float panel_scale(bool gallery,int w,int h);
 void welcome(Render *r,bool ready,const char *text,Bytes preview);
 Camera camera_default(void);
 void camera_fit(Camera *c,const Actor *a,int width,int height);

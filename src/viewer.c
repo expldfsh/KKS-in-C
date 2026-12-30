@@ -18,12 +18,13 @@ typedef struct {
     bool orbit,pan,quit,keep;
     char message[384];
     Bytes preview;
+    Gallery gallery;
 } Viewer;
 
 static void status(Viewer *v,const char *text){
     snprintf(v->message,sizeof(v->message),"KKS-in-C   ·   %s",text);
     SDL_SetWindowTitle(v->window,v->message);
-    if(!v->active)welcome(&v->render,v->root!=NULL,text,v->preview);
+    if(!v->active && !v->gallery.dir)welcome(&v->render,v->root!=NULL,text,v->preview);
 }
 static void hint(Viewer *v){
     if(!v->active)status(v,v->root?"拖入角色卡 PNG 或单击打开   ·   右键菜单":"单击选择 KKS 文件夹，或将文件夹拖到这里");
@@ -164,8 +165,86 @@ static void pointer_move(Viewer *v,SDL_MouseMotionEvent e){
         }else if(m->physics)brush(&v->active->actor,eye,ray,plane(*c,e.xrel,e.yrel,c->distance,(float)v->h));
     }
 }
+static void close_gallery(Viewer *v){
+    SDL_StopTextInput(v->window);
+    gallery_free(&v->gallery);
+    render_panel(&v->render,(Image){0});
+    v->render.gallery=false;
+    hint(v);
+}
+static void open_gallery(Viewer *v,bool outfit,bool defaults){
+    if(!v->root){browse(v,true,false);return;}
+    if(outfit && !v->active){status(v,"请先打开角色卡，再选择服装");return;}
+    release_input(v,true);
+    loader_cancel(&v->loader,false);
+    char *dir=NULL;
+    SDL_asprintf(&dir,"%s\\%s\\%s",v->root,defaults?"DefaultData":"UserData",outfit?"coordinate":"chara");
+    const char *recent=v->active?(outfit?v->active->source.outfit:v->active->source.card):NULL;
+    bool ok=dir && gallery_scan(&v->gallery,dir,outfit,defaults,recent);
+    SDL_free(dir);
+    if(!ok){status(v,"目录读取失败，请检查文件夹");return;}
+    SDL_StartTextInput(v->window);
+    gallery_show(&v->render,&v->gallery);
+    status(v,outfit?"服装库   ·   Esc 返回":"角色库   ·   Esc 返回");
+}
+static void gallery_select(Viewer *v,int cell){
+    const char *path=gallery_path(&v->gallery,cell);
+    if(!path)return;
+    char *file=SDL_strdup(path);
+    if(file){close_gallery(v);drop(v,file);SDL_free(file);}
+}
+static bool gallery_event(Viewer *v,SDL_Event *e){
+    Gallery *g=&v->gallery;
+    int delta=0;
+    char filter[sizeof(g->filter)];
+    SDL_strlcpy(filter,g->filter,sizeof(filter));
+    switch(e->type){
+    case SDL_EVENT_DROP_FILE:case SDL_EVENT_USER:close_gallery(v);return false;
+    case SDL_EVENT_MOUSE_WHEEL:delta=e->wheel.y>0?-1:e->wheel.y<0?1:0;break;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        if(e->button.button==SDL_BUTTON_RIGHT)close_gallery(v);
+        else if(e->button.button==SDL_BUTTON_LEFT){
+            int w,h;SDL_GetWindowSizeInPixels(v->window,&w,&h);
+            float scale=panel_scale(true,w,h);
+            if(scale>0 && v->w>0 && v->h>0){
+                int x=(int)(560+(e->button.x/v->w-.5f)*w/scale);
+                int y=(int)(410+(e->button.y/v->h-.5f)*h/scale);
+                gallery_select(v,gallery_hit(x,y));
+            }
+        }
+        return true;
+    case SDL_EVENT_MOUSE_BUTTON_UP:case SDL_EVENT_MOUSE_MOTION:return true;
+    case SDL_EVENT_TEXT_INPUT:
+        if(e->text.text && strlen(e->text.text)+strlen(filter)<sizeof(filter))
+            SDL_strlcat(filter,e->text.text,sizeof(filter));
+        break;
+    case SDL_EVENT_KEY_DOWN:
+        switch(e->key.key){
+        case SDLK_ESCAPE:close_gallery(v);return true;
+        case SDLK_RETURN:gallery_select(v,0);return true;
+        case SDLK_LEFT:case SDLK_PAGEUP:delta=-1;break;
+        case SDLK_RIGHT:case SDLK_PAGEDOWN:delta=1;break;
+        case SDLK_F5:case SDLK_TAB:
+            open_gallery(v,g->outfit,g->defaults^(e->key.key==SDLK_TAB));return true;
+        case SDLK_BACKSPACE:{
+            size_t n=strlen(filter);
+            if(n){do{n--;}while(n && (filter[n]&192)==128);filter[n]=0;}
+            break;
+        }
+        default:return true;
+        }
+        break;
+    default:return false;
+    }
+    int page=g->page;
+    bool changed=strcmp(filter,g->filter)!=0;
+    if(changed)gallery_filter(g,filter);
+    if(delta)gallery_page(g,delta);
+    if(changed || page!=g->page)gallery_show(&v->render,g);
+    return true;
+}
 enum { FOLDER=1,OPEN_CARD,OPEN_OUTFIT,UNDO,PAUSE,BLINK,GAZE,PHYSICS,POSE,RESET_POSE,RESET_CAMERA,
-    BACKGROUND,BRIGHTER,DIMMER,WIDER,NARROWER,KEEP,REPORT,RETRY,QUIT_APP,NATURAL,SLOW,REGULAR,FAST,STEP,CLIP=50,SLOT=100 };
+    BACKGROUND,BRIGHTER,DIMMER,WIDER,NARROWER,KEEP,REPORT,RETRY,QUIT_APP,NATURAL,SLOW,REGULAR,FAST,STEP,CARDS,OUTFITS,CLIP=50,SLOT=100 };
 static void option(HMENU menu,int id,const wchar_t *label,bool checked){
     AppendMenuW(menu,MF_STRING|(checked?MF_CHECKED:0),id,label);
 }
@@ -173,6 +252,7 @@ static void menu(Viewer *v){
     release_input(v,true);
     Motion *m=&v->motion;
     HMENU menu=CreatePopupMenu();
+    if(v->root)option(menu,CARDS,L"角色库     F2",false);
     option(menu,OPEN_CARD,L"打开角色卡…",false);
     if(v->active){
         Actor *a=&v->active->actor;
@@ -181,6 +261,7 @@ static void menu(Viewer *v){
             wchar_t label[48];swprintf(label,48,L"装扮 %d",i+1);
             option(clothes,SLOT+i,label,i==a->slot && !v->active->source.outfit);
         }
+        option(clothes,OUTFITS,L"服装库     F3",false);
         option(clothes,OPEN_OUTFIT,L"试穿服装卡…",false);
         if(v->active->source.outfit)option(clothes,UNDO,L"恢复原装",false);
         AppendMenuW(menu,MF_POPUP,(UINT_PTR)clothes,L"角色装扮");
@@ -222,6 +303,7 @@ static void menu(Viewer *v){
     if(id>=SLOT)dress(v,id-SLOT);
     else if(id>=CLIP){choose_clip(m,id-CLIP,false);hint(v);}
     else switch(id){
+    case CARDS:case OUTFITS:open_gallery(v,id==OUTFITS,false);break;
     case FOLDER:case OPEN_CARD:case OPEN_OUTFIT:browse(v,id==FOLDER,id==OPEN_OUTFIT);break;
     case UNDO:case RETRY:dress(v,v->active->actor.slot);break;
     case NATURAL:choose_clip(m,0,true);hint(v);break;
@@ -249,6 +331,7 @@ static void menu(Viewer *v){
     }
 }
 static void event(Viewer *v,SDL_Event *e) {
+    if(v->gallery.dir && gallery_event(v,e))return;
     switch(e->type){
     case SDL_EVENT_QUIT:case SDL_EVENT_WINDOW_CLOSE_REQUESTED:v->quit=true;break;
     case SDL_EVENT_DROP_FILE:if(e->drop.data)drop(v,e->drop.data);break;
@@ -295,6 +378,7 @@ static void event(Viewer *v,SDL_Event *e) {
             hint(v);
         }
         else if(e->key.key>=SDLK_1 && e->key.key<=SDLK_9)dress(v,e->key.key-SDLK_1);
+        else if(e->key.key==SDLK_F2 || e->key.key==SDLK_F3)open_gallery(v,e->key.key==SDLK_F3,false);
         else if(e->key.key==SDLK_O)browse(v,false,false);
         else if(e->key.key==SDLK_R)browse(v,true,false);
         break;
@@ -302,15 +386,16 @@ static void event(Viewer *v,SDL_Event *e) {
 }
 static bool frame(Viewer *v,float dt){
     SDL_GetWindowSize(v->window,&v->w,&v->h);
-    if(!v->w || !v->h){SDL_Delay(20);return true;}
     SDL_Event e;
     while(SDL_PollEvent(&e))event(v,&e);
+    if(!v->w || !v->h){SDL_Delay(20);return true;}
     swap(v);
     if(v->active)play(&v->active->actor,&v->motion,v->active->clips,dt,busy(&v->loader));
     return render_frame(&v->render,v->active?&v->active->actor:NULL,v->camera,NULL,0,0);
 }
 static void shutdown_viewer(Viewer *v){
     loader_cancel(&v->loader,true);
+    gallery_free(&v->gallery);
     candidate_free(v->active);
     free((void*)v->preview.p);
     SDL_free(v->root);SDL_free(v->waiting);SDL_free(v->settings);

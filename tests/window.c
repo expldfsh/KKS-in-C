@@ -39,6 +39,22 @@ int main(int argc,char **argv){
     SDL_free(remembered);
     wait_load(&v);
     if(!v.active){puts(v.message);shutdown_viewer(&v);return 1;}
+    SDL_Event key={.type=SDL_EVENT_KEY_DOWN};
+    open_gallery(&v,false,true);
+    assert(v.gallery.found>8 && v.render.panel && v.render.gallery);
+    float distance=v.camera.distance;
+    SDL_Event wheel={.type=SDL_EVENT_MOUSE_WHEEL};wheel.wheel.y=-1;event(&v,&wheel);
+    assert(v.gallery.page==1 && v.camera.distance==distance);
+    SDL_Event text={.type=SDL_EVENT_TEXT_INPUT};text.text.text="不存在的名字 甲";event(&v,&text);
+    assert(!v.gallery.found);
+    key.key.key=SDLK_BACKSPACE;event(&v,&key);assert(!strcmp(v.gallery.filter,"不存在的名字 "));
+    key.key.key=SDLK_F5;event(&v,&key);assert(!v.gallery.found);
+    key.key.key=SDLK_ESCAPE;event(&v,&key);
+    assert(!v.gallery.dir && !v.render.panel);
+    open_gallery(&v,true,true);
+    assert(v.gallery.found && v.gallery.outfit);
+    printf("library: wheel, search, refresh, outfits=%d\n",v.gallery.found);
+    close_gallery(&v);
     Actor *a=&v.active->actor;
     V3 eye,p=position(a,v.motion.grip[0].end);
     Mat vp=view(v.camera,v.w,v.h,&eye);
