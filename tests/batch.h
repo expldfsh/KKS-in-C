@@ -14,6 +14,35 @@ static void trace_outfit(int index,int group,int slot,const Card *card,const Act
     puts("");fflush(stdout);
 }
 
+// Alpha coverage can pass even when an entire accessory has escaped
+// the visible scene. Measure all indexed skinned positions independently.
+static bool inspect_bounds(const Actor *a,int index,int slot){
+    bool ok=true;
+    for(int i=0;i<a->ns;i++){
+        const Surface *s=a->surfaces+i;
+        const Mesh *mesh=&s->mesh;
+        Mat *palette=calloc(mesh->nb,sizeof(Mat));
+        if(!palette)return false;
+        for(int k=0;k<mesh->nb;k++){
+            Binding b=mesh->bones[k];
+            palette[k]=mm(a->bones[b.joint].world,b.bind);
+        }
+        float farthest=0;
+        for(int k=0;k<mesh->ni;k++){
+            float r=len(deform(mesh->vertices+mesh->indices[k],palette));
+            if(!isfinite(r)){farthest=INFINITY;break;}
+            farthest=fmaxf(farthest,r);
+        }
+        if(farthest>4.f){
+            printf("outlier=%d/%d kind=%d category=%d accessory=%d distance=%.3f\n",
+                   index,slot,s->kind,s->category,s->accessory,farthest);
+            ok=false;
+        }
+        free(palette);
+    }
+    return ok;
+}
+
 typedef bool (*FrameProbe)(void *state,Actor *actor);
 static int batch(const char *root,const char *dir,int per_group,bool all,FrameProbe probe,void *state){
     Gallery files={0}; Catalog db={0};
@@ -22,6 +51,8 @@ static int batch(const char *root,const char *dir,int per_group,bool all,FramePr
     struct Stats {int total,cards,slots,assembled,motion,complete,head,other,without_top,without_bottom;} groups[10]={0};
     bool trace=SDL_getenv("KKS_BATCH_TRACE")!=NULL;
     mz_ulong sample_crc=0;
+    bool geometry=SDL_getenv("KKS_TEST_GEOMETRY")!=NULL;
+    int issues=0,checked=0;
     int excluded=0,max_acc=0,total=0,drawn=0,failed=0;
     Uint64 start=SDL_GetTicks();
     for(int i=0;i<files.count;i++){
@@ -55,6 +86,10 @@ static int batch(const char *root,const char *dir,int per_group,bool all,FramePr
                     V3 wrist=position(&a,m.grip[0].end);
                     if(m.grip[0].end>=0 && len(wrist)>.1f && len(wrist)<5)stats->motion++;
                 }
+                if(geometry){
+                    checked++;
+                    if(!inspect_bounds(&a,i,slot))issues++;
+                }
                 if(probe){
                     if(probe(state,&a))drawn++;
                     else{failed++;printf("drawFailed=%d/%d/%d\n",i,group,slot);}
@@ -74,6 +109,7 @@ done:
     }
     printf("totalPNG=%d excluded=%d maxAccessories=%d sample=%08lx ms=%llu\n",files.count,excluded,max_acc,sample_crc,SDL_GetTicks()-start);
     catalog_free(&db);gallery_free(&files);
+    if(geometry)printf("checked=%d outlierSlots=%d\n",checked,issues);
     if(probe)printf("gpu=%d failed=%d\n",drawn,failed);
-    return total && !failed?0:2;
+    return total && !failed && !issues?0:2;
 }
