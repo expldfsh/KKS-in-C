@@ -807,7 +807,9 @@ static void event(Viewer *v,SDL_Event *e) {
         if(e->button.button==SDL_BUTTON_MIDDLE)v->pan=false;
         break;
     case SDL_EVENT_KEY_DOWN:
-        if(e->key.repeat)break;
+        // Start pages use buttons and drop targets. Escape still cancels
+        // a pending load. Menu and library input are handled above.
+        if(e->key.repeat || (!v->active && e->key.key!=SDLK_ESCAPE))break;
         if(e->key.key==SDLK_ESCAPE){
             if(v->drag>=0 || v->motion.strand>=0 || v->seeking)release_input(v,true);
             else if(v->timeline){v->timeline=false;hint(v);}

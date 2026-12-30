@@ -139,6 +139,9 @@ int main(int argc,char **argv){
     click_panel(&v,false,1000,52);assert(!v.render.english);
     click_panel(&v,false,560,470);assert(v.menu.page==HOME);
     click_ui(&v,SDL_BUTTON_LEFT,0,0);assert(!v.menu.page);
+    SDL_Event shortcut={.type=SDL_EVENT_KEY_DOWN};
+    shortcut.key.key=SDLK_F2;event(&v,&shortcut);assert(!v.gallery.dir);
+    shortcut.key.key=SDLK_SPACE;event(&v,&shortcut);assert(!v.motion.paused);
     click_panel(&v,false,360,470);assert(v.gallery.dir);
     click_panel(&v,true,990,45);assert(!v.gallery.dir);
     SDL_free(v.settings);v.settings=NULL;SDL_free(v.root);v.root=NULL;
