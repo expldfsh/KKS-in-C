@@ -298,19 +298,21 @@ int main(int argc,char **argv){
         assert(!v.motion.pose);
         puts("Studio IK standing pose, FK rejection and undo OK");
     }
-    key.key.key=SDLK_T;event(&v,&key);
-    assert(v.timeline);
+    open_menu(&v,20,50);menu_choose(&v,MOTIONS);menu_choose(&v,PLAYBACK);
+    menu_choose(&v,TIMELINE);assert(v.timeline && !v.menu.page);
     SDL_Event down={.type=SDL_EVENT_MOUSE_BUTTON_DOWN};down.button.button=SDL_BUTTON_LEFT;
     down.button.x=.28f*v.w;down.button.y=.95f*v.h;event(&v,&down);
     assert(v.seeking && v.motion.paused);
     key.key.key=SDLK_I;event(&v,&key);
     SDL_Event move={.type=SDL_EVENT_MOUSE_MOTION};move.motion.x=.72f*v.w;event(&v,&move);
     down.type=SDL_EVENT_MOUSE_BUTTON_UP;event(&v,&down);
-    key.key.key=SDLK_O;event(&v,&key);
+    click_ui(&v,SDL_BUTTON_RIGHT,20,50);menu_choose(&v,MOTIONS);menu_choose(&v,PLAYBACK);
+    menu_choose(&v,STEP);menu_choose(&v,PREVIOUS_FRAME);menu_choose(&v,MARK_OUT);
     assert(frame(&v,.016f) && fabsf(v.render.mark_in-.25f)<.001f && fabsf(v.render.mark_out-.75f)<.001f);
     key.key.key=SDLK_SPACE;event(&v,&key);
     assert(frame(&v,.016f) && v.render.progress<.3f);
-    key.key.key=SDLK_C;event(&v,&key);
+    open_menu(&v,20,50);menu_choose(&v,MOTIONS);menu_choose(&v,PLAYBACK);menu_choose(&v,MARK_CLEAR);
+    assert(!v.motion.loop_end && !v.motion.loop_start);
     key.key.key=SDLK_ESCAPE;event(&v,&key);
     assert(!v.timeline && !v.motion.loop_end && !v.seeking);
     puts("timeline 25% to 75% and loop wrap OK");

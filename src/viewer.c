@@ -426,15 +426,16 @@ static bool gallery_event(Viewer *v,SDL_Event *e){
     return true;
 }
 enum { FOLDER=1,OPEN_CARD,OPEN_OUTFIT,UNDO,PAUSE,BLINK,GAZE,PHYSICS,POSE,RESET_POSE,RESET_CAMERA,
-    BACKGROUND,BRIGHTER,DIMMER,WIDER,NARROWER,KEEP,REPORT,RETRY,QUIT_APP,NATURAL,SLOW,REGULAR,FAST,STEP,CARDS,OUTFITS,FAILED,RELOAD,PHOTO,ALPHA_PHOTO,POSE_OPEN,POSE_WRITE,POSE_UNDO,TIMELINE,VMD_OPEN,DESK_TOGGLE,DESK_TOP,DESK_PASS,OUTLINE,RESET_LIGHT,UNLOCK=44,CLIP=50,STYLE=93,SLOT=100,FAILED_SLOT=1200,ITEM=2300 };
+    BACKGROUND,BRIGHTER,DIMMER,WIDER,NARROWER,KEEP,REPORT,RETRY,QUIT_APP,NATURAL,SLOW,REGULAR,FAST,STEP,CARDS,OUTFITS,FAILED,RELOAD,PHOTO,ALPHA_PHOTO,POSE_OPEN,POSE_WRITE,POSE_UNDO,TIMELINE,VMD_OPEN,DESK_TOGGLE,DESK_TOP,DESK_PASS,OUTLINE,RESET_LIGHT,LANGUAGE,VMD_TRAVEL,MARK_IN,MARK_OUT,MARK_CLEAR,PREVIOUS_FRAME,
+    UNLOCK,CLIP=UNLOCK+5,STYLE=CLIP+NATIVE_CLIPS+1,SLOT=STYLE+IDLE_STYLES,
+    FAILED_SLOT=SLOT+1100,ITEM=FAILED_SLOT+1100 };
 static void toggle_desktop(Viewer *v){
     if(v->desktop.hwnd){desktop_close(&v->desktop,&v->render);hint(v);}
     else if(v->active){
         status(v,desktop_open(&v->desktop,false)?UI(v,"左键拖动小窗   ·   主窗口 F8 关闭","Drag the companion to move it"):UI(v,"无法建立透明小窗","Could not open desktop companion"));
     }
 }
-enum { HOME=-20,LOOKS,PROPS,MOTIONS,STANDS,PACE,JOINTS,CAMERA,PHOTOS,DESK,OTHER_SLOTS };
-enum { LANGUAGE=49,VMD_TRAVEL=99 };
+enum { HOME=-20,LOOKS,PROPS,MOTIONS,STANDS,PACE,PLAYBACK,JOINTS,CAMERA,PHOTOS,DESK,OTHER_SLOTS };
 static void show_page(Viewer *v,int page){
     Menu *p=&v->menu;
     Motion *m=&v->motion;
@@ -517,11 +518,21 @@ static void show_page(Viewer *v,int page){
         ROW(FAST,"加速 1.5×","1.5× speed",m->speed==1.5f);
         ROW(VMD_OPEN,"打开 VMD 动作…","Open VMD…",m->external!=NULL);
         if(m->external)ROW(VMD_TRAVEL,"应用 VMD 位移","VMD translation",v->vmd.travel);
-        if(duration(v)>0)ROW(TIMELINE,"时间轴与循环","Timeline & loop",v->timeline);
-        ROW(STEP,"下一帧","Next frame",false);
+        if(duration(v)>0)LINK(PLAYBACK,"时间轴与循环","Timeline & loop");
         ROW(PAUSE,"暂停","Pause",m->paused);
         ROW(BLINK,"自动眨眼","Auto blink",m->blink);
         ROW(GAZE,"跟随视线","Follow pointer",m->tracking);
+        break;
+    }
+    case PLAYBACK:{
+        PAGE(MOTIONS,"时间轴与循环","Timeline & loop");
+        ROW(TIMELINE,"显示时间轴","Show timeline",v->timeline);
+        ROW(PAUSE,"暂停","Pause",m->paused);
+        ROW(PREVIOUS_FRAME,"上一帧","Previous frame",false);
+        ROW(STEP,"下一帧","Next frame",false);
+        ROW(MARK_IN,"设置起点","Set start",false);
+        ROW(MARK_OUT,"设置终点","Set end",false);
+        ROW(MARK_CLEAR,"清除区间","Clear loop",false);
         break;
     }
     case STANDS:{
@@ -622,7 +633,19 @@ static void command(Viewer *v,int id){
         break;
     }
     case TIMELINE:v->timeline=!v->timeline;hint(v);break;
-    case STEP:seek_motion(&v->active->actor,m,m->time+1.f/30);hint(v);break;
+    case PREVIOUS_FRAME:case STEP:
+        seek_motion(&v->active->actor,m,m->time+(id==STEP?1.f:-1.f)/30);hint(v);break;
+    case MARK_IN:case MARK_OUT:case MARK_CLEAR:{
+        float length=duration(v);
+        if(!(length>0))break;
+        float t=fmodf(m->time,length);
+        v->timeline=true;
+        if(id==MARK_CLEAR){m->loop_start=m->loop_end=0;hint(v);}
+        else if(id==MARK_IN){m->loop_start=t;m->loop_end=0;status(v,UI(v,"已设起点","Loop start set"));}
+        else if(t>m->loop_start+.03f){m->automatic=false;m->loop_end=t;status(v,UI(v,"区间循环已启用","Loop enabled"));}
+        else status(v,UI(v,"终点须在起点之后","End must be after start"));
+        break;
+    }
     case PAUSE:m->paused=!m->paused;hint(v);break;
     case BLINK:m->blink=!m->blink;break;
     case GAZE:m->tracking=!m->tracking;break;
@@ -692,7 +715,7 @@ static void event(Viewer *v,SDL_Event *e) {
             else if(id>0){
                 int page=v->menu.page,scroll=v->menu.scroll;
                 bool keep=id==LANGUAGE || id==BRIGHTER || id==DIMMER || id==WIDER || id==NARROWER ||
-                    id==OUTLINE || id==PHYSICS || id==GAZE || id==BLINK || id==STEP || id>=ITEM;
+                    id==OUTLINE || id==PHYSICS || id==GAZE || id==BLINK || id==STEP || id==PREVIOUS_FRAME || id>=ITEM;
                 if(!keep)menu_close(&v->menu,&v->render);
                 command(v,id);
                 if(keep){show_page(v,page);v->menu.scroll=scroll;v->menu.dirty=true;}
@@ -785,16 +808,10 @@ static void event(Viewer *v,SDL_Event *e) {
         else if(e->key.key==SDLK_F8)toggle_desktop(v);
         else if(e->key.key==SDLK_T && duration(v)>0){v->timeline=!v->timeline;hint(v);}
         else if(v->timeline && duration(v)>0 && (e->key.key==SDLK_I || e->key.key==SDLK_O || e->key.key==SDLK_C)){
-            Motion *m=&v->motion;
-            float t=fmodf(m->time,duration(v));
-            if(e->key.key==SDLK_C){m->loop_start=m->loop_end=0;hint(v);}
-            else if(e->key.key==SDLK_I){m->loop_start=t;m->loop_end=0;status(v,UI(v,"已设起点，拖到稍后位置按 O 设置终点","Loop start set"));}
-            else if(t>m->loop_start+.03f){m->automatic=false;m->loop_end=t;status(v,UI(v,"区间循环已启用   ·   C 清除","Loop enabled"));}
-            else status(v,UI(v,"终点须在起点之后","End must be after start"));
+            command(v,e->key.key==SDLK_C?MARK_CLEAR:e->key.key==SDLK_I?MARK_IN:MARK_OUT);
         }
         else if(v->active && (e->key.key==SDLK_RIGHT || e->key.key==SDLK_LEFT)){
-            seek_motion(&v->active->actor,&v->motion,v->motion.time+(e->key.key==SDLK_RIGHT?1.f:-1.f)/30);
-            hint(v);
+            command(v,e->key.key==SDLK_RIGHT?STEP:PREVIOUS_FRAME);
         }
         else if(e->key.key>=SDLK_1 && e->key.key<=SDLK_9)dress(v,e->key.key-SDLK_1);
         else if(e->key.key==SDLK_Z && (e->key.mod & SDL_KMOD_CTRL))restore_pose(v);
