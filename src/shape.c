@@ -47,6 +47,71 @@ static bool apply(Bone *b,const Shape *s,float value,const int flags[9],bool hei
     b->shaped=true;
     return true;
 }
+// Body curve names describe controls, not necessarily joints. Apply each
+// contribution in the local frame shared by the body and skinned garments.
+static int contribute(Actor *a,const char *name,int side,TRS d){
+    char joint[128];
+    snprintf(joint,sizeof(joint),"cf_%s_%c",name,side?'R':'L');
+    int k=bone(a,joint);
+    if(k<0 || k>=a->base)return 0;
+    Bone *b=a->bones+k;
+    b->shape.t=add(b->shape.t,d.t);
+    b->shape.r=qnorm(qmul(b->shape.r,d.r));
+    b->shape.s.x*=d.s.x;b->shape.s.y*=d.s.y;b->shape.s.z*=d.s.z;
+    b->shaped=true;
+    return 1;
+}
+static TRS reflected(TRS d){
+    d.t.x=-d.t.x;
+    d.r.y=-d.r.y;d.r.z=-d.r.z;
+    return d;
+}
+static int body_control(Actor *a,const char *key,TRS d){
+    int n=0;
+    for(int side=0;side<2;side++){
+        TRS q=side?reflected(d):d;
+        if(!strcmp(key,"bust01_size"))n+=contribute(a,"d_bust01",side,q);
+        else if(!strcmp(key,"bust02_size"))n+=contribute(a,"d_bust02",side,q);
+        else if(!strcmp(key,"bust03_size"))n+=contribute(a,"d_bust03",side,q);
+        else if(!strcmp(key,"bust01_shape1"))n+=contribute(a,"s_bust01",side,q);
+        else if(!strcmp(key,"bust02_shape1"))n+=contribute(a,"s_bust02",side,q);
+        else if(!strcmp(key,"bust03_shape1")){
+            q.s.z=1;
+            n+=contribute(a,"s_bust03",side,q);
+        }else if(!strcmp(key,"bust_tz")){
+            TRS reach=REST,width=REST,depth=REST;
+            reach.t.z=d.t.z;
+            n+=contribute(a,"d_bust02",side,reach);
+            reach.t.z*=.5f;
+            n+=contribute(a,"d_bust03",side,reach);
+            width.s=v(d.s.x,d.s.y,1);depth.s.z=d.s.z;
+            n+=contribute(a,"s_bust01",side,depth);
+            n+=contribute(a,"s_bust02",side,width);
+            n+=contribute(a,"s_bust03",side,width);
+        }else if(!strcmp(key,"bust_ty") || !strcmp(key,"bust_rx") ||
+                 !strcmp(key,"bust00_aid02_sz") || !strcmp(key,"bust00_aid03_sz"))
+            n+=contribute(a,"s_bust00",side,d);
+        else if(!strcmp(key,"bust_L_ry") || !strcmp(key,"bust_R_ry")){
+            if(key[5]=='L')n+=contribute(a,"s_bust00",side,(TRS){.t={0,0,d.t.z},.s=ONE,.r=IDQ});
+            if(key[5]==(side?'R':'L')){
+                q=d;q.t=ZERO;n+=contribute(a,"d_bust01",side,q);
+            }
+        }else if(!strcmp(key,side?"bust_R_tx":"bust_L_tx"))n+=contribute(a,"d_bust01",side,d);
+        else if(!strcmp(key,side?"arm_R_aid03":"arm_L_aid03"))n+=contribute(a,"s_arm01",side,d);
+        else if(!strcmp(key,side?"shoulder_R_aid03":"shoulder_L_aid03"))n+=contribute(a,"s_shoulder02",side,d);
+        else if(!strcmp(key,"shoulder")){
+            n+=contribute(a,"s_shoulder02",side,q);
+            q.t.x=0;q.s.x=1;
+            n+=contribute(a,"s_arm01",side,q);
+        }else if(!strcmp(key,"arm03_blend01") || !strcmp(key,"arm03_blend02"))
+            n+=contribute(a,"s_arm03",side,d);
+        else if(!strcmp(key,"farm02_blend01") || !strcmp(key,"farm02_blend03"))
+            n+=contribute(a,"s_forearm02",side,d);
+        else if(!strcmp(key,"farm03"))n+=contribute(a,"s_wrist",side,d);
+    }
+    return n;
+}
+
 static void mapping(Actor *a,Shape *curves,int count,Value sliders,char *text,bool head) {
     char *last=NULL;
     for(char *row=strtok_s(text,"\r\n",&last);row;row=strtok_s(NULL,"\r\n",&last)){
@@ -63,7 +128,13 @@ static void mapping(Actor *a,Shape *curves,int count,Value sliders,char *text,bo
         bool height=!strcmp(key,"cf_a_height");
         if(head)strcpy(base,key);
         else if(height)strcpy(base,"cf_n_height");
-        else if(!strcmp(key,"cf_a_shoulder"))strcpy(base,"cf_s_shoulder02");
+        else if(!strncmp(key,"cf_a_",5) && (strstr(key,"bust") || strstr(key,"shoulder") ||
+                strstr(key,"_aid03") || strstr(key,"_blend") || !strcmp(key,"cf_a_farm03"))){
+            Bone control={.shape=REST};
+            if(apply(&control,s,(float)slider.number,flags,false,false))
+                a->shape_rows+=body_control(a,key+5,control.shape);
+            continue;
+        }
         else if(!strcmp(key,"cf_a_farm01"))strcpy(base,"cf_s_forearm01");
         else if(!strncmp(key,"cf_a_",5))snprintf(base,sizeof(base),"cf_s_%s",key+5);
         else continue;
