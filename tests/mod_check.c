@@ -24,6 +24,34 @@ int main(int argc,char **argv) {
     Part part;
     assert(csv_match((Bytes){(void*)csv,sizeof(csv)-1},101,7,&part) && !strcmp(part.name,"test"));
     assert(!csv_match((Bytes){(void*)csv,sizeof(csv)-1},102,7,&part));
+    const char maps[]="105\n0\nx\nID,MainData,MainAB,MainTex,MainTexAB,ColorMaskTex,ColorMaskAB\n"
+        "7,item,a.unity3d,cloth,maps/b.unity3d,mask,maps/c.unity3d\n";
+    assert(csv_match((Bytes){(void*)maps,sizeof(maps)-1},105,7,&part));
+    assert(!strcmp(part.mask_ab,"maps/c.unity3d") && !strcmp(part.tex_ab,"maps/b.unity3d"));
+    Unity other={0};
+    void *allocation=NULL;
+    assert(!bundle_resource(&other,&allocation,NULL,".", "a/../foo.unity3d"));
+    if(argc==3 && !strcmp(argv[1],"resources")){
+        Catalog c={0};
+        assert(catalog_load(&c,argv[2]));
+        int explicit_maps=0,mask_maps=0,cross=0,loose=0;
+        for(int i=0;i<c.count;i++){
+            const Part *q=c.parts+i;
+            explicit_maps+=*q->tex_ab && strcmp(q->tex_ab,"0") && SDL_strcasecmp(q->tex_ab,q->ab);
+            mask_maps+=*q->mask_ab && strcmp(q->mask_ab,"0") && SDL_strcasecmp(q->mask_ab,q->ab);
+            if(q->category!=408 || cross)continue;
+            strcpy(part.tex_ab,q->ab);strcpy(part.texture,q->name);
+            Image img={0};
+            if(named_texture(&img,&other,NULL,argv[2],&part,false,&cross,&loose)){
+                assert(img.w>0 && img.h>0 && cross==1 && !loose);
+                printf("split list test read %dx%d from separate game bundle\n",img.w,img.h);
+            }
+            free(img.pixels);
+        }
+        printf("catalog across bundles: texture=%d mask=%d\n",explicit_maps,mask_maps);
+        catalog_free(&c);
+        return cross==1?0:1;
+    }
     Reference row={.cat=105,.slot=2,.local=200,.property="outfit6.ChaFileClothes.ClothesTop"};
     Redirects refs={&row,1};
     assert(!redirect(&refs,105,2,0,-1) && redirect(&refs,105,200,6,-1));

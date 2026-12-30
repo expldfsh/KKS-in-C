@@ -97,6 +97,7 @@ typedef struct {
     Card *card;
     Actor *a;
     ModIndex index;
+    Mounted *mount;
     Redirects redirects,trial;
     int accessory,clothing,hair;
     Editor editor,trial_editor;
@@ -149,8 +150,10 @@ static void material(Build *ctx,Unity *u,Surface *s,Object *renderer,Value spec,
             unity_close(&source);
         }
     }else if(s->kind==CLOTH || s->kind==FACE){
-        if(part && *part->texture)texture_read(&s->tex,u,find_object(u,28,part->texture));
-        if(part && *part->mask)texture_read(&s->mask,u,find_object(u,28,part->mask));
+        if(part){
+            named_texture(&s->tex,u,ctx->mount,ctx->root,part,false,&ctx->a->cross_maps,&ctx->a->loose);
+            named_texture(&s->mask,u,ctx->mount,ctx->root,part,true,&ctx->a->cross_maps,&ctx->a->loose);
+        }
     }
     if(s->kind==HAIR || s->kind==CLOTH || s->kind==ACCESSORY){
         if(!s->tex.pixels)texture_read(&s->tex,u,material_map(u,renderer,"_MainTex"));
@@ -255,7 +258,9 @@ static bool piece(Build *ctx,int cat,int id,int style,int parent,Value spec) {
         bool ok=mount_part(&m,&ctx->index,ref);
         if(!strcmp(m.part.name,"p_dummy")){unmount_part(&m);return false;}
         if(m.matches>1)ctx->a->conflicts++;
+        ctx->mount=&m;
         int count=ok?attach(ctx,&m.unity,m.part.name,style,parent,spec,&m.part):0;
+        ctx->mount=NULL;
         if(!count)missing(ctx->a,cat,ref->slot,ref->guid,m.issue);
         unmount_part(&m);
         if(count){ctx->a->custom++;return true;}

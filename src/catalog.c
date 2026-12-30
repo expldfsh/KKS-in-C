@@ -38,6 +38,7 @@ static void read_table(Catalog *c,Bytes src) {
             if(eq(key,"MainTex"))copy_text(p.texture,sizeof(p.texture),value);
             if(eq(key,"ColorMaskTex"))copy_text(p.mask,sizeof(p.mask),value);
             if(eq(key,"MainTexAB"))copy_text(p.tex_ab,sizeof(p.tex_ab),value);
+            if(eq(key,"ColorMaskAB") || eq(key,"ColorMaskTexAB"))copy_text(p.mask_ab,sizeof(p.mask_ab),value);
             if(eq(key,"Parent"))copy_text(p.parent,sizeof(p.parent),value);
         }
         if(!safe_path(p.ab) || !p.name[0] || c->count>=65536)continue;

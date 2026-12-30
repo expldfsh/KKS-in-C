@@ -100,6 +100,10 @@ bool csv_match(Bytes csv,int cat,int id,Part *out) {
         SDL_strlcpy(p.texture,cell(keys,data,n,"MainTex"),sizeof(p.texture));
         SDL_strlcpy(p.mask,cell(keys,data,n,"ColorMaskTex"),sizeof(p.mask));
         SDL_strlcpy(p.tex_ab,cell(keys,data,n,"MainTexAB"),sizeof(p.tex_ab));
+        const char *mask_ab=cell(keys,data,n,"ColorMaskAB");
+        if(!*mask_ab)mask_ab=cell(keys,data,n,"ColorMaskTexAB");
+        if(strlen(mask_ab)>=sizeof(p.mask_ab) || strlen(cell(keys,data,n,"MainTexAB"))>=sizeof(p.tex_ab))break;
+        strcpy(p.mask_ab,mask_ab);
         SDL_strlcpy(p.parent,cell(keys,data,n,"Parent"),sizeof(p.parent));
         *out=p;ok=true;
         break;
@@ -164,4 +168,42 @@ bool mount_part(Mounted *m,const ModIndex *index,const Reference *ref){
     if(!unity_read(&m->unity,file))return false;
     m->issue="对象或网格不支持";
     return true;
+}
+
+bool bundle_resource(Unity *u,void **allocation,Mounted *m,const char *root,const char *ab){
+    *allocation=NULL;
+    if(!safe_path(ab) || strlen(ab)>=160)return false;
+    if(m && m->archive.file.file){
+        char path[180];
+        snprintf(path,sizeof(path),"abdata/%s",ab);
+        int n=mz_zip_reader_locate_file(&m->archive.zip,path,NULL,0);
+        if(n>=0){
+            Bytes data=archive_read(&m->archive,n,512u<<20,allocation);
+            if(data.p && unity_read(u,data))return true;
+            mz_free(*allocation);*allocation=NULL;
+            return false;
+        }
+    }
+    return root && open_resource(u,root,ab);
+}
+bool named_texture(Image *img,Unity *u,Mounted *m,const char *root,const Part *part,
+                   bool mask,int *cross,int *loose){
+    const char *name=mask?part->mask:part->texture;
+    const char *ab=mask?part->mask_ab:part->tex_ab;
+    if(!*name || !strcmp(name,"0") || img->pixels)return false;
+    if(!*ab || !strcmp(ab,"0"))ab=part->ab;
+    bool external=SDL_strcasecmp(ab,part->ab)!=0;
+    if(m && mounted_png(m,img,ab,name)){
+        (*loose)++;*cross+=external;return true;
+    }
+    if(external){
+        Unity other;
+        void *allocation;
+        if(bundle_resource(&other,&allocation,m,root,ab)){
+            bool ok=texture_read(img,&other,find_object(&other,28,name));
+            unity_close(&other);mz_free(allocation);
+            if(ok){(*cross)++;return true;}
+        }
+    }
+    return texture_read(img,u,find_object(u,28,name));
 }
