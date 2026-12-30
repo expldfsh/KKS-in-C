@@ -79,11 +79,11 @@ static bool join(Actor *a,Prefab *p,int parent,bool shared,int *map,int kind){
 // Classify standalone state tokens only. The b in n_top_blouse is part
 // of a garment name. Common nodes outside A/B/C are shared by all states.
 static int branch(const char *name){
-    const char *prefix[]={"n_top_","n_bot_"};
-    for(int i=0;i<2;i++){
+    const char *prefix[]={"n_top_","n_bot_","n_panst_","n_bra_","n_shorts_"};
+    for(int i=0;i<SDL_arraysize(prefix);i++){
         const char *s=strstr(name,prefix[i]);
         if(!s || (s!=name && s[-1]!='_'))continue;
-        s+=6;
+        s+=strlen(prefix[i]);
         if(*s<'a' || *s>'c')continue;
         if(!s[1] || s[1]=='_' || s[1]=='.' || s[1]==' ')return *s-'a'+1;
     }
