@@ -88,7 +88,20 @@ static void menu_test(Viewer *v){
         }
         printf("left wink: relative eye scales %.3f %.3f\n",scale[0],scale[1]);
         assert(scale[0]>.5f && scale[1]>.5f);
-        assert(a->eyelids[0]==1 && a->eyelids[1]==0 && a->blink_meshes>=5);
+        assert(a->eyelids[0]==1 && a->eyelids[1]==0 && a->blink_meshes>0);
+        // Combined heads have fewer renderers. Check both sets of actual
+        // lid deltas instead of counting face, lashes and brows as meshes.
+        int moved[2]={0};
+        for(int i=0;i<a->ns;i++){
+            const Surface *s=a->surfaces+i;
+            if(s->kind!=FACE && s->kind!=EYELINE)continue;
+            for(int j=0;j<s->mesh.nv;j++){
+                const Vertex *p=s->mesh.vertices+j;
+                if(len(p->blink)>.00001f)moved[p->pos.x>=0]++;
+            }
+        }
+        printf("lid vertices %d/%d in %d expression meshes\n",moved[0],moved[1],a->blink_meshes);
+        assert(moved[0] && moved[1]);
         restore_pose(v);assert(v->motion.eyes==EYES_MOTION);
         open_menu(v,25,35);menu_choose(v,MOTIONS);menu_choose(v,STANDS);
         assert(v->menu.count==STAND_COUNT && v->menu.visible<v->menu.count);
