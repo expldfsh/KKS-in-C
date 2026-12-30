@@ -182,9 +182,10 @@ bool assemble(Actor *a,const char *root,const Catalog *db,Card *card,int slot,Ou
     bool face=false;
     for(int i=0;i<a->ns;i++)face|=a->surfaces[i].kind==FACE;
     if(!face)return false;
+    int crown=bone(a,"cf_J_FaceUp_ty");
     for(int i=0;i<4;i++){
         int id=piece_id(card->hair,i);
-        if(id>=0)piece(&ctx,101+i,id,HAIR,head,item(card->hair,i));
+        if(id>=0)piece(&ctx,101+i,id,HAIR,crown>=0?crown:head,item(card->hair,i));
     }
     // Do not publish incomplete outfits. A missing outer layer keeps the previous actor.
     for(int i=0;i<9;i++){

@@ -19,9 +19,16 @@ float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
     float3 tone=lerp(float3(.79,.73,.81),float3(1,.99,.98),shade);
     if(kind==0){
         // Neutral lining under outer garments until all body masks are resolved.
-        if(bind.y>-.32 && bind.y<.244 && abs(bind.x)<.146)albedo=float3(.18,.19,.23);
+        if(bind.y>-.243 && bind.y<.235 && abs(bind.x)<.155)albedo=float3(.18,.19,.23);
     }else if(kind==1){
         albedo*=lerp(1,t.rgb,.65);
+        // Delicate seam around the neutral lip opening in head bind space.
+        if(bind.z>.076){
+            float mouth=abs(bind.y-.0102-12*bind.x*bind.x);
+            float lip=(1-smoothstep(.00032,.0012,mouth))*(1-smoothstep(.009,.013,abs(bind.x)));
+            float nose=1-smoothstep(.00055,.0016,length(float2(bind.x+.001,bind.y-.038)));
+            albedo=lerp(albedo,float3(.38,.18,.16),max(lip,nose*.7));
+        }
         tone=lerp(float3(.93,.83,.85),1,smoothstep(-.65,-.05,light));
     }else if(kind==2){
         if(trim.w>0)clip(m.a-.38);
@@ -38,12 +45,12 @@ float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
         albedo*=max(t.rgb,.3);
         tone=1;
     }else if(kind==6){
-        float2 q=(uv-.5)*float2(1.55,1.35);
+        float2 q=(uv-.5)*float2(1.10,1.32);
         float4 iris=baseMap.Sample(tex,q+.5);
         clip(.49-max(abs(q.x),abs(q.y)));
         clip(iris.a-.45);
         albedo*=iris.rgb;
-        albedo+=.85*(length(q-float2(-.13,.15))<.057);
+        albedo+=.85*(length(q-float2(-.13,.105))<.057);
         tone=1;
     }else if(kind==5)tone=1;
     float rim=.07*(1-facing)*(kind<=3);
