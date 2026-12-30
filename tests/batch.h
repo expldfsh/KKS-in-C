@@ -91,6 +91,7 @@ static int batch(const char *root,const char *dir,int per_group,bool all,FramePr
             int slot=all?j:card.initial;
             max_acc=SDL_max(max_acc,(int)card.slots[slot].accessories.count);
             stats->slots++;total++;
+            if(trace){printf("assemble=%d/%d/%d\n",i,group,slot);fflush(stdout);}
             bool ok=assemble(&a,root,&db,&card,slot,NULL);
             if(trace)trace_outfit(i,group,slot,&card,&a,ok);
             if(ok){
@@ -106,6 +107,10 @@ static int batch(const char *root,const char *dir,int per_group,bool all,FramePr
                     V3 wrist=position(&a,m.grip[0].end);
                     if(m.grip[0].end>=0 && len(wrist)>.1f && len(wrist)<5)stats->motion++;
                 }
+                if(trace){
+                    printf("sampled=%d/%d/%d tracks=%d\n",i,group,slot,c.matched);
+                    fflush(stdout);
+                }
                 if(geometry){
                     checked++;
                     if(!inspect_bounds(&a,i,slot))issues++;
@@ -118,6 +123,7 @@ static int batch(const char *root,const char *dir,int per_group,bool all,FramePr
             }else if(a.failure==BAD_HEAD)stats->head++;
             else stats->other++;
             actor_free(&a);
+            if(trace){printf("released=%d/%d/%d\n",i,group,slot);fflush(stdout);}
         }
 done:
         card_free(&card);source_close(&s);

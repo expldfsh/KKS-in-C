@@ -73,14 +73,19 @@ static bool visible_views(Render *r,Actor *a,bool portrait,const char *tag){
         if(!ok)break;
         int visible=0;
         for(int i=3;i<W*H*4;i+=4)visible+=pixels[i]>0;
-        if(SDL_getenv("KKS_BATCH_TRACE"))printf("%s=%d visible=%d\n",tag,angle,visible);
+        if(SDL_getenv("KKS_BATCH_TRACE")){
+            printf("%s=%d visible=%d\n",tag,angle,visible);
+            fflush(stdout);
+        }
         ok=visible>W*H/100 && visible<W*H-W*H/100;
     }
     free(pixels);return ok;
 }
 static bool visible_frame(void *state,Actor *a){
     Render *r=state;
+    if(SDL_getenv("KKS_BATCH_TRACE")){puts("upload=begin");fflush(stdout);}
     if(!render_model(r,a))return false;
+    if(SDL_getenv("KKS_BATCH_TRACE")){printf("uploaded=%d\n",r->model.upload_batches);fflush(stdout);}
     const char *mode=SDL_getenv("KKS_TEST_PORTRAIT");
     if(mode && !strcmp(mode,"both") && !visible_views(r,a,false,"body"))return false;
     return visible_views(r,a,mode!=NULL,"view");
