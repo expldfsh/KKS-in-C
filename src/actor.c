@@ -353,6 +353,14 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
     // shader edit. Keep the accessory slot, tint and visibility semantics.
     if(style==ACCESSORY && !strncmp(j->name,"cf_hair_",8) && s->mask.pixels)
         s->shader=SHADER_HAIR;
+    if(style==FACE_DETAIL && mat){
+        Unity *shader_owner=NULL;
+        Object *shader=linked_object(ctx->mount,owner,field(fields(owner,mat),"m_Shader"),&shader_owner);
+        if(shader){
+            Bytes name=string(field(field(fields(shader_owner,shader),"m_ParsedForm"),"m_Name"));
+            if(shader_kind(name)==SHADER_ALPHA)s->shader=SHADER_ALPHA;
+        }
+    }
     bool show=editor_apply(active_editor,a,s,material_name,type,slot);
     // Additional draws require independent artwork. A plain material
     // clone, an unsupported effect or a failed texture must not obscure
@@ -362,7 +370,7 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
     bool decal=kind==ACCESSORY && !s->edited && !s->lens &&
         !s->tex.pixels && (m.ni<=12 || !SDL_strcasecmp(s->name,"O_nosetama"));
     if(!show || s->opacity<=0)ctx->filtered++;
-    if(!show || decal || s->opacity<=0 || ((style==NOSE || style==EYESHADE || style==FACE_DETAIL) && !s->tex.pixels)){
+    if(!show || decal || s->opacity<=0 || ((style==NOSE || style==EYESHADE || (style==FACE_DETAIL && blended(s))) && !s->tex.pixels)){
         for(int k=0;k<MAP_COUNT;k++)release_map(a,surface_map(s,k));
         mesh_free(&s->mesh);a->ns--;
         if(decal && show && s->opacity>0)missing(a,part?part->category:0,part?part->id:0,ctx->part_guid,"缺失贴花纹理");

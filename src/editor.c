@@ -112,7 +112,10 @@ static bool property(Surface *s,Bytes key,Value value){
     else if(eq(key,"rimV"))s->rim=clampf(x*.07f,0,.24f);
     else if(eq(key,"LineWidthS"))s->outline=clampf(x,0,3);
     else if(eq(key,"Cutoff"))s->cutoff=clampf(x,0,1);
-    else if(eq(key,"alpha") && (s->kind==FACE_DETAIL || s->kind==ACCESSORY || s->kind==HAIR || s->kind==CLOTH))
+    // A saved property can outlive a shader change. In particular the
+    // opaque skin shader has no alpha slider, even on cloned materials.
+    else if(eq(key,"alpha") && ((s->kind==FACE_DETAIL && blended(s)) ||
+            s->kind==ACCESSORY || s->kind==HAIR || s->kind==CLOTH))
         s->opacity=clampf(x,0,1);
     else return false;
     return true;
