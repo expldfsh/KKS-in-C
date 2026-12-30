@@ -131,6 +131,7 @@ void reset_dynamics(Actor *a){
         Bone *b=a->bones+i;
         b->swing=b->velocity=ZERO;
         b->anchored=false;
+        b->particle=(Particle){0};
     }
 }
 static V3 capsule_delta(V3 p,V3 start,V3 end){
@@ -162,25 +163,117 @@ static V3 body_contact(Actor *a,Motion *m,V3 rest,V3 trial,float size){
     }
     return trial;
 }
-// Solve around the animated link, with roots anchored to their prefab.
-// Re-evaluate from the sampled pose each frame so branches cannot accumulate
-// length or feed their last simulated position back into their own inertia.
+// Simulate the positions of the prefab hierarchy before writing any rotations.
+// The animated link vector stays fixed for the entire pass. In particular,
+// bending a parent must not bend the child's elastic target a second time.
+static V3 constrain(V3 p,V3 start,V3 link,Spring s){
+    V3 goal=add(start,link),d=sub(p,goal);
+    float limit=2*len(link)*(1-s.stiffness)*s.weight;
+    if(len(d)>limit)p=add(goal,mul(unit(d),limit));
+    return p;
+}
+static void predict(Particle *p,V3 start,V3 link,V3 movement,V3 force,Spring s,bool integrate){
+    if(integrate){
+        V3 velocity=mul(sub(p->at,p->previous),1-s.damping);
+        p->previous=add(p->at,mul(movement,s.inertia));
+        p->at=add(p->previous,add(velocity,force));
+        p->at=lerp(p->at,add(start,link),s.elasticity);
+    }else{
+        p->at=add(p->at,movement);
+        p->previous=add(p->previous,movement);
+    }
+    p->at=constrain(p->at,start,link,s);
+}
+static V3 fixed_length(V3 start,V3 link,V3 p){
+    V3 d=sub(p,start);
+    float n=len(d);
+    return add(start,n>1e-8f?mul(d,len(link)/n):link);
+}
+static void update_particles(Actor *a,Motion *m,float dt){
+    int loops=1;
+    for(int i=0;i<a->nb;i++){
+        Bone *b=a->bones+i;
+        Spring s=b->spring;
+        if(!b->dynamic || !s.authored)continue;
+        Particle *p=&b->particle;
+        V3 at=position(a,i);
+        if(!p->ready){
+            p->ready=true;
+            p->at=p->previous=at;
+            p->owner=position(a,s.owner);
+            p->local_gravity=dir(inverse(b->world),s.gravity);
+        }
+        if(!s.root)continue;
+        V3 owner=position(a,s.owner);
+        p->movement=sub(owner,p->owner);
+        p->owner=owner;
+        p->at=at;
+        V3 down=unit(s.gravity);
+        V3 local=dir(b->world,p->local_gravity);
+        V3 gravity=sub(s.gravity,mul(down,fmaxf(0,dot(local,down))));
+        p->scale=len(column(a->bones[s.owner].world,0));
+        p->force=mul(add(s.force,gravity),p->scale);
+        p->steps=0;
+        if(!m->paused && !m->pose && dt>0){
+            if(s.rate==0)p->steps=1;
+            else{
+                p->elapsed+=dt*s.rate;
+                p->steps=(int)fminf(3,p->elapsed);
+                p->elapsed=p->steps==3?0:p->elapsed-p->steps;
+            }
+        }
+        if(p->steps>loops)loops=p->steps;
+    }
+    for(int step=0;step<loops;step++)for(int i=0;i<a->nb;i++){
+        Bone *b=a->bones+i;
+        Spring s=b->spring;
+        if(!b->dynamic || !s.authored || s.root || b->parent<0)continue;
+        Bone *parent=a->bones+b->parent;
+        if(parent->spring.chain!=s.chain || !parent->particle.ready)continue;
+        Particle *root=&a->bones[s.chain].particle,*p=&b->particle;
+        if(step && step>=root->steps)continue;
+        V3 start=parent->particle.at,rest=position(a,i);
+        V3 link=sub(rest,position(a,b->parent));
+        predict(p,start,link,step?ZERO:root->movement,root->force,s,root->steps>0);
+        if(root->steps){
+            if(s.contacts)p->at=body_contact(a,m,rest,p->at,s.radius*root->scale);
+            if(s.axis>=1 && s.axis<=3){
+                V3 normal=unit(column(parent->world,s.axis-1));
+                p->at=add(start,perpendicular(sub(p->at,start),normal));
+            }
+        }
+        p->at=fixed_length(start,link,p->at);
+    }
+    // Apply one world-space endpoint per joint. Rotate the parent only
+    // when it has a single child, never pivot a whole fork toward one tip.
+    for(int i=0;i<a->nb;i++){
+        Bone *b=a->bones+i;
+        if(!b->particle.ready)continue;
+        Mat parent=b->parent>=0?a->bones[b->parent].world:identity();
+        if(!b->spring.root){
+            V3 local=point(inverse(parent),b->particle.at);
+            if(len(local)<10)b->pose.t=local;
+        }
+        if(b->children==1 && i+1<a->nb){
+            Bone *child=b+1;
+            if(child->parent==i && child->particle.ready && child->spring.chain==b->spring.chain){
+                V3 target=dir(inverse(parent),sub(child->particle.at,b->particle.at));
+                V3 original=dir(transform(b->pose),child->pose.t);
+                if(len(original)>1e-6f && len(target)>1e-6f)
+                    b->pose.r=qnorm(qmul(between(original,target),b->pose.r));
+            }
+        }
+        b->world=mm(parent,transform(b->pose));
+    }
+    world_pose(a);
+}
+// Manual brushing remains additive. Unauthored fallback links respond
+// to limb contact and motion, without applying extra wind to authored hair.
 static void dynamics(Actor *a,Motion *m,float dt) {
     m->step+=dt;
     int steps=(int)(m->step*60.f);
     m->step-=steps/60.f;
-    // Estimate the supported length along a strand from tip to root.
-    // Elastic return absorbs part of the load at each joint. Use the
-    // longest active branch at a fork so density does not grow with LOD.
-    for(int i=0;i<a->nb;i++)a->bones[i].loaded_length=0;
-    for(int i=a->nb-1;i>=0;i--){
-        Bone *b=a->bones+i;
-        if(!mobile(b) || !b->spring.authored || len(b->spring.force)==0)continue;
-        Bone *parent=a->bones+b->parent;
-        b->loaded_length+=len(sub(position(a,i),position(a,b->parent)));
-        if(!parent->spring.root && parent->spring.owner==b->spring.owner)
-            parent->loaded_length=fmaxf(parent->loaded_length,b->loaded_length*(1-b->spring.elasticity));
-    }
+    update_particles(a,m,dt);
     for(int i=0;i<a->nb;i++){
         Bone *b=a->bones+i;
         if(!mobile(b))continue;
@@ -191,22 +284,9 @@ static void dynamics(Actor *a,Motion *m,float dt) {
         V3 along=unit(link);
         float spring=s.authored?2.f+2.8f*s.elasticity+1.4f*s.stiffness:2.8f;
         float retention=s.authored?.86f-.23f*s.damping:.82f;
-        // DynamicBone force is a displacement in component units per
-        // step. Estimate the equilibrium of the elastic return, then
-        // project it perpendicular to this link to preserve its length.
-        V3 load=ZERO;
-        if(s.authored && len(s.force)>0 && s.owner>=0 && s.owner<a->nb){
-            float scale=len(column(a->bones[s.owner].world,0));
-            float pull=fmaxf(.05f,s.elasticity);
-            float span=clampf(b->loaded_length/length,1,4);
-            V3 offset=mul(s.force,scale*span*(1-pull)/pull);
-            load=cross(along,unit(add(link,offset)));
-            float limit=fminf(.18f,1-s.stiffness);
-            if(len(load)>limit)load=mul(unit(load),limit);
-        }
         V3 goal=ZERO;
         // Collide with the wrist and forearm capsules, not just the hand point.
-        for(int h=0;h<2;h++){
+        if(!s.authored)for(int h=0;h<2;h++){
             Grip *g=m->grip+h;
             if(g->end<0 || g->mid<0)continue;
             V3 start=position(a,g->mid),arm=sub(position(a,g->end),start);
@@ -225,17 +305,12 @@ static void dynamics(Actor *a,Motion *m,float dt) {
         // socket and IK edits while paused both contribute to the inertial lag.
         V3 delta=sub(p,b->anchor),impulse=ZERO;
         if(steps){
-            if(b->anchored && len(delta)<.09f)
+            if(!s.authored && b->anchored && len(delta)<.09f)
                 impulse=mul(cross(along,delta),-6.f*(1-s.inertia)/(steps*fmaxf(length,.06f)));
             b->anchor=p;b->anchored=true;
         }
         for(int step=0;step<steps;step++){
             V3 target=goal;
-            if(!m->paused && !m->pose && i!=m->strand){
-                float t=m->clock-m->step-(steps-1-step)/60.f;
-                float air=(.011f*sinf(1.57f*t+p.y*2)+.006f*sinf(2.39f*t+p.x*5))*(1-s.stiffness);
-                target=add(add(target,load),cross(along,v(air,0,air*.35f)));
-            }
             b->velocity=add(b->velocity,impulse);
             b->velocity=mul(sub(b->velocity,mul(sub(b->swing,target),spring)),retention);
             if(s.axis>=1 && s.axis<=3)b->velocity=mul(lock,dot(b->velocity,lock));

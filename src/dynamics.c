@@ -28,6 +28,7 @@ static void assign_chain(Actor *a,Prefab *p,int *map,int root,Spring param,Array
         if(skip){i=end_of_chain(p,i)-1;continue;}
         b->spring=param;
         b->spring.root=i==root;
+        b->spring.chain=map[root];
         b->dynamic=param.weight>0;
     }
 }
@@ -46,6 +47,11 @@ void read_dynamics(Actor *a,Prefab *p,int *map,Value edits,int outfit,int access
                 .damping=scalar(f,"m_Damping",.2f),.elasticity=scalar(f,"m_Elasticity",.1f),
                 .stiffness=scalar(f,"m_Stiffness",.1f),.inertia=scalar(f,"m_Inert",0),
                 .radius=scalar(f,"m_Radius",0),.axis=number(field(f,"m_FreezeAxis"))};
+            Field rate=field(f,"m_UpdateRate");
+            param.rate=rate.node && real(rate)>=0 && real(rate)<=240?real(rate):60;
+            V3 gravity=ZERO;
+            if(load_raw(field(f,"m_Gravity"),&gravity,sizeof(gravity)) && len(gravity)<1)
+                param.gravity=gravity;
             V3 force=ZERO;
             if(load_raw(field(f,"m_Force"),&force,sizeof(force)) && len(force)<1)
                 param.force=force;
@@ -66,7 +72,7 @@ void read_dynamics(Actor *a,Prefab *p,int *map,Value edits,int outfit,int access
         }
         if(root<0){a->ignored++;continue;}
         Spring param=a->bones[map[root]].spring;
-        if(!param.authored)param=(Spring){.authored=true,.damping=.2f,.elasticity=.1f,.stiffness=.1f,.weight=1};
+        if(!param.authored)param=(Spring){.authored=true,.rate=60,.owner=map[0],.damping=.2f,.elasticity=.1f,.stiffness=.1f,.weight=1};
         param.damping=edited_value(row,"Damping",param.damping);
         param.elasticity=edited_value(row,"Elasticity",param.elasticity);
         param.stiffness=edited_value(row,"Stiffness",param.stiffness);

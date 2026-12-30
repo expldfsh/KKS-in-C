@@ -195,7 +195,8 @@ int main(int argc,char **argv){
             for(int i=0;i<a.nb;i++){
                 const Bone *b=a.bones+i;
                 active+=b->weighted && b->dynamic && !b->spring.root;
-                moved+=len(b->swing)>1e-5f;
+                moved+=len(b->swing)>1e-5f || (b->weighted && b->particle.ready && !b->spring.root &&
+                    len(sub(b->pose.t,b->rest.t))>1e-5f);
             }
             printf("settled links=%d moved=%d\n",active,moved);
         }

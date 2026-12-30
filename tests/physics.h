@@ -24,6 +24,42 @@ static float mesh_travel(const Actor *a,V3 *rest,bool save){
     assert(count==a->nv);
     return peak;
 }
+// World-space particles must not widen a resting garment. Unweighted
+// intermediate transforms still constrain the skinned leaf.
+static void particle_test(void){
+    Bone bones[3]={0};
+    Actor a={.bones=bones,.nb=3};
+    for(int i=0;i<3;i++){
+        Bone *b=bones+i;
+        b->rest=REST;
+        b->rest.t=i?v(0,-.1f,0):ZERO;
+        b->parent=i-1;b->children=i<2;
+        b->dynamic=true;b->weighted=i==2;
+        b->spring=(Spring){.authored=true,.root=i==0,.weight=1,.rate=60,.axis=3,
+            .elasticity=.2f,.damping=.25f,.stiffness=.3f};
+    }
+    Motion m=motion_start(&a);
+    for(int i=0;i<120;i++)motion_update(&a,&m,NULL,1.f/60);
+    assert(len(sub(position(&a,2),v(0,-.2f,0)))<1e-6f);
+    V3 target=ZERO;
+    for(int hz=30;hz<=120;hz*=2){
+        reset_dynamics(&a);
+        bones[0].spring.force=v(.005f,0,.01f);
+        for(int i=0;i<hz;i++)motion_update(&a,&m,NULL,1.f/hz);
+        for(int j=1;j<3;j++){
+            V3 link=sub(position(&a,j),position(&a,j-1));
+            assert(fabsf(len(link)-.1f)<1e-5f && fabsf(link.z)<1e-6f);
+            assert(len(sub(position(&a,j),bones[j].particle.at))<1e-5f);
+        }
+        if(hz==30)target=position(&a,2);
+        assert(target.x>.01f && len(sub(target,position(&a,2)))<1e-5f);
+    }
+    reset_dynamics(&a);
+    assert(!bones[1].particle.ready);
+    bones[0].spring.force=ZERO;
+    motion_update(&a,&m,NULL,0);
+    assert(len(sub(position(&a,2),v(0,-.2f,0)))<1e-6f);
+}
 static int physics_test(const char *root,const char *path,int slot){
     Loader loader={0};
     assert(request(&loader,root,path,slot,NULL));

@@ -201,6 +201,7 @@ int main(int argc, char **argv) {
     }
     assert(fabsf(face_open(.92f,1)-.92f)<1e-6f && face_open(1,1)==1);
     assert(fabsf(face_open(.83f,.5f)-.41f)<1e-6f && face_open(.92f,0)==0);
+    particle_test();
     Vmd wink_motion={.eye_keys=2,.duration=1};
     wink_motion.eyelids[1]=(VmdChannel){.count=2,.keys=wink_keys};
     assert(fabsf(vmd_eye(&wink_motion,.25f,false)-.5f)<1e-5f && vmd_eye(&wink_motion,.25f,true)==0);

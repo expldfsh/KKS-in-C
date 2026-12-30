@@ -67,6 +67,7 @@ static bool join(Actor *a,Prefab *p,int parent,bool shared,int *map,int kind){
         *b=(Bone){.parent=i?map[j->parent]:parent,.pose=j->rest,.rest=j->rest,.shape=REST};
         strcpy(b->name,j->name);
         if(b->parent>=0){
+            a->bones[b->parent].children++;
             uint32_t hash=a->bones[b->parent].path;
             if(hash)hash=(uint32_t)mz_crc32(hash,(void*)"/",1);
             b->path=(uint32_t)mz_crc32(hash,(void*)b->name,strlen(b->name));

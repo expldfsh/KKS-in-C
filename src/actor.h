@@ -8,15 +8,24 @@ typedef enum { SHADER_BASE, SHADER_HAIR, SHADER_ALPHA, SHADER_IBL_ALPHA, SHADER_
 enum { BODY, FACE, HAIR, CLOTH, EYELINE, WHITE, IRIS, BROW, ACCESSORY, NOSE, EYESHADE };
 typedef struct {
     float damping,elasticity,stiffness,inertia,weight,radius;
-    int axis,owner;
+    int axis,owner,chain;
+    float rate;
     bool authored,root,contacts;
-    V3 force;
+    V3 force,gravity;
 } Spring;
+typedef struct {
+    V3 at,previous,owner,movement,local_gravity,force;
+    float elapsed,scale;
+    int steps;
+    bool ready;
+} Particle;
 typedef struct {
     char name[128];
     int parent;
     TRS rest,pose,adjust,shape,previous;
-    float length,loaded_length;
+    float length;
+    int children;
+    Particle particle;
     bool modified,shaped;
     Mat world;
     uint32_t path;
