@@ -16,6 +16,9 @@ _Static_assert(sizeof(StoredPose)==164,"Unexpected pose layout");
 bool pose_save(const char *path,const Actor *a,const Motion *m){
     if(m->external)return false;
     StoredPose p={"KKSCPS1",m->current,m->time,m->blink};
+    // KKSCPS1 reserved wire ID 4 for procedural idle.
+    if(m->current==NATIVE_CLIPS)p.clip=4;
+    else if(m->current>=4)p.clip++;
     V3 root=position(a,0);
     for(int i=0;i<5;i++){
         const Grip *g=m->grip+i;
@@ -34,8 +37,10 @@ bool pose_read(Bytes bytes,const Actor *a,const Clip *clips,Motion *m){
     if(!bytes.p || bytes.n!=sizeof(p))return false;
     memcpy(&p,bytes.p,sizeof(p));
     if(memcmp(p.magic,"KKSCPS1",8) || p.crc!=mz_crc32(0,bytes.p,bytes.n-4) ||
-       p.clip>NATIVE_CLIPS || (p.clip<NATIVE_CLIPS && !clips[p.clip].tracks) ||
-       !(p.time>=0 && p.time<604800) || p.blink>1)return false;
+       p.clip>NATIVE_CLIPS || !(p.time>=0 && p.time<604800) || p.blink>1)return false;
+    if(p.clip==4)p.clip=NATIVE_CLIPS;
+    else if(p.clip>4)p.clip--;
+    if(p.clip<NATIVE_CLIPS && !clips[p.clip].tracks)return false;
     Motion next=*m;
     next.external=NULL;next.loop_start=next.loop_end=0;
     next.paused=next.pose=true;next.automatic=false;next.transition=0;

@@ -14,6 +14,19 @@ static int load_test(const char *root,const char *path,int cycles){
     assert(request(&l,root,path,-1,NULL));
     Candidate *active=finish_load(&l);
     assert(active && !active->error);
+    int total=0;
+    for(int i=0;i<STAND_COUNT;i++){
+        Clip *clip=active->clips+stand_index(i);
+        if(!clip->tracks)continue;
+        assert(clip->matched==clip->ntracks);
+        for(int n=0;n<12;n++){
+            sample(&active->actor,clip,clip->duration*n/12);
+            float y=position(&active->actor,bone(&active->actor,"cf_j_head")).y;
+            assert(y>.3f && y<2.6f);
+        }
+        total++;
+    }
+    printf("sampled native standing clips=%d/%d\n",total,STAND_COUNT);
     Motion motion=motion_start(&active->actor);
     motion.time=12*active->clips[0].duration+.01f;
     play(&active->actor,&motion,active->clips,.01f,true);

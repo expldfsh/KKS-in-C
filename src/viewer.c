@@ -426,15 +426,15 @@ static bool gallery_event(Viewer *v,SDL_Event *e){
     return true;
 }
 enum { FOLDER=1,OPEN_CARD,OPEN_OUTFIT,UNDO,PAUSE,BLINK,GAZE,PHYSICS,POSE,RESET_POSE,RESET_CAMERA,
-    BACKGROUND,BRIGHTER,DIMMER,WIDER,NARROWER,KEEP,REPORT,RETRY,QUIT_APP,NATURAL,SLOW,REGULAR,FAST,STEP,CARDS,OUTFITS,FAILED,RELOAD,PHOTO,ALPHA_PHOTO,POSE_OPEN,POSE_WRITE,POSE_UNDO,TIMELINE,VMD_OPEN,DESK_TOGGLE,DESK_TOP,DESK_PASS,OUTLINE,RESET_LIGHT,UNLOCK=44,CLIP=50,STYLE=60,SLOT=100,FAILED_SLOT=1200,ITEM=2300 };
+    BACKGROUND,BRIGHTER,DIMMER,WIDER,NARROWER,KEEP,REPORT,RETRY,QUIT_APP,NATURAL,SLOW,REGULAR,FAST,STEP,CARDS,OUTFITS,FAILED,RELOAD,PHOTO,ALPHA_PHOTO,POSE_OPEN,POSE_WRITE,POSE_UNDO,TIMELINE,VMD_OPEN,DESK_TOGGLE,DESK_TOP,DESK_PASS,OUTLINE,RESET_LIGHT,UNLOCK=44,CLIP=50,STYLE=93,SLOT=100,FAILED_SLOT=1200,ITEM=2300 };
 static void toggle_desktop(Viewer *v){
     if(v->desktop.hwnd){desktop_close(&v->desktop,&v->render);hint(v);}
     else if(v->active){
         status(v,desktop_open(&v->desktop,false)?UI(v,"左键拖动小窗   ·   主窗口 F8 关闭","Drag the companion to move it"):UI(v,"无法建立透明小窗","Could not open desktop companion"));
     }
 }
-enum { HOME=-20,LOOKS,PROPS,MOTIONS,PACE,JOINTS,CAMERA,PHOTOS,DESK,OTHER_SLOTS };
-enum { LANGUAGE=49,VMD_TRAVEL=90 };
+enum { HOME=-20,LOOKS,PROPS,MOTIONS,STANDS,PACE,JOINTS,CAMERA,PHOTOS,DESK,OTHER_SLOTS };
+enum { LANGUAGE=49,VMD_TRAVEL=99 };
 static void show_page(Viewer *v,int page){
     Menu *p=&v->menu;
     Motion *m=&v->motion;
@@ -502,12 +502,16 @@ static void show_page(Viewer *v,int page){
     }
     case MOTIONS:{
         PAGE(HOME,"动作与表情","Motion & expressions");
-        const wchar_t *zh[]={L"站姿 01",L"日常 00",L"日常长循环",L"站姿 02",L"程序待机"};
-        const wchar_t *eng[]={L"Stand 01",L"Everyday 00",L"Everyday loop",L"Stand 02",L"Procedural idle"};
+        const wchar_t *zh[]={NULL,L"日常 00",L"日常长循环"};
+        const wchar_t *eng[]={NULL,L"Everyday 00",L"Everyday loop"};
         ROW(NATURAL,"自然待机","Auto idle",m->automatic);
         if(v->active->clips[0].tracks && v->active->clips[3].tracks)LINK(PACE,"待机节奏与视线","Idle style & gaze");
-        for(int i=0;i<=NATIVE_CLIPS;i++)if(i==NATIVE_CLIPS || v->active->clips[i].tracks)
+        for(int n=0;n<STAND_COUNT;n++)if(v->active->clips[stand_index(n)].tracks){
+            LINK(STANDS,"站姿库","Standing poses");break;
+        }
+        for(int i=1;i<=2;i++)if(v->active->clips[i].tracks)
             menu_add(p,CLIP+i,en?eng[i]:zh[i],!m->automatic && !m->external && m->current==i,false);
+        ROW(CLIP+NATIVE_CLIPS,"程序待机","Procedural idle",!m->external && m->current==NATIVE_CLIPS);
         ROW(SLOW,"半速","0.5× speed",m->speed==.5f);
         ROW(REGULAR,"原速","Normal speed",m->speed==1);
         ROW(FAST,"加速 1.5×","1.5× speed",m->speed==1.5f);
@@ -518,6 +522,18 @@ static void show_page(Viewer *v,int page){
         ROW(PAUSE,"暂停","Pause",m->paused);
         ROW(BLINK,"自动眨眼","Auto blink",m->blink);
         ROW(GAZE,"跟随视线","Follow pointer",m->tracking);
+        break;
+    }
+    case STANDS:{
+        PAGE(MOTIONS,"站姿库","Standing poses");
+        for(int n=0;n<STAND_COUNT;n++){
+            int i=stand_index(n);
+            const Clip *c=v->active->clips+i;
+            if(!c->tracks)continue;
+            wchar_t name[64];
+            swprintf(name,64,en?L"Stand %02d     %.1f s":L"站姿 %02d     %.1f 秒",n,c->duration);
+            menu_add(p,CLIP+i,name,!m->automatic && !m->external && m->current==i,false);
+        }
         break;
     }
     case PACE:{

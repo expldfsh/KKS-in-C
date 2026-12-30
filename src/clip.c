@@ -79,6 +79,25 @@ static bool unpack_clip(Clip *c,const Actor *a,Field obj) {
         values(&c->samples,array(field(dense,"m_SampleArray")),(size_t)c->frames*c->dense) &&
         values(&c->constant,constants,c->constants) && stream_keys(c,array(field(stream,"data")));
 }
+int stand_index(int number){
+    return number==1?0:number==2?3:number==0?4:number+2;
+}
+void load_stands(Clip *clips,const Actor *a,const char *root,SDL_AtomicInt *serial,int expected){
+    Unity u;
+    if(!open_resource(&u,root,"custom/custompose.unity3d"))return;
+    size_t budget=16u<<20;
+    for(int i=0;i<STAND_COUNT;i++){
+        if(serial && SDL_GetAtomicInt(serial)!=expected)break;
+        char name[32];
+        snprintf(name,sizeof(name),"Stand_%02d_00",i);
+        Object *obj=find_object(&u,74,name);
+        if(!obj || obj->size>budget)continue;
+        budget-=obj->size;
+        Clip *clip=clips+stand_index(i);
+        if(!unpack_clip(clip,a,fields(&u,obj)))clip_free(clip);
+    }
+    unity_close(&u);
+}
 bool clip_load(Clip *c,const Actor *a,const char *root,const char *ab,const char *name){
     *c=(Clip){0};
     Unity u;

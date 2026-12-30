@@ -25,7 +25,6 @@ typedef struct {
 } Motion;
 
 Motion motion_start(Actor *a);
-enum { NATIVE_CLIPS=4 };
 enum { IDLE_STYLES=6 };
 void idle_style(Motion *m,int style,uint32_t seed);
 void reset_dynamics(Actor *a);

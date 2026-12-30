@@ -12,6 +12,9 @@ typedef struct {
     bool loop;
 } Clip;
 
+enum { STAND_COUNT=40,NATIVE_CLIPS=STAND_COUNT+2 };
+int stand_index(int number);
+void load_stands(Clip *clips,const Actor *a,const char *root,SDL_AtomicInt *serial,int expected);
 bool clip_load(Clip *c,const Actor *a,const char *root,const char *ab,const char *name);
 void clip_free(Clip *c);
 void sample(Actor *a,const Clip *c,float time);

@@ -83,10 +83,10 @@ static int SDLCALL load(void *data) {
         else if(strstr(c->actor.report,"无可用下装"))c->error="这套缺少下装，且未确认完整连体衣";
         goto done;
     }
-    const char *names[]={"Stand_01_00","ks_f_tachi_00","f_tachi_00_00","Stand_02_00"};
-    for(int i=0;i<NATIVE_CLIPS;i++){
+    load_stands(c->clips,&c->actor,q.root,&l->serial,q.serial);
+    for(int i=1;i<=2;i++){
         if(q.serial!=SDL_GetAtomicInt(&l->serial))goto done;
-        clip_load(c->clips+i,&c->actor,q.root,(i==1 || i==2)?"action/animator/00.unity3d":"custom/custompose.unity3d",names[i]);
+        clip_load(c->clips+i,&c->actor,q.root,"action/animator/00.unity3d",i==1?"ks_f_tachi_00":"f_tachi_00_00");
     }
     c->error=NULL;
 done:

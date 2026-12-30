@@ -71,6 +71,16 @@ static void menu_test(Viewer *v){
         assert(frame(v,1.f/60) && v->motion.time!=t);
         bool old=v->motion.blink;menu_choose(v,BLINK);assert(old!=v->motion.blink);
         menu_choose(v,BLINK);assert(old==v->motion.blink);
+        menu_choose(v,STANDS);
+        assert(v->menu.count==STAND_COUNT && v->menu.visible<v->menu.count);
+        SDL_Event wheel={.type=SDL_EVENT_MOUSE_WHEEL};wheel.wheel.y=-20;
+        event(v,&wheel);assert(frame(v,0));
+        assert(v->menu.scroll==STAND_COUNT-v->menu.visible);
+        Motion saved=v->motion;
+        menu_choose(v,CLIP+stand_index(39));
+        assert(!v->menu.page && v->motion.current==stand_index(39));
+        assert(frame(v,1.f/60));v->motion=saved;
+        open_menu(v,50,60);menu_choose(v,MOTIONS);
         click_ui(v,SDL_BUTTON_LEFT,v->menu.x+18,v->menu.y+24);
         assert(v->menu.page==HOME);
         menu_choose(v,LOOKS);assert(v->menu.page==LOOKS);
