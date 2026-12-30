@@ -81,7 +81,7 @@ ShaderKind shader_kind(Bytes name){
        eq(name,"xukmi/HairFrontPlus") || eq(name,"xukmi/HairFrontPlusReflect") ||
        eq(name,"xukmi/HairPlus"))return SHADER_HAIR;
     if(eq(name,"Shader Forge/main_item") || eq(name,"Shader Forge/main_item_studio") ||
-       eq(name,"xukmi/MainItemPlus") || eq(name,"Koikano/main_clothes_item") ||
+       eq(name,"Shader Forge/main_item_emission") || eq(name,"xukmi/MainItemPlus") || eq(name,"Koikano/main_clothes_item") ||
        eq(name,"KKUTSitem") || eq(name,"KKUTSclothes") || eq(name,"KKUTS"))return SHADER_BASE;
     return SHADER_OTHER;
 }
@@ -96,6 +96,7 @@ static bool property(Surface *s,Bytes key,Value value){
     }
     if(!isfinite(x))return false;
     if(eq(key,"Glossiness"))s->gloss=clampf(x,0,1);
+    else if(eq(key,"EmissionPower"))s->emission=clampf(x,0,4);
     else if(eq(key,"Metallic"))s->metallic=clampf(x,0,1);
     else if(eq(key,"DetailRLineR"))s->detail_strength=clampf(x,0,2);
     else if(eq(key,"ShadowExtendAnother"))s->shadow_edge=clampf(x,0,1);

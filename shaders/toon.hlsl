@@ -239,6 +239,9 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
         float3 highlight=max(0,lit-.82);
         lit=min(lit,.82)+highlight/(1+highlight*4.2);
     }
+    // Painted item emission follows the dyed albedo, independent of the
+    // key light. It never makes transparent texels cover the face.
+    lit+=albedo*finish.w;
     if(layers.w>0 && (kind<=3 || kind==8)){
         float edge=1-smoothstep(.015,max(.016,.23*layers.w),facing);
         lit=lerp(lit,lineTint.a>0?lineTint.rgb:float3(.10,.08,.13),.75*edge);

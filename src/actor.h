@@ -40,7 +40,7 @@ typedef struct {
     float specular_power,rim_power,normal_scale2;
     Bytes requested[4];
     int encoding[2];
-    float detail_strength,shadow_edge;
+    float detail_strength,shadow_edge,emission;
     bool edited,copy,lens,hidden,clothes_map,replace;
     int accessory,category;
 } Surface;

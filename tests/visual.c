@@ -226,6 +226,7 @@ int main(int argc,char **argv){
             // Switch off one bound texture family at a time on the same pose.
             Uint32 *plain=malloc(640*880*4);
             int pixels=0;
+            bool complete=true;
             for(int k=MAP_NORMAL;plain && k<MAP_COUNT;k++){
                 SDL_GPUTexture *saved[512]={0};
                 int bindings=0,changed=0;
@@ -235,12 +236,27 @@ int main(int argc,char **argv){
                 }
                 bool rendered=render_frame(&r,&a,cam,plain,640,880);
                 for(int i=0;i<a.ns;i++)r.model.images[i*MAP_COUNT+k]=saved[i];
-                if(!rendered){pixels=0;break;}
+                if(!rendered){complete=false;break;}
                 for(int i=0;i<640*880;i++)changed+=((Uint32*)s->pixels)[i]!=plain[i];
                 printf("channel=%d bindings=%d changed=%d\n",k,bindings,changed);
                 pixels+=changed;
             }
-            if(pixels)result=0;
+            if(plain && complete){
+                float saved[512];
+                int emitters=0,changed=0;
+                for(int i=0;i<a.ns;i++){
+                    saved[i]=a.surfaces[i].emission;
+                    emitters+=saved[i]>0;
+                    a.surfaces[i].emission=0;
+                }
+                bool ok=!emitters || render_frame(&r,&a,cam,plain,640,880);
+                for(int i=0;i<a.ns;i++)a.surfaces[i].emission=saved[i];
+                if(ok && emitters){
+                    for(int i=0;i<640*880;i++)changed+=((Uint32*)s->pixels)[i]!=plain[i];
+                    printf("emitters=%d changed=%d\n",emitters,changed);
+                }
+                if(ok && (pixels || changed))result=0;
+            }
             free(plain);
         }else if(!strcmp(argv[4],"maps")){
             // Compare identical poses with and without each class of KCOX
