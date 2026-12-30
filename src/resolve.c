@@ -127,6 +127,10 @@ bool mounted_png(Mounted *m,Image *image,const char *bundle,const char *name){
     return ok;
 }
 void unmount_part(Mounted *m){
+    for(int i=0;i<m->dependency_count;i++){
+        unity_close(&m->dependencies[i].unity);
+        mz_free(m->dependencies[i].data);
+    }
     unity_close(&m->unity);
     mz_free(m->allocation);
     if(m->archive.file.file)archive_close(&m->archive);
@@ -159,7 +163,14 @@ bool mount_part(Mounted *m,const ModIndex *index,const Reference *ref){
     snprintf(path,sizeof(path),"abdata/%s",m->part.ab);
     int n=mz_zip_reader_locate_file(zip,path,NULL,0);
     mz_zip_archive_file_stat stat;
-    if(n<0 || !mz_zip_reader_file_stat(zip,n,&stat))return false;
+    if(n<0){
+        // An external list can reuse a stock prefab by its exact virtual
+        // path. No numerical slot fallback or loose name matching.
+        if(!index->root || !open_resource(&m->unity,index->root,m->part.ab))return false;
+        m->issue="原版依赖中无对应对象";
+        return true;
+    }
+    if(!mz_zip_reader_file_stat(zip,n,&stat))return false;
     m->method=stat.m_method;
     Bytes file=archive_read(&m->archive,n,512u<<20,&m->allocation);
     m->issue="压缩格式、大小或数据错误";
@@ -206,4 +217,53 @@ bool named_texture(Image *img,Unity *u,Mounted *m,const char *root,const Part *p
         }
     }
     return texture_read(img,u,find_object(u,28,name));
+}
+
+static bool owns_entry(Unity *u,Bytes name){
+    if(!u->pack.entries || !name.n)return false;
+    Bytes entry=u->pack.entries[u->entry].name;
+    return entry.n==name.n && !memcmp(entry.p,name.p,name.n);
+}
+static Unity *sibling(Mounted *m,Bytes name){
+    if(!m || !name.p || !name.n)return NULL;
+    for(size_t i=name.n;i>0;i--)if(name.p[i-1]=='/' || name.p[i-1]=='\\'){
+        name=slice(name,i,name.n-i);break;
+    }
+    if(owns_entry(&m->unity,name))return &m->unity;
+    for(int i=0;i<m->dependency_count;i++)
+        if(owns_entry(&m->dependencies[i].unity,name))return &m->dependencies[i].unity;
+    if(!m->archive.file.file || !name.n)return NULL;
+    // File IDs are one-based in the referring serialized file. They do
+    // not identify a ZIP member. Match the CAB name before using path ID.
+    mz_zip_archive *zip=&m->archive.zip;
+    while(m->next_entry<mz_zip_reader_get_num_files(zip) && m->dependency_count<4){
+        unsigned n=m->next_entry++;
+        mz_zip_archive_file_stat stat;
+        if(!mz_zip_reader_file_stat(zip,n,&stat))continue;
+        const char *path=stat.m_filename,*ext=strrchr(path,'.');
+        if(!ext || SDL_strcasecmp(ext,".unity3d") || SDL_strncasecmp(path,"abdata/",7) ||
+           !SDL_strcasecmp(path+7,m->part.ab) || stat.m_uncomp_size>(256u<<20)-m->inspected)continue;
+        m->inspected+=(size_t)stat.m_uncomp_size;
+        Dependency *d=m->dependencies+m->dependency_count;
+        Bytes file=archive_read(&m->archive,n,256u<<20,&d->data);
+        if(!file.p || !unity_read(&d->unity,file)){
+            mz_free(d->data);d->data=NULL;continue;
+        }
+        m->dependency_count++;
+        if(owns_entry(&d->unity,name))return &d->unity;
+    }
+    return NULL;
+}
+Object *linked_object(Mounted *m,Unity *src,Field ref,Unity **owner){
+    *owner=src;
+    if(!src || ref.bytes.n<12)return NULL;
+    uint32_t file=u32(&ref.bytes);
+    int64_t path=(int64_t)u64(&ref.bytes);
+    if(!path || file>(uint32_t)src->refs)return NULL;
+    if(file){
+        Unity *other=sibling(m,src->external[file-1]);
+        if(!other)return NULL;
+        *owner=other;
+    }
+    return object(*owner,path);
 }

@@ -117,7 +117,13 @@ static void missing(Actor *a,int cat,int id,const char *guid,const char *issue){
     for(char *p=source;*p;p++)if((unsigned char)*p<32)*p=' ';
     snprintf(a->report+n,sizeof(a->report)-n,"\n%d/%d  %s  %s",cat,id,issue,source);
 }
-static void material(Build *ctx,Unity *u,Surface *s,Object *renderer,Value spec,const Part *part){
+static void linked_map(Build *ctx,Unity *source,Unity *owner,Object *mat,Image *image,const char *key){
+    if(image->pixels || !mat)return;
+    Unity *file;
+    Object *obj=linked_object(ctx->mount,owner,material_map(owner,mat,key),&file);
+    if(texture_read(image,file,obj) && file!=source)ctx->a->cross_maps++;
+}
+static void material(Build *ctx,Unity *u,Surface *s,Unity *owner,Object *mat,Value spec,const Part *part){
     if(ctx->a->texture_bytes>(192u<<20))return;
     int cat=0,id=0;
     if(s->kind==IRIS){
@@ -156,8 +162,8 @@ static void material(Build *ctx,Unity *u,Surface *s,Object *renderer,Value spec,
         }
     }
     if(s->kind==HAIR || s->kind==CLOTH || s->kind==ACCESSORY){
-        if(!s->tex.pixels)texture_read(&s->tex,u,material_map(u,renderer,"_MainTex"));
-        if(!s->mask.pixels)texture_read(&s->mask,u,material_map(u,renderer,"_ColorMask"));
+        linked_map(ctx,u,owner,mat,&s->tex,"_MainTex");
+        linked_map(ctx,u,owner,mat,&s->mask,"_ColorMask");
     }
     ctx->a->texture_bytes+=s->tex.size+s->mask.size;
 }
@@ -216,7 +222,11 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
         *s=(Surface){.kind=style,.mesh=m,.uv={1,1,0,0},.mask_uv={1,1,0,0},
             .cutoff=style==HAIR?.4f:.48f,.opacity=1,.rim=.07f,.outline=1,.accessory=ctx->accessory,.category=part?part->category:0};
         strcpy(s->name,j->name);
-        material(ctx,u,s,j->renderer,spec,part);
+        Field render=fields(u,j->renderer);
+        Array materials=array(field(render,"m_Materials"));
+        Unity *owner;
+        Object *mat=linked_object(ctx->mount,u,element(materials,0),&owner);
+        material(ctx,u,s,owner,mat,spec,part);
         for(int k=0;k<3;k++){
             V3 color=a->skin;
             switch(style){
@@ -229,10 +239,7 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
             }
             s->colors[k]=color;
         }
-        Field render=fields(u,j->renderer);
-        Array materials=array(field(render,"m_Materials"));
-        Object *mat=object(u,pointer(element(materials,0)));
-        Bytes material_name=object_name(u,mat);
+        Bytes material_name=object_name(owner,mat);
         int type=kind==ACCESSORY?2:kind==CLOTH?1:kind==HAIR?3:4;
         int slot=type==2?ctx->accessory:type==1?ctx->clothing:type==3?ctx->hair:0;
         Editor *active_editor=ctx->override && type<=2?&ctx->trial_editor:&ctx->editor;

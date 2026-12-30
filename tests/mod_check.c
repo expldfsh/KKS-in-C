@@ -31,6 +31,23 @@ int main(int argc,char **argv) {
     Unity other={0};
     void *allocation=NULL;
     assert(!bundle_resource(&other,&allocation,NULL,".", "a/../foo.unity3d"));
+    {
+        // The same path ID can exist in both files. A broken file ID or
+        // mismatching CAB must never fall back to the source object's ID.
+        Object objects[]={{.id=7},{.id=7}};
+        Entry cab={.name={(const uint8_t*)"CAB-test",8}};
+        Bytes refname={(const uint8_t*)"archive:/x/CAB-test",19};
+        Mounted scope={.dependency_count=1};
+        Unity *src=&scope.unity,*dst=&scope.dependencies[0].unity,*owner=NULL;
+        *src=(Unity){.refs=1,.external=&refname,.objects=objects,.count=1};
+        *dst=(Unity){.pack={.files=1,.entries=&cab},.objects=objects+1,.count=1};
+        uint8_t bytes[12]={1,0,0,0,7};
+        Field ref={.bytes={bytes,sizeof(bytes)}};
+        assert(linked_object(&scope,src,ref,&owner)==objects+1 && owner==dst);
+        refname.n--;assert(!linked_object(&scope,src,ref,&owner));
+        bytes[0]=2;assert(!linked_object(&scope,src,ref,&owner));
+        bytes[0]=0;assert(linked_object(&scope,src,ref,&owner)==objects && owner==src);
+    }
     if(argc==3 && !strcmp(argv[1],"resources")){
         Catalog c={0};
         assert(catalog_load(&c,argv[2]));

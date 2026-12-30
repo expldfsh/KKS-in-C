@@ -14,13 +14,22 @@ bool redirects_read(Redirects *r,Value info);
 const Reference *redirect(const Redirects *r,int cat,int id,int outfit,int accessory);
 bool csv_match(Bytes csv,int cat,int id,Part *out);
 typedef struct {
+    Unity unity;
+    void *data;
+} Dependency;
+typedef struct {
     Archive archive;
+    Dependency dependencies[4];
+    size_t inspected;
+    unsigned next_entry;
+    int dependency_count;
     Part part;
     Unity unity;
     void *allocation;
     int matches,method;
     const char *issue;
 } Mounted;
+Object *linked_object(Mounted *m,Unity *src,Field ref,Unity **owner);
 bool mount_part(Mounted *m,const ModIndex *index,const Reference *ref);
 bool mounted_png(Mounted *m,Image *image,const char *bundle,const char *name);
 void unmount_part(Mounted *m);

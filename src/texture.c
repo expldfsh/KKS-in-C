@@ -1,16 +1,14 @@
 #include "texture.h"
 
-Object *material_map(Unity *u,Object *renderer,const char *slot) {
-    Array mats=array(field(fields(u,renderer),"m_Materials"));
-    Object *mat=object(u,pointer(element(mats,0)));
+Field material_map(Unity *u,Object *mat,const char *slot) {
     Field props=field(fields(u,mat),"m_SavedProperties");
     Array maps=array(field(props,"m_TexEnvs"));
     while(maps.n) {
         Field pair=next_field(&maps);
         if(eq(string(field(pair,"first")),slot))
-            return object(u,pointer(field(field(pair,"second"),"m_Texture")));
+            return field(field(pair,"second"),"m_Texture");
     }
-    return NULL;
+    return (Field){0};
 }
 void unpack_rgba(uint8_t *dst,const uint8_t *src,int format,size_t count){
     for(size_t i=0;i<count;i++,dst+=4,src+=4){
