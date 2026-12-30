@@ -1,0 +1,324 @@
+#include "loader.h"
+#include "render.h"
+#include <SDL3/SDL_main.h>
+#include <windows.h>
+
+typedef struct {
+    SDL_Window *window;
+    Render render;
+    Loader loader;
+    Candidate *active;
+    Motion motion;
+    Camera camera;
+    char *root,*waiting,*settings;
+    int drag,mode,w,h;
+    V3 start;
+    float x,y;
+    Uint64 pressed;
+    bool orbit,pan,quit,keep;
+    char message[384];
+} Viewer;
+
+static void status(Viewer *v,const char *text){
+    snprintf(v->message,sizeof(v->message),"KKS-in-C   ·   %s",text);
+    SDL_SetWindowTitle(v->window,v->message);
+}
+static void hint(Viewer *v){
+    if(!v->active)status(v,v->root?"拖入角色卡 PNG 或单击打开   ·   右键菜单":"单击选择 KKS 文件夹，或将文件夹拖到这里");
+    else {
+        Actor *a=&v->active->actor;
+        char s[256];
+        snprintf(s,sizeof(s),"装扮 %d / %d   ·   %s   ·   %s   ·   右键菜单",
+            a->slot+1,a->slots,v->active->source.outfit?"临时试穿":v->motion.paused?"静态姿势":
+            v->mode<3 && v->active->clips[v->mode].tracks?"原生动作":"备用待机",
+            a->missing?"部分部件缺失":"近似还原");
+        status(v,s);
+    }
+}
+static void enqueue(Viewer *v,const char *card,int slot,const char *outfit){
+    if(!v->root){
+        char *copy=SDL_strdup(card);
+        SDL_free(v->waiting);v->waiting=copy;
+        status(v,"已记住卡片，请先选择 KKS 文件夹");return;
+    }
+    if(request(&v->loader,v->root,card,slot,outfit))status(v,"正在查找装扮资源…   ·   Esc 取消");
+    else status(v,"无法开始加载");
+}
+static void select_root(Viewer *v,const char *path,bool save){
+    if(!valid_root(path)){status(v,"找不到基础骨架或角色列表，请选择含 abdata 的 KKS 文件夹");return;}
+    loader_cancel(&v->loader,false);
+    SDL_free(v->root);v->root=SDL_strdup(path);
+    hint(v);
+    if(save && v->settings && v->root){
+        char *tmp=NULL;
+        SDL_asprintf(&tmp,"%s.tmp",v->settings);
+        if(!tmp || !SDL_SaveFile(tmp,v->root,strlen(v->root)) || !SDL_RenamePath(tmp,v->settings))
+            status(v,"文件夹已选定，未能保存偏好。可继续拖入角色卡");
+        SDL_free(tmp);
+    }
+    if(v->waiting && v->root){
+        enqueue(v,v->waiting,-1,NULL);
+        SDL_free(v->waiting);v->waiting=NULL;
+    }
+}
+static void drop(Viewer *v,const char *path){
+    SDL_PathInfo info;
+    if(SDL_GetPathInfo(path,&info) && info.type==SDL_PATHTYPE_DIRECTORY){select_root(v,path,true);return;}
+    if(v->active){
+        Source src=source_open(path);
+        Card c;
+        CardType type=card_read(&c,src.bytes);
+        card_free(&c);source_close(&src);
+        if(type==CLOTHES){
+            enqueue(v,v->active->source.card,v->active->actor.slot,path);
+            return;
+        }
+    }
+    enqueue(v,path,-1,NULL);
+}
+static void swap(Viewer *v){
+    Candidate *c=poll_result(&v->loader);
+    if(!c)return;
+    if(c->error || !render_model(&v->render,&c->actor)){
+        status(v,c->error?c->error:"图形资源上传失败，保留原角色");
+        candidate_free(c);return;
+    }
+    bool same=v->active && !strcmp(c->source.card,v->active->source.card) &&
+        !strcmp(c->source.root,v->active->source.root);
+    if(!same){
+        v->motion=motion_start(&c->actor);
+        v->mode=0;
+        if(!v->keep)v->camera=camera_default();
+        v->drag=-1;v->orbit=false;v->pan=false;
+    }
+    candidate_free(v->active);
+    v->active=c;
+    hint(v);
+}
+static void SDLCALL chosen(void *which,const char *const *files,int filter){
+    if(!files || !files[0])return;
+    SDL_Event e={.type=SDL_EVENT_USER};
+    e.user.code=which?1:0;
+    e.user.data1=SDL_strdup(files[0]);
+    if(!SDL_PushEvent(&e))SDL_free(e.user.data1);
+}
+static void browse(Viewer *v,bool folder,bool outfit){
+    if(folder || !v->root){SDL_ShowOpenFolderDialog(chosen,(void*)1,v->window,v->root,false);return;}
+    static const SDL_DialogFileFilter filters[]={{"PNG","png"}};
+    char *dir=NULL;
+    SDL_asprintf(&dir,"%s/UserData/%s",v->root,outfit?"coordinate":"chara");
+    SDL_ShowOpenFileDialog(chosen,NULL,v->window,filters,1,dir,false);
+    SDL_free(dir);
+}
+static void dress(Viewer *v,int slot){
+    if(v->active && slot>=0 && slot<v->active->actor.slots)
+        enqueue(v,v->active->source.card,slot,NULL);
+}
+static V3 plane(Camera cam,float dx,float dy,float depth,float height){
+    float scale=2*depth*tanf(cam.fov*PI/360)/height;
+    return dir(transform((TRS){ZERO,angles(-cam.pitch,cam.yaw,0),ONE}),v(dx*scale,-dy*scale,0));
+}
+static V3 mouse_ray(Viewer *v,float x,float y,V3 *eye){
+    view(v->camera,v->w,v->h,eye);
+    V3 offset=plane(v->camera,x-v->w*.5f,y-v->h*.5f,1,(float)v->h);
+    return unit(add(unit(sub(v->camera.target,*eye)),offset));
+}
+static void release_input(Viewer *v,bool cancel){
+    if(cancel && v->drag>=0)v->motion.grip[v->drag].held=false;
+    motion_release(&v->motion,false);
+    v->motion.gaze=ZERO;
+    v->drag=-1;v->orbit=false;v->pan=false;
+    SDL_CaptureMouse(false);
+}
+static void pointer_move(Viewer *v,SDL_MouseMotionEvent e){
+    Camera *c=&v->camera;
+    if(v->pan)c->target=sub(c->target,plane(*c,e.xrel,e.yrel,c->distance,(float)v->h));
+    else if(v->orbit){
+        c->yaw-=e.xrel*.008f;
+        c->pitch=clampf(c->pitch+e.yrel*.008f,-1.45f,1.45f);
+    }else if(v->active){
+        Motion *m=&v->motion;
+        m->gaze=(V3){(e.x/v->w-.5f)*.6f,(e.y/v->h-.5f)*.36f,0};
+        V3 eye,ray=mouse_ray(v,e.x,e.y,&eye);
+        if(v->drag>=0){
+            Grip *g=m->grip+v->drag;
+            float dx=e.x-v->x,dy=e.y-v->y;
+            if(SDL_GetTicks()-v->pressed>=150 || dx*dx+dy*dy>16)g->held=true;
+            float depth=dot(sub(v->start,eye),unit(sub(c->target,eye)));
+            g->target=v->drag==4?(V3){dx*.008f,dy*.008f,0}:add(v->start,plane(*c,dx,dy,depth,(float)v->h));
+        }else if(m->physics)brush(&v->active->actor,eye,ray,plane(*c,e.xrel,e.yrel,c->distance,(float)v->h));
+    }
+}
+enum { FOLDER=1,OPEN_CARD,OPEN_OUTFIT,UNDO,PAUSE,BLINK,GAZE,PHYSICS,POSE,RESET_POSE,RESET_CAMERA,
+    BACKGROUND,BRIGHTER,DIMMER,WIDER,NARROWER,KEEP,REPORT,RETRY,QUIT_APP,CLIP=50,SLOT=100 };
+static void option(HMENU menu,int id,const wchar_t *label,bool checked){
+    AppendMenuW(menu,MF_STRING|(checked?MF_CHECKED:0),id,label);
+}
+static void menu(Viewer *v){
+    release_input(v,true);
+    Motion *m=&v->motion;
+    HMENU menu=CreatePopupMenu();
+    option(menu,OPEN_CARD,L"打开角色卡…",false);
+    if(v->active){
+        Actor *a=&v->active->actor;
+        HMENU clothes=CreatePopupMenu(),clips=CreatePopupMenu(),camera=CreatePopupMenu();
+        for(int i=0;i<a->slots;i++){
+            wchar_t label[48];swprintf(label,48,L"装扮 %d",i+1);
+            option(clothes,SLOT+i,label,i==a->slot && !v->active->source.outfit);
+        }
+        option(clothes,OPEN_OUTFIT,L"试穿服装卡…",false);
+        if(v->active->source.outfit)option(clothes,UNDO,L"恢复原装",false);
+        AppendMenuW(menu,MF_POPUP,(UINT_PTR)clothes,L"角色装扮");
+        const wchar_t *names[]={L"站姿 01",L"日常 00",L"日常长循环",L"程序待机"};
+        for(int i=0;i<4;i++)if(i==3 || v->active->clips[i].tracks)
+            option(clips,CLIP+i,names[i],v->mode==i);
+        option(clips,PAUSE,L"静态姿势     空格",m->paused);
+        option(clips,BLINK,L"自动眨眼",m->blink);
+        option(clips,GAZE,L"跟随视线",m->tracking);
+        AppendMenuW(menu,MF_POPUP,(UINT_PTR)clips,L"待机与表情");
+        option(menu,PHYSICS,L"头发与衣摆物理",m->physics);
+        option(menu,POSE,L"摆姿锁定",m->pose);
+        option(menu,RESET_POSE,L"释放所有关节",false);
+        option(camera,RESET_CAMERA,L"恢复构图",false);
+        option(camera,KEEP,L"切换角色保留镜头",v->keep);
+        option(camera,WIDER,L"扩大视场角",false);
+        option(camera,NARROWER,L"缩小视场角",false);
+        option(camera,BRIGHTER,L"调亮",false);
+        option(camera,DIMMER,L"调暗",false);
+        option(camera,BACKGROUND,L"切换背景",false);
+        AppendMenuW(menu,MF_POPUP,(UINT_PTR)camera,L"镜头与灯光");
+        option(menu,REPORT,L"部件信息",false);
+        option(menu,RETRY,L"刷新当前角色",false);
+    }
+    AppendMenuW(menu,MF_SEPARATOR,0,NULL);
+    option(menu,FOLDER,L"选择 KKS 文件夹…",false);
+    option(menu,QUIT_APP,L"退出",false);
+    HWND hwnd=SDL_GetPointerProperty(SDL_GetWindowProperties(v->window),SDL_PROP_WINDOW_WIN32_HWND_POINTER,NULL);
+    POINT p;GetCursorPos(&p);
+    int id=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,p.x,p.y,0,hwnd,NULL);
+    DestroyMenu(menu);
+    Camera *c=&v->camera;
+    if(id>=SLOT)dress(v,id-SLOT);
+    else if(id>=CLIP){v->mode=id-CLIP;m->time=0;m->paused=false;hint(v);}
+    else switch(id){
+    case FOLDER:case OPEN_CARD:case OPEN_OUTFIT:browse(v,id==FOLDER,id==OPEN_OUTFIT);break;
+    case UNDO:case RETRY:dress(v,v->active->actor.slot);break;
+    case PAUSE:m->paused=!m->paused;hint(v);break;
+    case BLINK:m->blink=!m->blink;break;
+    case GAZE:m->tracking=!m->tracking;break;
+    case PHYSICS:m->physics=!m->physics;break;
+    case POSE:m->pose=!m->pose;motion_release(m,true);break;
+    case RESET_POSE:motion_release(m,true);break;
+    case RESET_CAMERA:*c=camera_default();break;
+    case KEEP:v->keep=!v->keep;break;
+    case BACKGROUND:c->background=(c->background+1)%3;break;
+    case WIDER:case NARROWER:c->fov=clampf(c->fov+(id==WIDER?3:-3),12,70);break;
+    case BRIGHTER:case DIMMER:c->light=clampf(c->light+(id==BRIGHTER?.1f:-.1f),.5f,1.6f);break;
+    case REPORT:{
+        Actor *a=&v->active->actor;
+        char info[1024];
+        snprintf(info,sizeof(info),"装扮 %d / %d，%d 个网格，%d 个节点\n缺失或不支持 %d 项（类别/编号）%s\n材质、体型、表情与物理为近似还原。",a->slot+1,a->slots,a->ns,a->nb,a->missing,a->report);
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION,"部件信息",info,v->window);
+        break;
+    }
+    case QUIT_APP:v->quit=true;break;
+    }
+}
+static void event(Viewer *v,SDL_Event *e) {
+    switch(e->type){
+    case SDL_EVENT_QUIT:case SDL_EVENT_WINDOW_CLOSE_REQUESTED:v->quit=true;break;
+    case SDL_EVENT_DROP_FILE:if(e->drop.data)drop(v,e->drop.data);break;
+    case SDL_EVENT_USER:
+        if(e->user.data1){
+            if(e->user.code)select_root(v,e->user.data1,true);else drop(v,e->user.data1);
+            SDL_free(e->user.data1);
+        }
+        break;
+    case SDL_EVENT_WINDOW_FOCUS_LOST:release_input(v,true);break;
+    case SDL_EVENT_WINDOW_MOUSE_LEAVE:v->motion.gaze=ZERO;break;
+    case SDL_EVENT_MOUSE_MOTION:pointer_move(v,e->motion);break;
+    case SDL_EVENT_MOUSE_WHEEL:
+        v->camera.distance=clampf(v->camera.distance*expf(-e->wheel.y*.1f),.32f,12);
+        break;
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+        if(e->button.button==SDL_BUTTON_RIGHT){menu(v);break;}
+        if(e->button.button==SDL_BUTTON_MIDDLE)v->pan=true;
+        if(e->button.button!=SDL_BUTTON_LEFT)break;
+        if(!v->active){browse(v,!v->root,false);break;}
+        V3 eye,ray=mouse_ray(v,e->button.x,e->button.y,&eye);
+        v->drag=pick_limb(&v->active->actor,&v->motion,eye,ray);
+        if(v->drag>=0){
+            v->x=e->button.x;v->y=e->button.y;v->pressed=SDL_GetTicks();
+            v->start=v->motion.grip[v->drag].target;
+        }else if(e->button.clicks==2){
+            Camera old=v->camera;
+            v->camera=camera_default();
+            v->camera.light=old.light;v->camera.background=old.background;
+        }else v->orbit=true;
+        SDL_CaptureMouse(true);
+        break;
+    case SDL_EVENT_MOUSE_BUTTON_UP:
+        if(e->button.button==SDL_BUTTON_LEFT)release_input(v,false);
+        if(e->button.button==SDL_BUTTON_MIDDLE)v->pan=false;
+        break;
+    case SDL_EVENT_KEY_DOWN:
+        if(e->key.repeat)break;
+        if(e->key.key==SDLK_ESCAPE){
+            if(v->drag>=0)release_input(v,true);
+            else{loader_cancel(&v->loader,false);hint(v);}
+        }else if(e->key.key==SDLK_SPACE){v->motion.paused=!v->motion.paused;hint(v);}
+        else if(e->key.key>=SDLK_1 && e->key.key<=SDLK_9)dress(v,e->key.key-SDLK_1);
+        else if(e->key.key==SDLK_O)browse(v,false,false);
+        else if(e->key.key==SDLK_R)browse(v,true,false);
+        break;
+    }
+}
+static bool frame(Viewer *v,float dt){
+    SDL_GetWindowSize(v->window,&v->w,&v->h);
+    if(!v->w || !v->h){SDL_Delay(20);return true;}
+    SDL_Event e;
+    while(SDL_PollEvent(&e))event(v,&e);
+    swap(v);
+    if(v->active)motion_update(&v->active->actor,&v->motion,v->mode<3?v->active->clips+v->mode:NULL,dt);
+    return render_frame(&v->render,v->active?&v->active->actor:NULL,v->camera,NULL,0,0);
+}
+static void shutdown_viewer(Viewer *v){
+    loader_cancel(&v->loader,true);
+    candidate_free(v->active);
+    SDL_free(v->root);SDL_free(v->waiting);SDL_free(v->settings);
+    render_close(&v->render);
+    if(v->window)SDL_DestroyWindow(v->window);
+    SDL_Quit();
+}
+static bool initialize(Viewer *v,bool hidden){
+    if(!SDL_Init(SDL_INIT_VIDEO))return false;
+    v->window=SDL_CreateWindow("KKS-in-C",840,900,SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIGH_PIXEL_DENSITY|(hidden?SDL_WINDOW_HIDDEN:0));
+    if(!v->window || !render_open(&v->render,v->window))return false;
+    SDL_SetWindowMinimumSize(v->window,420,400);
+    v->camera=camera_default();v->drag=-1;
+    hint(v);
+    return true;
+}
+#ifndef KKS_WINDOW_TEST
+int main(int argc,char **argv){
+    Viewer v={0};
+    if(!initialize(&v,false)){
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"图形设备初始化失败",SDL_GetError(),NULL);
+        shutdown_viewer(&v);return 1;
+    }
+    SDL_asprintf(&v.settings,"%sviewer.local.ini",SDL_GetBasePath());
+    char *root=v.settings?SDL_LoadFile(v.settings,NULL):NULL;
+    if(root){select_root(&v,root,false);SDL_free(root);}
+    for(int i=1;i<argc;i++)drop(&v,argv[i]);
+    Uint64 last=SDL_GetTicksNS();
+    while(!v.quit){
+        Uint64 now=SDL_GetTicksNS();
+        bool ok=frame(&v,(now-last)*1e-9f);
+        last=now;
+        if(!ok){SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"绘制失败",SDL_GetError(),v.window);break;}
+        if(!v.active)SDL_Delay(16);
+    }
+    shutdown_viewer(&v);
+    return 0;
+}
+#endif
