@@ -15,6 +15,7 @@
 #include "load.h"
 #include "physics.h"
 #include "batch.h"
+#include "garment.h"
 #include "vmd.h"
 #include "pose.h"
 static bool count_pose(const char *path,uint64_t bytes,uint64_t stamp,void *data){
@@ -114,6 +115,7 @@ int main(int argc, char **argv) {
     if(argc==3 && !strcmp(argv[1],"audit"))return audit(argv[2]);
     if(argc==3 && !strcmp(argv[1],"index"))return index_test(argv[2]);
     if(argc==5 && !strcmp(argv[1],"physics"))return physics_test(argv[2],argv[3],atoi(argv[4]));
+    if(argc==6 && !strcmp(argv[1],"garment"))return garment_test(argv[2],argv[3],atoi(argv[4]),atoi(argv[5]));
     if(argc>=5 && !strcmp(argv[1],"batch"))return batch(argv[2],argv[3],atoi(argv[4]),argc==6 && !strcmp(argv[5],"all"));
     if(argc==6 && !strcmp(argv[1],"vmd"))return vmd_test(argv+2);
     if(argc==3 && !strcmp(argv[1],"studio")){
