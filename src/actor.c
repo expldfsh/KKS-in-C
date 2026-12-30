@@ -17,6 +17,7 @@ void world_pose(Actor *a) {
 void actor_free(Actor *a){
     for(int i=0;i<a->ns;i++){
         mesh_free(&a->surfaces[i].mesh);
+        free(a->surfaces[i].over.pixels);free(a->surfaces[i].under.pixels);
         free(a->surfaces[i].tex.pixels);free(a->surfaces[i].mask.pixels);
     }
     free(a->surfaces);free(a->bones);
@@ -280,6 +281,7 @@ static bool build_actor(Build *job,Outfit *override){
         ctx.accessory=(int)i;
         piece(&ctx,cat,integer(member(spec,"id"),-1),ACCESSORY,parent,spec);
     }
+    apply_overlays(a,card->plugins);
     abmx(a,card->plugins);
     customize_pose(a);
     world_pose(a);

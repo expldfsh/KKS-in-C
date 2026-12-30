@@ -80,3 +80,38 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
     }
     return true;
 }
+
+static void layer(Actor *a,Surface *s,Value store,Value map,int key,bool over){
+    int id=integer(map_index(map,key),-1);
+    if(id<0 || a->texture_bytes>192u<<20)return;
+    char field_name[64];
+    snprintf(field_name,sizeof(field_name),"_TextureID_%d",id);
+    Value data=member(store,field_name);
+    Image *image=over?&s->over:&s->under;
+    if(!image->pixels && data.kind==BIN && image_png(image,data.raw,true)){
+        a->texture_bytes+=image->size;
+        a->overlays++;
+    }
+}
+void apply_overlays(Actor *a,Value plugins){
+    Value ksox=member(plugins,"KSOX");
+    if(integer(item(ksox,0),-1)!=2)return;
+    Value store=item(ksox,1);
+    Value lookup=map_index(embedded(member(store,"Lookup")),a->slot);
+    if(!lookup.kind)return;
+    for(int i=0;i<a->ns;i++){
+        Surface *s=a->surfaces+i;
+        if(s->kind==BODY || s->kind==FACE){
+            layer(a,s,store,lookup,s->kind==BODY?3:4,false);
+            layer(a,s,store,lookup,s->kind==BODY?1:2,true);
+        }else if(s->kind==IRIS){
+            bool right=strstr(s->name,"_R")!=NULL;
+            layer(a,s,store,lookup,right?9:7,false);
+            layer(a,s,store,lookup,right?10:8,true);
+            layer(a,s,store,lookup,5,false);
+            layer(a,s,store,lookup,6,true);
+        }else if(s->kind==BROW || s->kind==EYELINE){
+            layer(a,s,store,lookup,s->kind==BROW?20:30,false);
+        }
+    }
+}

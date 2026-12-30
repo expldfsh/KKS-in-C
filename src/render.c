@@ -19,7 +19,7 @@ static SDL_GPUShader *shader(Render *r,bool vertex){
         .code_size=vertex?(spv?sizeof(skin_spv):sizeof(skin_dxil)):(spv?sizeof(toon_spv):sizeof(toon_dxil)),
         .format=spv?SDL_GPU_SHADERFORMAT_SPIRV:SDL_GPU_SHADERFORMAT_DXIL,
         .entrypoint="main",.stage=vertex?SDL_GPU_SHADERSTAGE_VERTEX:SDL_GPU_SHADERSTAGE_FRAGMENT,
-        .num_storage_buffers=vertex?1:0,.num_samplers=vertex?0:2,.num_uniform_buffers=1
+        .num_storage_buffers=vertex?1:0,.num_samplers=vertex?0:4,.num_uniform_buffers=1
     };
     return SDL_CreateGPUShader(r->gpu,&info);
 }
@@ -127,9 +127,9 @@ bool render_model(Render *r,Actor *a){
     int vs=a->nv*sizeof(Vertex),is=a->ni*4,bones=0;
     for(int i=0;i<a->ns;i++)bones+=a->surfaces[i].mesh.nb;
     Model m={0};
-    m.images=calloc(a->ns*2,sizeof(*m.images));
+    m.images=calloc(a->ns*4,sizeof(*m.images));
     if(!m.images)return false;
-    m.count=a->ns*2;
+    m.count=a->ns*4;
     m.vertices=buffer(r,vs,SDL_GPU_BUFFERUSAGE_VERTEX);
     m.indices=buffer(r,is,SDL_GPU_BUFFERUSAGE_INDEX);
     m.palette=buffer(r,bones*sizeof(Mat),SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
@@ -155,8 +155,8 @@ bool render_model(Render *r,Actor *a){
     copy_buffer(pass,temp,vs,m.indices,is,false);
     bool valid=true;
     for(int i=0;i<m.count && valid;i++){
-        Surface *s=a->surfaces+i/2;
-        Image img=i%2?s->mask:s->tex;
+        Surface *s=a->surfaces+i/4;
+        Image img=i%4==0?s->tex:i%4==1?s->mask:i%4==2?s->under:s->over;
         if(img.pixels){
             m.images[i]=upload_image(r,pass,img);
             valid=m.images[i]!=NULL;
@@ -215,12 +215,14 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
     int vi=0,ii=0;
     for(int i=0;i<a->ns;i++){
         Surface *s=a->surfaces+i;
-        SDL_GPUTexture *tex=m->images[2*i],*mask=m->images[2*i+1];
-        SDL_GPUTextureSamplerBinding maps[]={{tex?tex:r->white,r->sampler},{mask?mask:r->white,r->sampler}};
-        SDL_BindGPUFragmentSamplers(pass,0,maps,2);
+        SDL_GPUTexture **images=m->images+4*i;
+        SDL_GPUTextureSamplerBinding maps[4];
+        for(int j=0;j<4;j++)maps[j]=(SDL_GPUTextureSamplerBinding){images[j]?images[j]:r->white,r->sampler};
+        SDL_BindGPUFragmentSamplers(pass,0,maps,4);
         scene.options.x=(float)s->kind;
         SDL_PushGPUVertexUniformData(cmd,0,&scene,sizeof(scene));
-        V4 settings[]={v4(s->colors[0],(float)s->kind),v4(s->colors[1],tex!=NULL),v4(s->colors[2],mask!=NULL),v4(eye,cam.light)};
+        V4 settings[]={v4(s->colors[0],(float)s->kind),v4(s->colors[1],images[0]!=NULL),v4(s->colors[2],images[1]!=NULL),v4(eye,cam.light),
+            {(float)(images[2]!=NULL),(float)(images[3]!=NULL),0,0}};
         SDL_PushGPUFragmentUniformData(cmd,0,settings,sizeof(settings));
         SDL_DrawGPUIndexedPrimitives(pass,s->mesh.ni,1,ii,vi,0);
         vi+=s->mesh.nv;ii+=s->mesh.ni;

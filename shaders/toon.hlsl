@@ -2,9 +2,13 @@ Texture2D baseMap:register(t0,space2);
 SamplerState tex:register(s0,space2);
 Texture2D maskMap:register(t1,space2);
 SamplerState maskSampler:register(s1,space2);
+Texture2D underMap:register(t2,space2);
+SamplerState underSampler:register(s2,space2);
+Texture2D overMap:register(t3,space2);
+SamplerState overSampler:register(s3,space2);
 cbuffer Material : register(b0,space3) {
     float4 color,secondary,trim;
-    float4 camera;
+    float4 camera,layers;
 };
 float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOORD1,
             float3 bind:TEXCOORD2,float3 world:TEXCOORD3):SV_Target {
@@ -12,6 +16,9 @@ float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
     float4 t=baseMap.Sample(tex,uv);
     float4 m=maskMap.Sample(maskSampler,uv);
     float3 albedo=color.rgb;
+    float4 under=underMap.Sample(underSampler,uv);
+    float4 over=overMap.Sample(overSampler,uv);
+    albedo=lerp(albedo,under.rgb,layers.x*under.a);
     float3 n=normalize(normal),eye=normalize(camera.xyz-world);
     float facing=saturate(abs(dot(n,eye)));
     float light=dot(n,normalize(float3(-.45,.65,.66)));
@@ -53,6 +60,8 @@ float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
         albedo+=.85*(length(q-float2(-.13,.105))<.057);
         tone=1;
     }else if(kind==5)tone=1;
+    if(kind!=0 || bind.y<-.243 || bind.y>.235 || abs(bind.x)>.155)
+        albedo=lerp(albedo,over.rgb,layers.y*over.a);
     float rim=.07*(1-facing)*(kind<=3);
     return float4(saturate((albedo*tone+rim)*camera.w),1);
 }
