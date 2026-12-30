@@ -1,0 +1,51 @@
+Texture2D baseMap:register(t0,space2);
+SamplerState tex:register(s0,space2);
+Texture2D maskMap:register(t1,space2);
+SamplerState maskSampler:register(s1,space2);
+cbuffer Material : register(b0,space3) {
+    float4 color,secondary,trim;
+    float4 camera;
+};
+float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOORD1,
+            float3 bind:TEXCOORD2,float3 world:TEXCOORD3):SV_Target {
+    int kind=(int)color.w;
+    float4 t=baseMap.Sample(tex,uv);
+    float4 m=maskMap.Sample(maskSampler,uv);
+    float3 albedo=color.rgb;
+    float3 n=normalize(normal),eye=normalize(camera.xyz-world);
+    float facing=saturate(abs(dot(n,eye)));
+    float light=dot(n,normalize(float3(-.45,.65,.66)));
+    float shade=smoothstep(-.1,.02,light);
+    float3 tone=lerp(float3(.79,.73,.81),float3(1,.99,.98),shade);
+    if(kind==0){
+        // Neutral lining under outer garments until all body masks are resolved.
+        if(bind.y>-.32 && bind.y<.244 && abs(bind.x)<.146)albedo=float3(.18,.19,.23);
+    }else if(kind==1){
+        albedo*=lerp(1,t.rgb,.65);
+        tone=lerp(float3(.93,.83,.85),1,smoothstep(-.65,-.05,light));
+    }else if(kind==2){
+        if(trim.w>0)clip(m.a-.38);
+        albedo=lerp(color.rgb,secondary.rgb,.46);
+        if(secondary.w>0){clip(t.a-.4);albedo*=t.rgb;}
+        tone=lerp(float3(.69,.64,.72),1,shade);
+        albedo+=.12*pow(saturate(dot(n,normalize(float3(0,.36,.93)))),16);
+    }else if(kind==3 || kind==8){
+        clip(t.a-.48);
+        if(trim.w>0)albedo=lerp(1,color.rgb,m.r)*lerp(1,secondary.rgb,m.g)*lerp(1,trim.rgb,m.b);
+        albedo*=t.rgb;
+    }else if(kind==4 || kind==7){
+        clip(t.a-.42);
+        albedo*=max(t.rgb,.3);
+        tone=1;
+    }else if(kind==6){
+        float2 q=(uv-.5)*float2(1.55,1.35);
+        float4 iris=baseMap.Sample(tex,q+.5);
+        clip(.49-max(abs(q.x),abs(q.y)));
+        clip(iris.a-.45);
+        albedo*=iris.rgb;
+        albedo+=.85*(length(q-float2(-.13,.15))<.057);
+        tone=1;
+    }else if(kind==5)tone=1;
+    float rim=.07*(1-facing)*(kind<=3);
+    return float4(saturate((albedo*tone+rim)*camera.w),1);
+}

@@ -22,3 +22,28 @@ if(BUILD_TESTING)
   add_test(NAME core COMMAND kks-check)
 endif()
 install(FILES SOURCES.md DESTINATION .)
+
+function(shader name stage)
+  foreach(format dxil spv)
+    set(src "${CMAKE_SOURCE_DIR}/shaders/${name}.hlsl")
+    set(bin "${CMAKE_BINARY_DIR}/${name}.${format}")
+    set(flags "")
+    if(format STREQUAL spv)
+      set(flags -spirv -fspv-target-env=vulkan1.1)
+    endif()
+    add_custom_command(OUTPUT "${bin}.h"
+      COMMAND "${dxc}" ${flags} -E main -T ${stage}_6_0 -Fo "${bin}" "${src}"
+      COMMAND "${CMAKE_COMMAND}" "-Dinput=${bin}" "-Doutput=${bin}.h"
+        "-Dsymbol=${name}_${format}" -P "${CMAKE_SOURCE_DIR}/cmake/embed.cmake"
+      DEPENDS "${src}" cmake/embed.cmake VERBATIM)
+    target_sources(stage PRIVATE "${bin}.h")
+  endforeach()
+endfunction()
+add_library(stage STATIC src/render.c)
+target_link_libraries(stage PUBLIC core)
+shader(skin vs)
+shader(toon ps)
+if(BUILD_TESTING)
+  add_executable(kks-visual tests/visual.c)
+  target_link_libraries(kks-visual PRIVATE stage)
+endif()

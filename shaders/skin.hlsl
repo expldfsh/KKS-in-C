@@ -1,0 +1,35 @@
+StructuredBuffer<float4> palette : register(t0,space0);
+cbuffer Scene : register(b0,space1) {
+    column_major float4x4 vp;
+    float4 options;
+};
+struct Vertex {
+    float3 p:TEXCOORD0;
+    float3 n:TEXCOORD1;
+    float2 uv:TEXCOORD2;
+    float4 weights:TEXCOORD3;
+    uint4 joints:TEXCOORD4;
+};
+struct Out {
+    float4 position:SV_Position;
+    float3 normal:TEXCOORD0;
+    float2 uv:TEXCOORD1;
+    float3 bind:TEXCOORD2;
+    float3 world:TEXCOORD3;
+};
+Out main(Vertex v) {
+    float3 p=0,n=0;
+    [unroll] for(uint i=0;i<4;i++){
+        uint j=4*v.joints[i];
+        float3 a=palette[j].xyz,b=palette[j+1].xyz,c=palette[j+2].xyz;
+        p+=v.weights[i]*(v.p.x*a+v.p.y*b+v.p.z*c+palette[j+3].xyz);
+        n+=v.weights[i]*(v.n.x*a+v.n.y*b+v.n.z*c);
+    }
+    Out o;
+    o.normal=normalize(n);
+    o.position=mul(vp,float4(p,1));
+    o.uv=v.uv;
+    o.bind=v.p;
+    o.world=p;
+    return o;
+}

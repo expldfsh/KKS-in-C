@@ -1,0 +1,33 @@
+#include "render.h"
+#include "clip.h"
+#include <SDL3/SDL_main.h>
+
+int main(int argc,char **argv){
+    if(argc<5)return 2;
+    Render r={0};
+    Catalog db={0};
+    Card card={0};
+    Actor a={0};
+    Clip c={0};
+    Source src=source_open(argv[2]);
+    int result=1;
+    if(!SDL_Init(SDL_INIT_VIDEO) || !render_open(&r,NULL))goto done;
+    printf("driver: %s\n",SDL_GetGPUDeviceDriver(r.gpu));
+    if(!catalog_load(&db,argv[1]) || card_read(&card,src.bytes)!=CHARACTER ||
+       !assemble(&a,argv[1],&db,&card,atoi(argv[3]),NULL) ||
+       !render_model(&r,&a))goto done;
+    const char *name=argc>5?argv[5]:"ks_f_tachi_00";
+    if(!clip_load(&c,&a,argv[1],!strncmp(name,"Stand",5)?"custom/custompose.unity3d":"action/animator/00.unity3d",name))goto done;
+    sample(&a,&c,argc>6?(float)atof(argv[6]):0);
+    Camera cam=camera_default();
+    if(argc>7)cam.yaw=(float)atof(argv[7]);
+    if(argc>8){cam.target=add(column(a.bones[bone(&a,"cf_j_head")].world,3),v(0,.087f,0));cam.distance=.85f;}
+    SDL_Surface *s=SDL_CreateSurface(640,880,SDL_PIXELFORMAT_RGBA32);
+    if(s && render_frame(&r,&a,cam,s->pixels,640,880) && SDL_SaveBMP(s,argv[4]))result=0;
+    SDL_DestroySurface(s);
+done:
+    if(result)fprintf(stderr,"GPU check failed: %s %s\n",SDL_GetError(),a.report);
+    render_close(&r);SDL_Quit();
+    clip_free(&c);actor_free(&a);catalog_free(&db);card_free(&card);source_close(&src);
+    return result;
+}

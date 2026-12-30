@@ -1,0 +1,267 @@
+#include "render.h"
+#include "skin.dxil.h"
+#include "skin.spv.h"
+#include "toon.dxil.h"
+#include "toon.spv.h"
+
+Camera camera_default(void) {
+    return (Camera){.target={0,.88f,0},.distance=3.6f,.fov=31,.light=1};
+}
+Mat view(Camera cam,int w,int h,V3 *eye){
+    float y=cam.yaw,p=cam.pitch;
+    *eye=add(cam.target,mul(v(sinf(y)*cosf(p),sinf(p),cosf(y)*cosf(p)),cam.distance));
+    return mm(perspective(cam.fov*PI/180,(float)w/h,.01f,50),look(*eye,cam.target));
+}
+static SDL_GPUShader *shader(Render *r,bool vertex){
+    bool spv=SDL_GetGPUShaderFormats(r->gpu)&SDL_GPU_SHADERFORMAT_SPIRV;
+    SDL_GPUShaderCreateInfo info={
+        .code=vertex?(spv?skin_spv:skin_dxil):(spv?toon_spv:toon_dxil),
+        .code_size=vertex?(spv?sizeof(skin_spv):sizeof(skin_dxil)):(spv?sizeof(toon_spv):sizeof(toon_dxil)),
+        .format=spv?SDL_GPU_SHADERFORMAT_SPIRV:SDL_GPU_SHADERFORMAT_DXIL,
+        .entrypoint="main",.stage=vertex?SDL_GPU_SHADERSTAGE_VERTEX:SDL_GPU_SHADERSTAGE_FRAGMENT,
+        .num_storage_buffers=vertex?1:0,.num_samplers=vertex?0:2,.num_uniform_buffers=1
+    };
+    return SDL_CreateGPUShader(r->gpu,&info);
+}
+static bool pipeline(Render *r){
+    SDL_GPUShader *vs=shader(r,true),*ps=shader(r,false);
+    SDL_GPUVertexBufferDescription layout={.pitch=sizeof(Vertex)};
+    SDL_GPUVertexAttribute attrs[]={
+        {0,0,SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,offsetof(Vertex,pos)},
+        {1,0,SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,offsetof(Vertex,normal)},
+        {2,0,SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2,offsetof(Vertex,uv)},
+        {3,0,SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,offsetof(Vertex,weights)},
+        {4,0,SDL_GPU_VERTEXELEMENTFORMAT_UINT4,offsetof(Vertex,joints)}
+    };
+    SDL_GPUColorTargetDescription color={.format=r->format};
+    SDL_GPUGraphicsPipelineCreateInfo info={
+        .vertex_shader=vs,.fragment_shader=ps,
+        .vertex_input_state={&layout,1,attrs,5},
+        .primitive_type=SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
+        .rasterizer_state={.enable_depth_clip=true},
+        .depth_stencil_state={.compare_op=SDL_GPU_COMPAREOP_LESS_OR_EQUAL,.enable_depth_test=true,.enable_depth_write=true},
+        .target_info={.color_target_descriptions=&color,.num_color_targets=1,
+            .has_depth_stencil_target=true,.depth_stencil_format=SDL_GPU_TEXTUREFORMAT_D32_FLOAT}
+    };
+    if(vs && ps)r->pipeline=SDL_CreateGPUGraphicsPipeline(r->gpu,&info);
+    if(vs)SDL_ReleaseGPUShader(r->gpu,vs);
+    if(ps)SDL_ReleaseGPUShader(r->gpu,ps);
+    return r->pipeline!=NULL;
+}
+static SDL_GPUTexture *texture(Render *r,int w,int h,SDL_GPUTextureFormat fmt,SDL_GPUTextureUsageFlags usage){
+    SDL_GPUTextureCreateInfo info={.type=SDL_GPU_TEXTURETYPE_2D,.format=fmt,.usage=usage,
+        .width=w,.height=h,.layer_count_or_depth=1,.num_levels=1};
+    return SDL_CreateGPUTexture(r->gpu,&info);
+}
+static SDL_GPUTransferBuffer *transfer(Render *r,int size,bool download){
+    SDL_GPUTransferBufferCreateInfo info={.size=size,.usage=download?SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD:SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD};
+    return SDL_CreateGPUTransferBuffer(r->gpu,&info);
+}
+static SDL_GPUTexture *upload_image(Render *r,SDL_GPUCopyPass *pass,Image img){
+    SDL_GPUTextureFormat fmt=img.format==10?SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM:
+        img.format==12?SDL_GPU_TEXTUREFORMAT_BC3_RGBA_UNORM:img.format==25?SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM:
+        SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    SDL_GPUTexture *t=texture(r,img.w,img.h,fmt,SDL_GPU_TEXTUREUSAGE_SAMPLER);
+    if(!t)return NULL;
+    SDL_GPUTransferBuffer *buf=transfer(r,(int)img.size,false);
+    void *dst=buf?SDL_MapGPUTransferBuffer(r->gpu,buf,false):NULL;
+    if(dst){
+        memcpy(dst,img.pixels,img.size);
+        SDL_UnmapGPUTransferBuffer(r->gpu,buf);
+        SDL_GPUTextureTransferInfo src={.transfer_buffer=buf};
+        SDL_GPUTextureRegion target={.texture=t,.w=img.w,.h=img.h,.d=1};
+        SDL_UploadToGPUTexture(pass,&src,&target,false);
+    }else{SDL_ReleaseGPUTexture(r->gpu,t);t=NULL;}
+    if(buf)SDL_ReleaseGPUTransferBuffer(r->gpu,buf);
+    return t;
+}
+bool render_open(Render *r,SDL_Window *window){
+    *r=(Render){0};
+    r->gpu=SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_DXIL|SDL_GPU_SHADERFORMAT_SPIRV,false,NULL);
+    if(!r->gpu)return false;
+    if(window && !SDL_ClaimWindowForGPUDevice(r->gpu,window))return false;
+    r->window=window;
+    r->format=window?SDL_GetGPUSwapchainTextureFormat(r->gpu,window):SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    if(!pipeline(r))return false;
+    SDL_GPUSamplerCreateInfo si={.min_filter=SDL_GPU_FILTER_LINEAR,.mag_filter=SDL_GPU_FILTER_LINEAR};
+    r->sampler=SDL_CreateGPUSampler(r->gpu,&si);
+    SDL_GPUCommandBuffer *cmd=SDL_AcquireGPUCommandBuffer(r->gpu);
+    if(!cmd)return false;
+    SDL_GPUCopyPass *pass=SDL_BeginGPUCopyPass(cmd);
+    uint32_t white=0xffffffff;
+    r->white=upload_image(r,pass,(Image){1,1,4,4,(uint8_t*)&white});
+    SDL_EndGPUCopyPass(pass);
+    return SDL_SubmitGPUCommandBuffer(cmd) && r->white && r->sampler;
+}
+static void release(Render *r,Model *m) {
+    if(m->vertices)SDL_ReleaseGPUBuffer(r->gpu,m->vertices);
+    if(m->indices)SDL_ReleaseGPUBuffer(r->gpu,m->indices);
+    if(m->palette)SDL_ReleaseGPUBuffer(r->gpu,m->palette);
+    if(m->upload)SDL_ReleaseGPUTransferBuffer(r->gpu,m->upload);
+    for(int i=0;i<m->count;i++)if(m->images[i])SDL_ReleaseGPUTexture(r->gpu,m->images[i]);
+    free(m->images);
+}
+void render_close(Render *r){
+    if(!r->gpu)return;
+    SDL_WaitForGPUIdle(r->gpu);
+    release(r,&r->model);
+    if(r->depth)SDL_ReleaseGPUTexture(r->gpu,r->depth);
+    if(r->white)SDL_ReleaseGPUTexture(r->gpu,r->white);
+    if(r->sampler)SDL_ReleaseGPUSampler(r->gpu,r->sampler);
+    if(r->pipeline)SDL_ReleaseGPUGraphicsPipeline(r->gpu,r->pipeline);
+    if(r->window)SDL_ReleaseWindowFromGPUDevice(r->gpu,r->window);
+    SDL_DestroyGPUDevice(r->gpu);
+    *r=(Render){0};
+}
+static SDL_GPUBuffer *buffer(Render *r,int size,SDL_GPUBufferUsageFlags usage){
+    SDL_GPUBufferCreateInfo info={.size=size,.usage=usage};
+    return SDL_CreateGPUBuffer(r->gpu,&info);
+}
+static void copy_buffer(SDL_GPUCopyPass *pass,SDL_GPUTransferBuffer *from,int offset,SDL_GPUBuffer *to,int size,bool cycle){
+    SDL_GPUTransferBufferLocation src={.transfer_buffer=from,.offset=offset};
+    SDL_GPUBufferRegion dst={.buffer=to,.size=size};
+    SDL_UploadToGPUBuffer(pass,&src,&dst,cycle);
+}
+bool render_model(Render *r,Actor *a){
+    int vs=a->nv*sizeof(Vertex),is=a->ni*4,bones=0;
+    for(int i=0;i<a->ns;i++)bones+=a->surfaces[i].mesh.nb;
+    Model m={0};
+    m.images=calloc(a->ns*2,sizeof(*m.images));
+    if(!m.images)return false;
+    m.count=a->ns*2;
+    m.vertices=buffer(r,vs,SDL_GPU_BUFFERUSAGE_VERTEX);
+    m.indices=buffer(r,is,SDL_GPU_BUFFERUSAGE_INDEX);
+    m.palette=buffer(r,bones*sizeof(Mat),SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
+    m.upload=transfer(r,bones*sizeof(Mat),false);
+    SDL_GPUTransferBuffer *temp=transfer(r,vs+is,false);
+    if(!m.vertices || !m.indices || !m.palette || !m.upload || !temp)goto fail;
+    Vertex *vtx=SDL_MapGPUTransferBuffer(r->gpu,temp,false);
+    if(!vtx)goto fail;
+    uint32_t *idx=(uint32_t*)(vtx+a->nv);
+    int base=0;
+    for(int i=0;i<a->ns;i++){
+        Mesh s=a->surfaces[i].mesh;
+        memcpy(vtx,s.vertices,s.nv*sizeof(Vertex));
+        memcpy(idx,s.indices,s.ni*4);
+        for(int j=0;j<s.nv;j++)for(int k=0;k<4;k++)vtx[j].joints[k]+=base;
+        vtx+=s.nv;idx+=s.ni;base+=s.nb;
+    }
+    SDL_UnmapGPUTransferBuffer(r->gpu,temp);
+    SDL_GPUCommandBuffer *cmd=SDL_AcquireGPUCommandBuffer(r->gpu);
+    if(!cmd)goto fail;
+    SDL_GPUCopyPass *pass=SDL_BeginGPUCopyPass(cmd);
+    copy_buffer(pass,temp,0,m.vertices,vs,false);
+    copy_buffer(pass,temp,vs,m.indices,is,false);
+    bool valid=true;
+    for(int i=0;i<m.count && valid;i++){
+        Surface *s=a->surfaces+i/2;
+        Image img=i%2?s->mask:s->tex;
+        if(img.pixels){
+            m.images[i]=upload_image(r,pass,img);
+            valid=m.images[i]!=NULL;
+        }
+    }
+    SDL_EndGPUCopyPass(pass);
+    if(!SDL_SubmitGPUCommandBuffer(cmd) || !valid)goto fail;
+    SDL_ReleaseGPUTransferBuffer(r->gpu,temp);
+    release(r,&r->model);
+    r->model=m;
+    return true;
+fail:
+    if(temp)SDL_ReleaseGPUTransferBuffer(r->gpu,temp);
+    release(r,&m);
+    return false;
+}
+
+static bool palette(Render *r,SDL_GPUCommandBuffer *cmd,const Actor *a){
+    Model *m=&r->model;
+    Mat *dest=SDL_MapGPUTransferBuffer(r->gpu,m->upload,true);
+    if(!dest)return false;
+    int n=0;
+    for(int i=0;i<a->ns;i++){
+        Mesh mesh=a->surfaces[i].mesh;
+        for(int j=0;j<mesh.nb;j++){
+            Binding b=mesh.bones[j];
+            dest[n++]=mm(a->bones[b.joint].world,b.bind);
+        }
+    }
+    SDL_UnmapGPUTransferBuffer(r->gpu,m->upload);
+    SDL_GPUCopyPass *copy=SDL_BeginGPUCopyPass(cmd);
+    copy_buffer(copy,m->upload,0,m->palette,n*sizeof(Mat),true);
+    SDL_EndGPUCopyPass(copy);
+    return true;
+}
+static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,const Actor *a,Camera cam){
+    Model *m=&r->model;
+    V3 eye;
+    struct {Mat vp;V4 options;} scene={view(cam,r->w,r->h,&eye)};
+    SDL_BindGPUGraphicsPipeline(pass,r->pipeline);
+    SDL_PushGPUVertexUniformData(cmd,0,&scene,sizeof(scene));
+    SDL_GPUBufferBinding vertices={m->vertices},indices={m->indices};
+    SDL_BindGPUVertexBuffers(pass,0,&vertices,1);
+    SDL_BindGPUIndexBuffer(pass,&indices,SDL_GPU_INDEXELEMENTSIZE_32BIT);
+    SDL_BindGPUVertexStorageBuffers(pass,0,&m->palette,1);
+    int vi=0,ii=0;
+    for(int i=0;i<a->ns;i++){
+        Surface *s=a->surfaces+i;
+        SDL_GPUTexture *tex=m->images[2*i],*mask=m->images[2*i+1];
+        SDL_GPUTextureSamplerBinding maps[]={{tex?tex:r->white,r->sampler},{mask?mask:r->white,r->sampler}};
+        SDL_BindGPUFragmentSamplers(pass,0,maps,2);
+        V4 settings[]={v4(s->colors[0],(float)s->kind),v4(s->colors[1],tex!=NULL),v4(s->colors[2],mask!=NULL),v4(eye,cam.light)};
+        SDL_PushGPUFragmentUniformData(cmd,0,settings,sizeof(settings));
+        SDL_DrawGPUIndexedPrimitives(pass,s->mesh.ni,1,ii,vi,0);
+        vi+=s->mesh.nv;ii+=s->mesh.ni;
+    }
+}
+bool render_frame(Render *r,const Actor *a,Camera cam,void *capture,int width,int height){
+    SDL_GPUTexture *target=NULL;
+    SDL_GPUCommandBuffer *cmd=SDL_AcquireGPUCommandBuffer(r->gpu);
+    if(!cmd)return false;
+    Uint32 w=width,h=height;
+    if(capture){
+        target=texture(r,w,h,r->format,SDL_GPU_TEXTUREUSAGE_COLOR_TARGET);
+        if(!target){SDL_CancelGPUCommandBuffer(cmd);return false;}
+    }else{
+        if(!SDL_WaitAndAcquireGPUSwapchainTexture(cmd,r->window,&target,&w,&h)){
+            SDL_CancelGPUCommandBuffer(cmd);return false;
+        }
+        if(!target)return SDL_SubmitGPUCommandBuffer(cmd);
+    }
+    if(r->w!=w || r->h!=h || !r->depth){
+        if(r->depth)SDL_ReleaseGPUTexture(r->gpu,r->depth);
+        r->depth=texture(r,w,h,SDL_GPU_TEXTUREFORMAT_D32_FLOAT,SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET);
+        r->w=w;r->h=h;
+    }
+    if(!r->depth || (a && !palette(r,cmd,a))){
+        SDL_SubmitGPUCommandBuffer(cmd);
+        if(capture)SDL_ReleaseGPUTexture(r->gpu,target);
+        return false;
+    }
+    SDL_FColor backgrounds[]={{.85f,.89f,.93f,1},{.14f,.16f,.21f,1},{.99f,.94f,.9f,1},{0,0,0,0}};
+    SDL_GPUColorTargetInfo color={.texture=target,.load_op=SDL_GPU_LOADOP_CLEAR,
+        .store_op=SDL_GPU_STOREOP_STORE,.clear_color=backgrounds[cam.background&3]};
+    SDL_GPUDepthStencilTargetInfo z={.texture=r->depth,.load_op=SDL_GPU_LOADOP_CLEAR,
+        .store_op=SDL_GPU_STOREOP_DONT_CARE,.clear_depth=1,.cycle=true};
+    SDL_GPURenderPass *pass=SDL_BeginGPURenderPass(cmd,&color,1,&z);
+    if(a)draw(r,cmd,pass,a,cam);
+    SDL_EndGPURenderPass(pass);
+    if(!capture)return SDL_SubmitGPUCommandBuffer(cmd);
+    SDL_GPUTransferBuffer *buf=transfer(r,w*h*4,true);
+    if(!buf){SDL_CancelGPUCommandBuffer(cmd);SDL_ReleaseGPUTexture(r->gpu,target);return false;}
+    SDL_GPUCopyPass *copy=SDL_BeginGPUCopyPass(cmd);
+    SDL_GPUTextureRegion src={.texture=target,.w=w,.h=h,.d=1};
+    SDL_GPUTextureTransferInfo dst={.transfer_buffer=buf};
+    SDL_DownloadFromGPUTexture(copy,&src,&dst);
+    SDL_EndGPUCopyPass(copy);
+    SDL_GPUFence *f=SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
+    bool ok=f && SDL_WaitForGPUFences(r->gpu,true,&f,1);
+    void *bytes=ok?SDL_MapGPUTransferBuffer(r->gpu,buf,false):NULL;
+    if(bytes){
+        memcpy(capture,bytes,w*h*4);
+        SDL_UnmapGPUTransferBuffer(r->gpu,buf);
+    }
+    if(f)SDL_ReleaseGPUFence(r->gpu,f);
+    SDL_ReleaseGPUTransferBuffer(r->gpu,buf);
+    SDL_ReleaseGPUTexture(r->gpu,target);
+    return bytes!=NULL;
+}

@@ -1,0 +1,32 @@
+#pragma once
+#include "actor.h"
+#include <SDL3/SDL.h>
+
+typedef struct {
+    V3 target;
+    float yaw,pitch,distance,fov,light;
+    int background;
+} Camera;
+typedef struct {
+    SDL_GPUBuffer *vertices,*indices,*palette;
+    SDL_GPUTransferBuffer *upload;
+    SDL_GPUTexture **images;
+    int count;
+} Model;
+typedef struct {
+    SDL_GPUDevice *gpu;
+    SDL_Window *window;
+    SDL_GPUTextureFormat format;
+    SDL_GPUGraphicsPipeline *pipeline;
+    SDL_GPUSampler *sampler;
+    SDL_GPUTexture *depth,*white;
+    int w,h;
+    Model model;
+} Render;
+
+Camera camera_default(void);
+Mat view(Camera cam,int w,int h,V3 *eye);
+bool render_open(Render *r,SDL_Window *window);
+void render_close(Render *r);
+bool render_model(Render *r,Actor *a);
+bool render_frame(Render *r,const Actor *a,Camera cam,void *capture,int width,int height);
