@@ -1,21 +1,22 @@
 #include "pose.h"
 #include <miniz.h>
 
-// Version 1, little endian, IEEE 754. Slots always mean L/R wrist, L/R
+// Versions 1 and 2, little endian, IEEE 754. Slots always mean L/R wrist, L/R
 // ankle and head, never transient indices into an assembled actor.
 typedef struct {
     char magic[8];
     uint32_t clip;
     float time;
-    uint32_t blink;
+    uint32_t eyes; // v1: blink. v2: bit 0 = blink, upper bits = selected eye pose.
     struct {uint32_t flags;V3 target,pole;} joints[5];
     uint32_t crc;
 } StoredPose;
 _Static_assert(sizeof(StoredPose)==164,"Unexpected pose layout");
 
 bool pose_save(const char *path,const Actor *a,const Motion *m){
-    if(m->external)return false;
+    if(m->external || (unsigned)m->eyes>=EYES_COUNT)return false;
     StoredPose p={"KKSCPS1",m->current,m->time,m->blink};
+    if(m->eyes!=EYES_MOTION){p.magic[6]='2';p.eyes|=(uint32_t)m->eyes<<1;}
     // KKSCPS1 reserved wire ID 4 for procedural idle.
     if(m->current==NATIVE_CLIPS)p.clip=4;
     else if(m->current>=4)p.clip++;
@@ -36,15 +37,16 @@ bool pose_read(Bytes bytes,const Actor *a,const Clip *clips,Motion *m){
     StoredPose p;
     if(!bytes.p || bytes.n!=sizeof(p))return false;
     memcpy(&p,bytes.p,sizeof(p));
-    if(memcmp(p.magic,"KKSCPS1",8) || p.crc!=mz_crc32(0,bytes.p,bytes.n-4) ||
-       p.clip>NATIVE_CLIPS || !(p.time>=0 && p.time<604800) || p.blink>1)return false;
+    bool v2=!memcmp(p.magic,"KKSCPS2",8);
+    if((!v2 && memcmp(p.magic,"KKSCPS1",8)) || p.crc!=mz_crc32(0,bytes.p,bytes.n-4) ||
+       p.clip>NATIVE_CLIPS || !(p.time>=0 && p.time<604800) || p.eyes>=(v2?2*EYES_COUNT:2))return false;
     if(p.clip==4)p.clip=NATIVE_CLIPS;
     else if(p.clip>4)p.clip--;
     if(p.clip<NATIVE_CLIPS && !clips[p.clip].tracks)return false;
     Motion next=*m;
     next.external=NULL;next.loop_start=next.loop_end=0;
     next.paused=next.pose=true;next.automatic=false;next.transition=0;
-    next.time=p.time;next.current=p.clip;next.blink=p.blink!=0;
+    next.time=p.time;next.current=p.clip;next.blink=(p.eyes&1)!=0;next.eyes=p.eyes>>1;
     next.gaze=next.look=next.pull=ZERO;next.strand=-1;
     V3 root=position(a,0);
     for(int i=0;i<5;i++){

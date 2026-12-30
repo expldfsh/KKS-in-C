@@ -267,10 +267,18 @@ int main(int argc,char **argv){
             Grip *g=v.motion.grip+i;g->locked=true;
             g->target=i==4?(V3){.2f,.1f,0}:add(position(a,g->end),(V3){.02f,.03f,.01f});
         }
+        char *legacy=NULL;SDL_asprintf(&legacy,"%s-v1.kkpose",argv[7]);
+        assert(pose_save(legacy,a,&v.motion));
+        Motion check=v.motion;check.eyes=EYES_CLOSED;
+        Source original=source_open(legacy);
+        assert(pose_read(original.bytes,a,v.active->clips,&check) && check.eyes==EYES_MOTION);
+        source_close(&original);SDL_free(legacy);
+        v.motion.eyes=EYES_RIGHT;
         assert(pose_save(path,a,&v.motion) && !pose_save(path,a,&v.motion));
         v.motion=prior;
         push_file(path);wait_load(&v);
         assert(v.motion.pose && v.motion.paused && v.motion.grip[4].locked && v.can_undo);
+        assert(v.motion.eyes==EYES_RIGHT);
         for(int i=0;i<5;i++)assert(v.motion.grip[i].locked && v.motion.grip[i].mix==1);
         V3 wrist=position(a,v.motion.grip[0].end);
         restore_pose(&v);assert(!v.motion.grip[0].locked);
