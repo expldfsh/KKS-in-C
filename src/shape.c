@@ -13,7 +13,7 @@ static bool frame(const Shape *s,int k,float values[9]){
     for(int i=0;i<9;i++)if(!(fabsf(values[i])<1000))return false;
     return true;
 }
-static bool apply(Bone *b,Shape *s,float value,const int flags[9],bool absolute_scale,bool head){
+static bool apply(Bone *b,Shape *s,float value,const int flags[9],bool absolute_scale,bool target){
     if(!isfinite(value))return false;
     // Extended controls extrapolate between the two endpoints. Using
     // the terminal segment instead can invert eyelid and brow slopes.
@@ -23,8 +23,8 @@ static bool apply(Bone *b,Shape *s,float value,const int flags[9],bool absolute_
     float tkey=outside?x:x*(s->count-1)-k;
     float a[9],z[9],mid[9];
     if(!frame(s,k,a) || !frame(s,outside?s->count-1:k+1,z) || !frame(s,(s->count-1)/2,mid))return false;
-    if(head){
-        // A head row assigns components. Repeated rows replace just those
+    if(target){
+        // A target row assigns components. Repeated rows replace just those
         // axes, never accumulate a second offset from the prefab pose.
         float p[3],scale[3];
         memcpy(p,&b->shape.t,sizeof(p));
@@ -173,7 +173,7 @@ static int height_aid(Actor *a,V3 scale){
 // Garment roots are eight sectors around the waist. Two translation
 // controls and a local flare angle feed each sector before simulation.
 typedef struct {
-    V3 offset[8][2],front,rear;
+    V3 offset[8][2],front,rear,base_angle[8];
     float angle[8],width,depth,back;
     bool active[8];
 } Skirt;
@@ -188,7 +188,10 @@ static void skirt_control(Skirt *sk,Shape *s,const int flags[9],V3 delta){
     }else if(strlen(key)==5 && key[0]=='0' && key[1]>='0' && key[1]<='7' &&
              key[2]=='_' && key[3]=='0' && (key[4]=='0' || key[4]=='1')){
         int i=key[1]-'0',j=key[4]-'0';
-        sk->active[i]=true;
+        if(!j){
+            sk->active[i]=true;
+            sk->base_angle[i]=v(s->euler[0],s->euler[1],s->euler[2]);
+        }
         if(flags[0])sk->offset[i][j].x=delta.x;
         if(flags[2])sk->offset[i][j].z=delta.z;
         if(j)sk->angle[i]=s->euler[0]+s->euler[2];
@@ -214,10 +217,19 @@ static void fit_skirt(Actor *a,const Skirt *sk){
                 tilt+=.6f*(sk->width+sk->depth);
             }else tilt+=sk->depth;
         }
-        d.r=axis(v(1,0,0),tilt);
+        V3 base=sk->base_angle[i];
+        d.r=angles(base.x+tilt,base.y,base.z);
         char name[32];
         snprintf(name,sizeof(name),"cf_d_sk_%02d_00",i);
-        a->shape_rows+=accumulate(a,name,d);
+        int n=bone(a,name);
+        if(n<0 || n>=a->base)continue;
+        // The clip owns local Y. The two skirt controls fully specify X,
+        // Z and the three angles, including the diagonals' intrinsic roll.
+        Bone *b=a->bones+n;
+        b->shape=d;
+        b->absolute=TARGET_X|TARGET_Z|TARGET_ROTATION;
+        b->shaped=true;
+        a->shape_rows++;
     }
 }
 static void mapping(Actor *a,Shape *curves,int count,Value sliders,char *text,bool head) {
@@ -246,7 +258,7 @@ static void mapping(Actor *a,Shape *curves,int count,Value sliders,char *text,bo
         }
         else if(!strncmp(key,"cf_a_sk_",8)){
             Bone control={.shape=REST};
-            if(apply(&control,s,(float)slider.number,flags,false,false))
+            if(apply(&control,s,(float)slider.number,flags,false,true))
                 skirt_control(&skirt,s,flags,control.shape.t);
             continue;
         }
