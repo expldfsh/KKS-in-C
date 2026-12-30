@@ -295,10 +295,17 @@ static bool piece(Build *ctx,int cat,int id,int style,int parent,Value spec) {
     const Part *part=lookup(ctx->db,cat,id);
     Unity u;
     if(part && !strcmp(part->name,"p_dummy"))return false;
-    if(part && open_resource(&u,ctx->root,part->ab)){
+    // A stock bundle can fail to open intermittently even when the same
+    // catalog entry just worked in another slot. Reopen it once, and only
+    // before the actor has acquired any joints, surfaces or diagnostics.
+    int joints=ctx->a->nb;
+    for(int attempt=0;part && attempt<2 && !cancelled(ctx);attempt++){
+        if(attempt)ctx->a->retries++;
+        if(!open_resource(&u,ctx->root,part->ab))continue;
         int count=attach(ctx,&u,part->name,style,parent,spec,part);
         unity_close(&u);
         if(count)return true;
+        if(ctx->a->nb!=joints || ctx->a->missing!=previous_missing)break;
     }
     if(previous_missing==ctx->a->missing)missing(ctx->a,cat,id,NULL,part?"原版资源或网格不可读":"无原版列表行");
     return false;
