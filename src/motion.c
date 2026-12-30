@@ -169,6 +169,18 @@ static void dynamics(Actor *a,Motion *m,float dt) {
     m->step+=dt;
     int steps=(int)(m->step*60.f);
     m->step-=steps/60.f;
+    // Estimate the supported length along a strand from tip to root.
+    // Elastic return absorbs part of the load at each joint. Use the
+    // longest active branch at a fork so density does not grow with LOD.
+    for(int i=0;i<a->nb;i++)a->bones[i].loaded_length=0;
+    for(int i=a->nb-1;i>=0;i--){
+        Bone *b=a->bones+i;
+        if(!mobile(b) || !b->spring.authored || len(b->spring.force)==0)continue;
+        Bone *parent=a->bones+b->parent;
+        b->loaded_length+=len(sub(position(a,i),position(a,b->parent)));
+        if(!parent->spring.root && parent->spring.owner==b->spring.owner)
+            parent->loaded_length=fmaxf(parent->loaded_length,b->loaded_length*(1-b->spring.elasticity));
+    }
     for(int i=0;i<a->nb;i++){
         Bone *b=a->bones+i;
         if(!mobile(b))continue;
@@ -186,7 +198,8 @@ static void dynamics(Actor *a,Motion *m,float dt) {
         if(s.authored && len(s.force)>0 && s.owner>=0 && s.owner<a->nb){
             float scale=len(column(a->bones[s.owner].world,0));
             float pull=fmaxf(.05f,s.elasticity);
-            V3 offset=mul(s.force,scale*(1-pull)/pull);
+            float span=clampf(b->loaded_length/length,1,4);
+            V3 offset=mul(s.force,scale*span*(1-pull)/pull);
             load=cross(along,unit(add(link,offset)));
             float limit=fminf(.18f,1-s.stiffness);
             if(len(load)>limit)load=mul(unit(load),limit);

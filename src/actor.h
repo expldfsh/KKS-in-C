@@ -16,7 +16,7 @@ typedef struct {
     char name[128];
     int parent;
     TRS rest,pose,adjust,shape,previous;
-    float length;
+    float length,loaded_length;
     bool modified,shaped;
     Mat world;
     uint32_t path;
