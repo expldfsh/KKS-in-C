@@ -61,9 +61,10 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
     if(kind==6){
         float s,c;
         sincos(irisControl.z,s,c);
-        uv=mul(float2x2(c,-s,s,c),uv-.5)+.5+irisControl.xy;
+        uv=mul(float2x2(c,-s,s,c),uv-.5)+.5;
     }
     float2 baseUV=uv*texST.xy+texST.zw;
+    if(kind==6)baseUV+=irisControl.xy;
     float2 maskUV=uv*maskST.xy+maskST.zw;
     if(kind!=6 && any(texST!=float4(1,1,0,0)))baseUV=frac(baseUV);
     if(any(maskST!=float4(1,1,0,0)))maskUV=frac(maskUV);
@@ -81,11 +82,14 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
         clip(alpha-.003);
     }
     float3 albedo=color.rgb;
-    float4 under=underMap.Sample(underSampler,uv);
-    float4 over=overMap.Sample(overSampler,uv);
+    // Eye overlays are combined into the eye texture before the material
+    // applies gaze, rotation and scale. They can extend its alpha boundary.
+    float2 layerUV=kind==6?baseUV:uv;
+    float4 under=underMap.Sample(underSampler,layerUV);
+    float4 over=overMap.Sample(overSampler,layerUV);
     if(kind==2 || kind==3 || kind==8){
         if(layers.x>0)clip(under.r-properties.x);
-    }else albedo=lerp(albedo,under.rgb,layers.x*under.a);
+    }else if(kind!=6)albedo=lerp(albedo,under.rgb,layers.x*under.a);
     float3 n=normalize(normal),eye=normalize(camera.xyz-world);
     float4 detail=0;
     if(channels.z>0)detail=detailMap.Sample(detailSampler,uv*detailST.xy+detailST.zw);
@@ -155,15 +159,19 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
         tone=1;
     }else if(kind==6){
         float2 q=baseUV-.5;
-        float4 iris=t;
-        clip(.49-max(abs(q.x),abs(q.y)));
-        clip(iris.a-.45);
+        clip(.5-max(abs(q.x),abs(q.y)));
+        float below=saturate(layers.x)*under.a;
+        float above=saturate(layers.y)*over.a;
+        float coverage=lerp(lerp(t.a,1,below),1,above);
+        clip(coverage-.45);
+        float3 base=lerp(t.rgb*t.a,under.rgb,below);
         if(trim.w>0){
             float2 mask=float2(baseUV.x,saturate(.5+q.y*gradient.z+gradient.y));
             float dye=maskMap.Sample(maskSampler,mask).r;
             albedo=lerp(albedo,secondary.rgb,dye*gradient.x);
         }
-        albedo*=iris.rgb;
+        float3 painted=lerp(albedo*base,over.rgb,above);
+        albedo=painted/max(coverage,.001);
         tone=1;
     }else if(kind==5){
         if(secondary.w>0)albedo=lerp(secondary.rgb,albedo,t.r);
@@ -185,14 +193,14 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
     // Detail red selects highlights. In skin atlases it marks the bridge of
     // the nose and cheek glints, not a dye or a dark decal.
     float glint=saturate(detail.r*channels.z);
-    albedo=lerp(albedo,over.rgb,saturate(layers.y)*over.a);
+    if(kind!=6)albedo=lerp(albedo,over.rgb,saturate(layers.y)*over.a);
     if(kind==6){
         if(upperTint.a>0){
-            float4 h=upperMap.Sample(upperSampler,uv+glintOffset.xy);
+            float4 h=upperMap.Sample(upperSampler,baseUV+glintOffset.xy);
             albedo=lerp(albedo,h.rgb*upperTint.rgb,h.a*upperTint.a);
         }
         if(lowerTint.a>0){
-            float4 h=lowerMap.Sample(lowerSampler,uv+glintOffset.zw);
+            float4 h=lowerMap.Sample(lowerSampler,baseUV+glintOffset.zw);
             albedo=lerp(albedo,h.rgb*lowerTint.rgb,h.a*lowerTint.a);
         }
     }

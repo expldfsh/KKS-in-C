@@ -201,6 +201,20 @@ int main(int argc, char **argv) {
     }
     assert(fabsf(face_open(.92f,1)-.92f)<1e-6f && face_open(1,1)==1);
     assert(fabsf(face_open(.83f,.5f)-.41f)<1e-6f && face_open(.92f,0)==0);
+    {
+        V4 st={1.5f,1,-.25f,0},control={.25f,.25f,.01f,0};
+        V4 at=eye_offset(control,st,ZERO);
+        assert(fabsf(at.x-.075f)<1e-6f && fabsf(at.y+.025f)<1e-6f && at.z==control.z);
+        at=eye_offset(control,st,v(2,-2,0));
+        assert(fabsf(len(v(at.x/.3f,at.y/.1f,0))-1)<1e-5f);
+        Actor a={.no_blink=true,.rest_lids=.08f,.lid_correction={0,.33f,.17f}};
+        Motion m=motion_start(&a);
+        assert(!m.blink);
+        m.tracking=true;m.gaze=m.look=v(0,.25f,0);
+        motion_update(&a,&m,NULL,0);
+        assert(fabsf(a.eyelids[0]-.24f)<1e-5f && a.brow==0);
+        assert(a.eye_look.y==.25f);
+    }
     particle_test();
     Vmd wink_motion={.eye_keys=2,.duration=1};
     wink_motion.eyelids[1]=(VmdChannel){.count=2,.keys=wink_keys};

@@ -232,30 +232,19 @@ static void material(Build *ctx,Unity *u,Surface *s,Unity *owner,Object *mat,Val
     }
     ctx->a->texture_bytes+=s->tex.size+s->mask.size;
 }
-// Some custom irises use half-size artwork centered in a transparent
-// canvas. Estimate only centered, compact images. Leave full, off-center
-// or compressed artwork alone and let explicit editor UVs take precedence.
-static V4 iris_uv(Image image,Value face){
-    Value x=member(face,"pupilWidth"),y=member(face,"pupilHeight");
-    float sx=x.kind==NUMBER?clampf((float)x.number,0,1):.85f;
-    float sy=y.kind==NUMBER?clampf((float)y.number,0,1):.85f;
-    float scaleX=2.8f-2*sx,scaleY=2.8f-2*sy;
-    V4 uv={scaleX,scaleY,(1-scaleX)*.5f,(1-scaleY)*.5f};
-    int w=image.w,h=image.h;
-    if(!image.pixels || image.format!=4 || w<32 || h<32)return uv;
-    int step=SDL_max(1,SDL_max(w,h)/512);
-    int l=w,r=-1,t=h,b=-1;
-    for(int y=0;y<h;y+=step)for(int x=0;x<w;x+=step){
-        if(image.pixels[((size_t)y*w+x)*4+3]<115)continue;
-        l=SDL_min(l,x);r=SDL_max(r,x);t=SDL_min(t,y);b=SDL_max(b,y);
-    }
-    float width=(r-l+step)/(float)w,height=(b-t+step)/(float)h;
-    if(width<.11f || height<.15f || width>.28f || height>.42f ||
-       abs(l+r-w)>w/10 || abs(t+b-h)>h/10)return uv;
-    uv.x=clampf(scaleX*width/.36f,.44f,1.4f);
-    uv.y=clampf(scaleY*height/.48f,.48f,1.4f);
-    uv.z=(1-uv.x)*.5f;uv.w=(1-uv.y)*.5f;
-    return uv;
+// EyeLookMaterialControll scales each layer around its texture center.
+// The source's transparent margins are part of the artwork.
+static V4 iris_uv(Value face){
+    float x=2.8f-2*unit_value(member(face,"pupilWidth"),.85f);
+    float y=2.8f-2*unit_value(member(face,"pupilHeight"),.85f);
+    return (V4){x,y,(1-x)*.5f,(1-y)*.5f};
+}
+V4 eye_offset(V4 control,V4 uv,V3 gaze){
+    V3 rate=v(control.x+gaze.x,control.y-gaze.y,0);
+    if(len(rate)>1)rate=unit(rate);
+    float x=.1f*mixf(1,5,clampf(uv.x-1,0,1));
+    float y=.1f*mixf(1,5,clampf(uv.y-1,0,1));
+    return (V4){x*rate.x,-y*rate.y,control.z,0};
 }
 // Takes ownership of m, including hidden or rejected material groups.
 static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value spec,
@@ -296,14 +285,14 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
         s->colors[k]=color;
     }
     if(style==IRIS){
-        s->uv=iris_uv(s->tex,spec);
+        s->uv=iris_uv(spec);
         Value x=member(spec,"pupilX"),y=member(spec,"pupilY"),tilt=item(member(spec,"shapeValueFace"),33);
         float side=strstr(s->name,"_R")?-1.f:1.f;
         // Keep iris paint and its separate overlay at the same center.
         float dx=x.kind==NUMBER?(.2f-.8f*clampf((float)x.number,0,1))*side:0;
-        float dy=y.kind==NUMBER?.5f-clampf((float)y.number,0,1):0;
+        float dy=y.kind==NUMBER?clampf((float)y.number,0,1)-.5f:0;
         float angle=tilt.kind==NUMBER?(.5f-clampf((float)tilt.number,0,1))*.04f*side:0;
-        s->iris=(V4){dx*.1f,dy*.1f,angle*TAU,0};
+        s->iris=(V4){dx,dy,angle*TAU,0};
     }
     s->copy=copy.n!=0;
     Bytes material_name=s->copy?copy:object_name(owner,mat);
@@ -421,6 +410,8 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
         read_dynamics(a,&p,map,e->dynamics,e->standalone?-1:a->slot,kind==ACCESSORY?ctx->accessory:-1);
     }
     Field controller=kind==FACE?face_controller(&p):(Field){0};
+    if(controller.node)a->lid_correction=v(clampf(real(field(controller,"EyeLookUpCorrect")),0,1),
+        clampf(real(field(controller,"EyeLookDownCorrect")),0,1),clampf(real(field(controller,"EyeLookSideCorrect")),0,1));
     if(kind==BODY)shape_read(a,u,ctx->root,"cf_anmShapeBody",member(spec,"shapeValueBody"),false);
     if(kind==FACE){
         char curve[160];
@@ -572,6 +563,13 @@ static bool build_actor(Build *job,Outfit *override){
     // ChaControl caps only the eye controller's OpenMax. Brows have
     // their own range, even when both are driven by the same blink.
     float eyes=opening(card->status,"eyesOpenMax",.92f);
+    a->no_blink=!integer(member(card->status,"eyesBlink"),1);
+    Value ext=member(card->plugins,"com.deathweasel.bepinex.eyecontrol");
+    if(integer(item(ext,0),-1)==0){
+        Value data=item(ext,1);
+        if(member(data,"EyeOpenMax").kind==NUMBER)eyes=opening(data,"EyeOpenMax",.92f);
+        if(integer(member(data,"DisableBlinking"),0))a->no_blink=true;
+    }
     float brow=opening(card->status,"eyebrowOpenMax",1);
     a->rest_lids=1-eyes;
     a->rest_brow=1-brow;

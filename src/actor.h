@@ -79,13 +79,15 @@ typedef struct {
     bool legacy;
     int blink_meshes;
     float eyelids[2],rest_lids,brow,rest_brow;
-    bool hide_eye_glint;
+    bool hide_eye_glint,no_blink;
+    V3 eye_look,lid_correction;
     Wear wear;
     unsigned garments,partial,has_half,configured;
     char report[512];
     AssemblyFailure failure;
 } Actor;
 
+V4 eye_offset(V4 control,V4 uv,V3 gaze);
 float face_open(float maximum,float rate);
 void read_dynamics(Actor *a,Prefab *p,int *map,Value edits,int outfit,int accessory);
 void toggle_accessory(Actor *a,int slot);

@@ -4,7 +4,7 @@ V3 position(const Actor *a,int index) {
     return index<0?ZERO:column(a->bones[index].world,3);
 }
 Motion motion_start(Actor *a){
-    Motion m={.strand=-1,.current=NEUTRAL_STAND,.blink=true,.physics=true,.speed=1,.idle_interval=14,.cadence=1,.gaze_scale=1,.seed=17};
+    Motion m={.strand=-1,.current=NEUTRAL_STAND,.blink=!a->no_blink,.physics=true,.speed=1,.idle_interval=14,.cadence=1,.gaze_scale=1,.seed=17};
     const char *names[][3]={
         {"cf_j_arm00_L","cf_j_forearm01_L","cf_j_hand_L"},
         {"cf_j_arm00_R","cf_j_forearm01_R","cf_j_hand_R"},
@@ -398,7 +398,14 @@ static void tick(Actor *a,Motion *m,const Clip *clip,const Clip *prior,float dt)
     }
     float blink=m->blink?clampf(1-fabsf(fmodf(m->clock,4.9f)-3.6f)*9,0,1):0;
     a->brow=1-face_open(1-a->rest_brow,1-blink);
-    blink=1-face_open(1-a->rest_lids,1-blink);
+    V3 correct=a->lid_correction;
+    float maximum=1-a->rest_lids;
+    float pitch=m->look.y;
+    float lift=(pitch<0?correct.x:-correct.y)*sqrtf(fabsf(pitch));
+    lift-=correct.z*sqrtf(fabsf(m->look.x));
+    lift=clampf(lift,-fmaxf(correct.y,correct.z),correct.x);
+    float open=fminf(maximum,1-correct.x)+maximum*lift;
+    blink=1-face_open(open,1-blink);
     float eyelids[2]={blink,blink};
     if(m->eyes!=EYES_MOTION){
         eyelids[0]=m->eyes==EYES_HALF?.5f:(m->eyes==EYES_CLOSED || m->eyes==EYES_LEFT);
@@ -406,13 +413,7 @@ static void tick(Actor *a,Motion *m,const Clip *clip,const Clip *prior,float dt)
     }else if(m->external && m->external->eye_keys)
         for(int side=0;side<2;side++)eyelids[side]=vmd_eye(m->external,m->time,side!=0);
     a->eyelids[0]=eyelids[0];a->eyelids[1]=eyelids[1];
-    for(int i=a->base;i<a->nb;i++){
-        Bone *b=a->bones+i;
-        if(!strncmp(b->name,"cf_J_hitomi_tx",14)){
-            b->pose.t.x+=m->look.x*.022f;
-            b->pose.t.y-=m->look.y*.02f;
-        }
-    }
+    a->eye_look=m->look;
     world_pose(a);
     if(m->physics)dynamics(a,m,dt);
 }
