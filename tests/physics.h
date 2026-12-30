@@ -1,4 +1,5 @@
 #include "loader.h"
+#include "section.h"
 // Measure skinned geometry rather than treating a nonzero solver angle
 // as proof of visible motion. The reference stays in memory only.
 static float mesh_travel(const Actor *a,V3 *rest,bool save){
@@ -113,10 +114,18 @@ static int physics_test(const char *root,const char *path,int slot){
     V3 *rest=calloc(a->nv,sizeof(V3));
     assert(rest);
     mesh_travel(a,rest,true);
+    FaceSection before,after;
+    assert(face_section(a,&before));
     V3 pivot=position(a,selected);
     m.paused=false;
     for(int i=0;i<45;i++)play(a,&m,c->clips,1.f/60,false);
     float idle=mesh_travel(a,rest,false);
+    assert(face_section(a,&after));
+    float drift=fabsf(after.height-before.height);
+    for(int i=0;i<3;i++)drift=fmaxf(drift,fabsf(after.width[i]-before.width[i]));
+    printf("headHeight=%.6f jaw10=%.6f jaw20=%.6f jaw30=%.6f drift=%.7f\n",
+        before.height,before.width[0],before.width[1],before.width[2],drift);
+    assert(drift<1e-4f);
     printf("idle mesh travel=%.6f\n",idle);
     assert(idle>.000001f && idle<.18f);
     reset_dynamics(a);

@@ -233,6 +233,7 @@ int main(int argc, char **argv) {
         toggle_accessory(&a,2);assert(!parts[0].hidden);
         toggle_accessory(&a,1);assert(parts[0].hidden);
     }
+    section_test();
     particle_test();
     Vmd wink_motion={.eye_keys=2,.duration=1};
     wink_motion.eyelids[1]=(VmdChannel){.count=2,.keys=wink_keys};
