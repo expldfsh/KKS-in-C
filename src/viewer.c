@@ -209,7 +209,9 @@ static void swap(Viewer *v){
         const char *reason=c->error?c->error:"图形资源上传失败，保留原角色";
         v->failed_card=SDL_strdup(c->source.card);
         if(c->source.outfit)v->failed_outfit=SDL_strdup(c->source.outfit);
-        v->failed_slot=c->source.slot;v->failed_count=c->actor.slots;
+        v->failed_slot=c->source.slot;
+        if(c->actor.failure!=BAD_HEAD && c->actor.failure!=BAD_BODY && c->actor.failure!=BAD_INDEX)
+            v->failed_count=c->actor.slots;
         snprintf(v->failure,sizeof(v->failure),"%s%s",reason,c->actor.report);
         status(v,reason);
         candidate_free(c);return;

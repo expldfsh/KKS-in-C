@@ -318,12 +318,15 @@ static bool build_actor(Build *job,Outfit *override){
     Outfit o=override?*override:card->slots[a->slot];
     a->skin=vector(member(card->body,"skinMainColor"),v(1,.84f,.77f));
     Unity u;
+    a->failure=BAD_BODY;
     if(!open_resource(&u,root,"chara/oo_base.unity3d"))return false;
     bool ok=attach(&ctx,&u,"p_cf_body_bone",-1,-1,(Value){0},NULL) &&
         attach(&ctx,&u,"p_cf_body_00",BODY,0,card->body,NULL);
     unity_close(&u);
     int head=bone(a,"cf_s_head");
-    if(!ok || head<0 || !piece(&ctx,100,integer(member(card->face,"headId"),-1),FACE,head,card->face))return false;
+    if(!ok || head<0)return false;
+    a->failure=BAD_HEAD;
+    if(!piece(&ctx,100,integer(member(card->face,"headId"),-1),FACE,head,card->face))return false;
     bool face=false;
     for(int i=0;i<a->ns;i++)face|=a->surfaces[i].kind==FACE;
     if(!face)return false;
@@ -360,12 +363,14 @@ static bool build_actor(Build *job,Outfit *override){
             if(dummy){
                 found=covers_torso(a,first_garment);
                 if(!found){
+                    a->failure=EMPTY_TOP;
                     missing(a,105,id,NULL,"无可用上装（主层为空，其他层覆盖不足）");
                     return false;
                 }
             }
         }else if(id>=0)found=piece(&ctx,clothes_category(i),id,CLOTH,0,item(o.clothes,i));
         if(!found && i<2){
+            a->failure=i?(id==0?EMPTY_BOTTOM:BAD_BOTTOM):(id==0?EMPTY_TOP:BAD_TOP);
             missing(a,clothes_category(i),id,NULL,i?"无可用下装":"无可用上装");
             return false;
         }
@@ -391,10 +396,11 @@ static bool build_actor(Build *job,Outfit *override){
 }
 bool assemble_job(Actor *a,const char *root,const Catalog *db,Card *card,int slot,Outfit *override,
                   SDL_AtomicInt *serial,int expected){
-    *a=(Actor){.slot=slot,.slots=card->count,.legacy=card->legacy};
+    *a=(Actor){.slot=slot,.slots=card->count,.legacy=card->legacy,.failure=BAD_SLOT};
     if(slot<0 || slot>=card->count || integer(member(card->parameter,"sex"),-1)!=1)return false;
     Build ctx={.root=root,.db=db,.card=card,.a=a,.accessory=-1,.override=override!=NULL,.serial=serial,.expected=expected};
     ctx.editor=editor_read(card->plugins,slot);
+    a->failure=BAD_RESOLVER;
     bool ok=redirects_read(&ctx.redirects,card->resolver);
     if(ok && override){
         ok=redirects_read(&ctx.trial,override->resolver);
@@ -407,12 +413,18 @@ bool assemble_job(Actor *a,const char *root,const Catalog *db,Card *card,int slo
         // Entries 1 and 2 also use p_dummy but expand to composite garment lists.
         if(top==0 && stock && !strcmp(stock->name,"p_dummy") &&
            !redirect(override?&ctx.trial:&ctx.redirects,105,top,override?-1:slot,-1)){
+            a->failure=EMPTY_TOP;
             missing(a,105,top,NULL,"卡片此槽未设置外层上装");
             ok=false;
         }
     }
-    if(ok && (ctx.redirects.count || ctx.trial.count))ok=mod_cached(&ctx.index,root,serial,expected);
+    if(ok && (ctx.redirects.count || ctx.trial.count)){
+        a->failure=BAD_INDEX;
+        ok=mod_cached(&ctx.index,root,serial,expected);
+    }
     if(ok)ok=build_actor(&ctx,override);
+    if(cancelled(&ctx)){a->failure=CANCELLED_JOB;ok=false;}
+    else if(ok)a->failure=ASSEMBLED;
     free(ctx.trial.refs);free(ctx.redirects.refs);mod_free(&ctx.index);
     return ok;
 }

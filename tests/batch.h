@@ -58,7 +58,7 @@ static int batch(const char *root,const char *dir,int per_group,bool all,FramePr
                     else{failed++;printf("drawFailed=%d/%d/%d\n",i,group,slot);}
                 }
                 clip_free(&c);
-            }else if(strstr(a.report,"无可用") || strstr(a.report,"未设置外层上装")){
+            }else if(a.failure==EMPTY_TOP || a.failure==BAD_TOP || a.failure==BAD_BOTTOM || a.failure==EMPTY_BOTTOM){
                 stats->incomplete++;
                 int top=piece_id(card.slots[slot].clothes,0);
                 int bottom=piece_id(card.slots[slot].clothes,1);
@@ -66,7 +66,7 @@ static int batch(const char *root,const char *dir,int per_group,bool all,FramePr
                 else if(top==0)stats->top++;
                 else if(bottom==0)stats->bottom++;
             }
-            else if(strstr(a.report,"\n100/"))stats->head++;
+            else if(a.failure==BAD_HEAD)stats->head++;
             else stats->other++;
             actor_free(&a);
         }

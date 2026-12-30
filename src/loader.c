@@ -76,11 +76,20 @@ static int SDLCALL load(void *data) {
         if(q.serial!=SDL_GetAtomicInt(&l->serial))goto done;
         SDL_Delay(8);
     }
-    c->error="头模或外衣不完整，未切换角色或装扮";
+    c->error="装扮编号无效";
     if(q.serial!=SDL_GetAtomicInt(&l->serial) ||
        !assemble_job(&c->actor,q.root,&db,&card,c->source.slot,costume.slots,&l->serial,q.serial)){
-        if(strstr(c->actor.report,"未设置外层上装"))c->error="这套没有外层上装，请右键选择其他装扮";
-        else if(strstr(c->actor.report,"无可用下装"))c->error="这套缺少下装，且未确认完整连体衣";
+        switch(c->actor.failure){
+        case BAD_RESOLVER:c->error="卡片的资源引用无法解析";break;
+        case BAD_INDEX:c->error="无法读取 Mod 索引";break;
+        case BAD_BODY:c->error="基础骨架或身体加载失败";break;
+        case BAD_HEAD:c->error="头模加载失败，所有装扮共用此头模";break;
+        case EMPTY_TOP:c->error="这套缺少完整上装";break;
+        case BAD_TOP:c->error="这套的上装资源加载失败";break;
+        case EMPTY_BOTTOM:c->error="这套缺少下装，且未确认完整连体衣";break;
+        case BAD_BOTTOM:c->error="这套的下装资源加载失败";break;
+        default:break;
+        }
         goto done;
     }
     load_stands(c->clips,&c->actor,q.root,&l->serial,q.serial);

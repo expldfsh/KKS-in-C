@@ -34,6 +34,10 @@ typedef struct {
     bool edited,lens,hidden,clothes_map,replace;
     int accessory,category;
 } Surface;
+typedef enum {
+    ASSEMBLED, BAD_SLOT, BAD_RESOLVER, BAD_INDEX, BAD_BODY, BAD_HEAD,
+    EMPTY_TOP, BAD_TOP, EMPTY_BOTTOM, BAD_BOTTOM, CANCELLED_JOB
+} AssemblyFailure;
 typedef struct {
     Bone *bones;
     Surface *surfaces;
@@ -43,6 +47,7 @@ typedef struct {
     V3 skin;
     bool legacy;
     char report[512];
+    AssemblyFailure failure;
 } Actor;
 
 void read_dynamics(Actor *a,Prefab *p,int *map,Value edits,int outfit,int accessory);
