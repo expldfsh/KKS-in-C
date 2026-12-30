@@ -42,7 +42,7 @@ static bool join(Actor *a,Prefab *p,int parent,bool shared,int *map,int kind){
             if(hash)hash=(uint32_t)mz_crc32(hash,(void*)"/",1);
             b->path=(uint32_t)mz_crc32(hash,(void*)b->name,strlen(b->name));
         }
-        b->dynamic=(kind==HAIR && j->depth>=3 && strstr(j->name,"hair")) ||
+        b->dynamic=(kind==HAIR && j->depth>=3 && SDL_strcasestr(j->name,"hair")) ||
             (kind<0 && !strncmp(j->name,"cf_j_sk_",8));
     }
     return true;
@@ -135,7 +135,10 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
     if(!prefab_read(&p,u,name))return 0;
     int *map=calloc(p.count,sizeof(int));
     int before=a->ns;
-    if(!map || !join(a,&p,parent,kind==BODY || kind==CLOTH,map,kind))goto done;
+    int chain=kind;
+    if(kind==ACCESSORY && !ctx->override && map_index(ctx->editor.hair,ctx->accessory).kind)
+        chain=HAIR;
+    if(!map || !join(a,&p,parent,kind==BODY || kind==CLOTH,map,chain))goto done;
     if(kind<0){a->base=a->nb;goto done;}
     if(kind==BODY)shape_read(a,u,ctx->root,"cf_anmShapeBody",member(spec,"shapeValueBody"),false);
     if(kind==FACE){
@@ -170,7 +173,6 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
         a->surfaces=surfaces;
         for(int k=0;k<m.nb;k++){
             m.bones[k].joint=map[m.bones[k].joint];
-            a->bones[m.bones[k].joint].weighted=true;
         }
         Surface *s=surfaces+a->ns++;
         *s=(Surface){.kind=style,.mesh=m};
@@ -203,6 +205,11 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
             mesh_free(&s->mesh);a->ns--;
             if(decal)missing(a,part?part->category:0,part?part->id:0,NULL,"透明材质未实现");
             continue;
+        }
+        for(int j=0;j<m.nv;j++){
+            Vertex *vertex=m.vertices+j;
+            for(int k=0;k<4;k++)if(vertex->weights[k]>.001f)
+                a->bones[m.bones[vertex->joints[k]].joint].weighted=true;
         }
         a->nv+=m.nv;a->ni+=m.ni;
     }
