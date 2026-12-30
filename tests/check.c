@@ -361,7 +361,9 @@ int main(int argc, char **argv) {
         int ends[]={3,6,12};
         Mesh group=upper.mesh,part;
         group.submeshes=3;group.ends=ends;
+        corners[1].blink.y=.003f;corners[1].brow.y=-.007f;
         assert(mesh_part(&part,&group,0,2));
+        assert(part.vertices[1].blink.y==.003f && part.vertices[1].brow.y==-.007f);
         assert(part.nv==4 && part.ni==6 && part.indices[3]==1 && part.indices[4]==2);
         assert(part.bones!=group.bones && part.bones[0].joint==binding.joint);
         mesh_free(&part);

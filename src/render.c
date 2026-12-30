@@ -111,7 +111,9 @@ static bool pipeline(Render *r){
         {4,0,SDL_GPU_VERTEXELEMENTFORMAT_UINT4,offsetof(Vertex,joints)},
         {5,0,SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,offsetof(Vertex,blink)},
         {6,0,SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,offsetof(Vertex,tangent)},
-        {7,0,SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,offsetof(Vertex,blink_normal)}
+        {7,0,SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,offsetof(Vertex,blink_normal)},
+        {8,0,SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,offsetof(Vertex,brow)},
+        {9,0,SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,offsetof(Vertex,brow_normal)}
     };
     SDL_GPUColorTargetDescription color[]={{.format=r->format},{.format=SDL_GPU_TEXTUREFORMAT_R16G16_FLOAT}};
     SDL_GPUGraphicsPipelineCreateInfo info={
@@ -421,7 +423,7 @@ static bool split_alpha(const Surface *s){
 static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,const Actor *a,Camera cam,bool translucent){
     Model *m=&r->model;
     V3 eye;
-    struct {Mat vp;V4 options;} scene={view(cam,r->w,r->h,&eye)};
+    struct {Mat vp;V4 options,face;} scene={view(cam,r->w,r->h,&eye)};
     for(int i=0;i<a->ns;i++)if(!a->surfaces[i].hidden)
         scene.options.y=fmaxf(scene.options.y,a->surfaces[i].crown);
     SDL_GPUGraphicsPipeline *active=translucent?r->translucent:r->pipeline;
@@ -465,7 +467,7 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
         unsigned outer=a->garments & ~a->partial;
         scene.options.z=s->kind==BODY?(float)((outer&1)!=0):a->blink_meshes?a->eyelids[0]:0;
         scene.options.w=s->kind==BODY?(float)((outer&2)!=0):a->blink_meshes?a->eyelids[1]:0;
-        if(s->kind==BROW)scene.options.z=scene.options.w=a->brow;
+        scene.face.x=a->brow;
         SDL_PushGPUVertexUniformData(cmd,0,&scene,sizeof(scene));
         V3 gaze=a->eye_look;
         if(s->kind==IRIS && strstr(s->name,"_R"))gaze.x=gaze.z;

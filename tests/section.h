@@ -19,6 +19,7 @@ static bool face_section(const Actor *a,FaceSection *out){
     for(int i=0;i<mesh->nv;i++){
         Vertex v=mesh->vertices[i];
         v.pos=add(v.pos,mul(v.blink,a->eyelids[v.pos.x<0?0:1]));
+        v.pos=add(v.pos,mul(v.brow,a->brow));
         positions[i]=deform(&v,palette);
     }
     float bottom=INFINITY,top=-INFINITY;

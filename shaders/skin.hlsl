@@ -1,7 +1,7 @@
 StructuredBuffer<float4> palette : register(t0,space0);
 cbuffer Scene : register(b0,space1) {
     column_major float4x4 vp;
-    float4 options;
+    float4 options,face;
 };
 struct Vertex {
     float3 p:TEXCOORD0;
@@ -12,6 +12,8 @@ struct Vertex {
     float3 blink:TEXCOORD5;
     float4 tangent:TEXCOORD6;
     float3 blinkNormal:TEXCOORD7;
+    float3 brow:TEXCOORD8;
+    float3 browNormal:TEXCOORD9;
 };
 struct Out {
     float4 position:SV_Position;
@@ -26,8 +28,8 @@ Out main(Vertex v) {
     // disappears automatically when the accessory is hidden.
     if(options.x==1)v.p.y-=max(0,v.p.y-.125)*options.y;
     float closed=v.p.x<0?options.z:options.w;
-    v.p+=closed*v.blink;
-    v.n+=closed*v.blinkNormal;
+    v.p+=closed*v.blink+face.x*v.brow;
+    v.n+=closed*v.blinkNormal+face.x*v.browNormal;
     float3 p=0,x=0,y=0,z=0;
     [unroll] for(uint i=0;i<4;i++){
         uint j=4*v.joints[i];

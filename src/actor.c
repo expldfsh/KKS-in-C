@@ -469,14 +469,18 @@ static void expression(Build *ctx,Field controller,Field source,Joint *j,int sty
     int brow=integer(member(status,"eyebrowPtn"),0);
     int mouth=integer(member(status,"mouthPtn"),0);
     int pattern=(unsigned)eye<SDL_arraysize(ctx->db->eye_pattern)?ctx->db->eye_pattern[eye]:0;
-    Field ctrl=field(controller,style==BROW?"EyebrowCtrl":"EyesCtrl");
-    if(style!=MOUTH && face_frames(m,source,ctrl,j->go->id,style==BROW?brow:pattern,1,true))
-        ctx->a->blink_meshes++;
+    // Some heads use a single renderer for eyes, brows and mouth.
+    // Each target has its own pattern table and its own open fraction.
+    bool animated=style!=MOUTH && style!=BROW &&
+        face_frames(m,source,field(controller,"EyesCtrl"),j->go->id,pattern,1,MORPH_LIDS);
+    if(style==FACE || style==BROW)
+        animated|=face_frames(m,source,field(controller,"EyebrowCtrl"),j->go->id,brow,1,MORPH_BROWS);
+    if(animated)ctx->a->blink_meshes++;
     if(style==FACE || style==NOSE || style==MOUTH){
         Value open=member(status,"mouthOpenMax");
         float rate=integer(member(status,"mouthFixed"),0) && open.kind==NUMBER?
             face_open((float)open.number,1):0;
-        face_frames(m,source,field(controller,"MouthCtrl"),j->go->id,mouth,rate,false);
+        face_frames(m,source,field(controller,"MouthCtrl"),j->go->id,mouth,rate,MORPH_MOUTH);
     }
 }
 static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value spec,const Part *part) {

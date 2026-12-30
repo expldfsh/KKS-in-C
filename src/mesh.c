@@ -328,7 +328,7 @@ static bool span(Array channels,Array frames,Array deltas,int index,int vertices
     *out=(Span){first,count};
     return true;
 }
-static void blend(Mesh *m,Array deltas,Span span,float base,float blink){
+static void blend(Mesh *m,Array deltas,Span span,float base,float blink,FacialTrack track){
     for(int i=0;i<span.count;i++){
         Field d=element(deltas,span.first+i);
         Vertex *v=m->vertices+number(field(d,"index"));
@@ -337,15 +337,20 @@ static void blend(Mesh *m,Array deltas,Span span,float base,float blink){
         load_raw(field(d,"normal"),&n,sizeof(n));
         v->pos=add(v->pos,mul(p,base));
         v->normal=add(v->normal,mul(n,base));
-        v->blink=add(v->blink,mul(p,blink));
-        v->blink_normal=add(v->blink_normal,mul(n,blink));
+        if(track==MORPH_BROWS){
+            v->brow=add(v->brow,mul(p,blink));
+            v->brow_normal=add(v->brow_normal,mul(n,blink));
+        }else if(track==MORPH_LIDS){
+            v->blink=add(v->blink,mul(p,blink));
+            v->blink_normal=add(v->blink_normal,mul(n,blink));
+        }
     }
 }
-static bool defaults(Array channels,int *closed,int *open){
+static bool defaults(Array channels,int *closed,int *open,FacialTrack track){
     for(int i=0;i<channels.n;i++){
         char name[128];
         if(!copy_text(name,sizeof(name),string(field(element(channels,i),"name"))) ||
-           (strncmp(name,"eye_",4) && strncmp(name,"mayuge.",7)))continue;
+           (track==MORPH_LIDS?strncmp(name,"eye_",4):strncmp(name,"mayuge.",7)))continue;
         size_t n=strlen(name);
         if(n<7)continue;
         if(!strcmp(name+n-7,"_def_cl"))*closed=i;
@@ -369,21 +374,23 @@ static bool pattern(Field control,int64_t go,int id,int *closed,int *open){
     }
     return false;
 }
-bool face_frames(Mesh *m,Field mesh,Field ctrl,int64_t go,int id,float opening,bool blink){
+bool face_frames(Mesh *m,Field mesh,Field ctrl,int64_t go,int id,float opening,FacialTrack track){
+    bool blink=track!=MORPH_MOUTH;
     Field f=field(mesh,"m_Shapes");
     Array channels=array(field(f,"channels")),frames=array(field(f,"shapes"));
     if(channels.n>512 || frames.n>2048)return false;
     int closed=-1,open=-1;
     bool mapped=pattern(ctrl,go,id,&closed,&open);
-    if(!mapped && (!blink || !defaults(channels,&closed,&open)))return false;
+    if(!mapped && (!blink || !defaults(channels,&closed,&open,track)))return false;
     Array deltas=array(field(f,"vertices"));
-    Span a,b={0};
-    if(!span(channels,frames,deltas,closed,m->nv,&a) ||
-       ((mapped || open>=0) && !span(channels,frames,deltas,open,m->nv,&b)))return false;
+    // A missing (-1) member of a valid pair is an unmodified endpoint.
+    Span a={0},b={0};
+    if((closed==-1 && open==-1) || (closed!=-1 && !span(channels,frames,deltas,closed,m->nv,&a)) ||
+       (open!=-1 && !span(channels,frames,deltas,open,m->nv,&b)))return false;
     // Eyelids interpolate on the GPU. Fixed expressions, including the
     // mouth at rest, contribute to the bind mesh independently.
-    blend(m,deltas,a,blink?0:1-opening,blink?1:0);
-    blend(m,deltas,b,blink?1:opening,blink?-1:0);
+    blend(m,deltas,a,blink?0:1-opening,blink?1:0,track);
+    blend(m,deltas,b,blink?1:opening,blink?-1:0,track);
     return true;
 }
 bool mesh_read(Mesh *m,Prefab *p,int node){
