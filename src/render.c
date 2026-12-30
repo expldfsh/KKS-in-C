@@ -126,7 +126,8 @@ static SDL_GPUTexture *upload_image(Render *r,SDL_GPUCopyPass *pass,Image img){
     if(!img.pixels || img.w<1 || img.h<1 || img.w>16384 || img.h>16384)return NULL;
     int rows=block?(img.h+3)/4:img.h;
     int tight=block?((img.w+3)/4)*block:img.w*4;
-    int pitch=block?(tight+255)&~255:tight;
+    bool pad=block && !strcmp(SDL_GetGPUDeviceDriver(r->gpu),"direct3d12");
+    int pitch=pad?(tight+255)&~255:tight;
     if(img.size!=(size_t)rows*tight)return NULL;
     SDL_GPUTexture *t=texture(r,img.w,img.h,fmt,SDL_GPU_TEXTUREUSAGE_SAMPLER);
     if(!t)return NULL;
@@ -136,7 +137,7 @@ static SDL_GPUTexture *upload_image(Render *r,SDL_GPUCopyPass *pass,Image img){
         if(pitch==tight)memcpy(dst,img.pixels,img.size);
         else for(int y=0;y<rows;y++)memcpy((uint8_t*)dst+y*pitch,img.pixels+y*tight,tight);
         SDL_UnmapGPUTransferBuffer(r->gpu,buf);
-        SDL_GPUTextureTransferInfo src={.transfer_buffer=buf,.pixels_per_row=block?pitch/block*4:0};
+        SDL_GPUTextureTransferInfo src={.transfer_buffer=buf,.pixels_per_row=pad?pitch/block*4:0};
         SDL_GPUTextureRegion target={.texture=t,.w=img.w,.h=img.h,.d=1};
         SDL_UploadToGPUTexture(pass,&src,&target,false);
     }else{SDL_ReleaseGPUTexture(r->gpu,t);t=NULL;}
