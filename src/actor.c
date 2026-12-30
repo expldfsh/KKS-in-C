@@ -19,7 +19,7 @@ void actor_free(Actor *a){
         mesh_free(&a->surfaces[i].mesh);
         for(int j=0;j<MAP_COUNT;j++)release_map(a,surface_map(a->surfaces+i,j));
     }
-    free(a->surfaces);free(a->bones);
+    free(a->surfaces);free(a->bones);free(a->grade.pixels);
     *a=(Actor){0};
 }
 
@@ -864,6 +864,36 @@ static bool build_actor(Build *job,Outfit *override){
     fit_crown(a);
     return !cancelled(&ctx);
 }
+// Scene filter zero is selected from the installation's own table.
+// Missing studio data must not prevent opening a character.
+static void studio_grade(const char *root,Image *out){
+    Unity u={0};
+    if(!open_resource(&u,root,"studio/info/00.unity3d"))return;
+    Object *info=find_object(&u,114,"Filter_00");
+    char ab[160]={0},name[128]={0};
+    if(info){
+        Array rows=array(field(fields(&u,info),""));
+        for(int i=0;rows.n && i<4096;i++){
+            Array cells=array(field(next_field(&rows),""));
+            if(cells.n<4 || !eq(string(next_field(&cells)),"0"))continue;
+            next_field(&cells);
+            Bytes path=string(next_field(&cells)),asset=string(next_field(&cells));
+            if(!copy_text(ab,sizeof(ab),path) || !copy_text(name,sizeof(name),asset))ab[0]=0;
+            break;
+        }
+    }
+    unity_close(&u);
+    if(!ab[0] || !name[0] || !open_resource(&u,root,ab))return;
+    Object *o=find_object(&u,28,name);
+    if(o){
+        Field f=fields(&u,o);
+        int width=number(field(f,"m_Width")),size=number(field(f,"m_Height"));
+        if(size>=2 && size<=64 && width==size*size && texture_read(out,&u,o) && out->format!=4){
+            free(out->pixels);*out=(Image){0};
+        }
+    }
+    unity_close(&u);
+}
 bool assemble_job(Actor *a,const char *root,const Catalog *db,Card *card,int slot,Outfit *override,
                   Wear wear,SDL_AtomicInt *serial,int expected){
     *a=(Actor){.wear=wear,.slot=slot,.slots=card->count,.legacy=card->legacy,.failure=BAD_SLOT};
@@ -886,6 +916,7 @@ bool assemble_job(Actor *a,const char *root,const Catalog *db,Card *card,int slo
         ok=mod_cached(&ctx.index,root,serial,expected);
     }
     if(ok)ok=build_actor(&ctx,override);
+    if(ok)studio_grade(root,&a->grade);
     if(cancelled(&ctx)){a->failure=CANCELLED_JOB;ok=false;}
     else if(ok)a->failure=ASSEMBLED;
     free(selected);
