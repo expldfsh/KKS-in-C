@@ -734,7 +734,7 @@ static void command(Viewer *v,int id){
     case KEEP:v->keep=!v->keep;break;
     case OUTLINE:c->outline=!c->outline;break;
     case RESET_LIGHT:c->background=0;c->light=1;c->outline=false;break;
-    case BACKGROUND:c->background=(c->background+1)%3;break;
+    case BACKGROUND:c->background=c->background==2?4:c->background>=3?0:c->background+1;break;
     case WIDER:case NARROWER:c->fov=clampf(c->fov+(id==WIDER?3:-3),12,70);break;
     case BRIGHTER:case DIMMER:c->light=clampf(c->light+(id==BRIGHTER?.1f:-.1f),.5f,1.6f);break;
     case PHOTO:case ALPHA_PHOTO:photo_dialog(v,id==ALPHA_PHOTO);break;

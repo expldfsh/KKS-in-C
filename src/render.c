@@ -12,25 +12,32 @@ Camera camera_default(void) {
     return (Camera){.target={0,.88f,0},.distance=3.6f,.fov=31,.light=1};
 }
 void camera_fit(Camera *c,const Actor *a,int width,int height) {
-    float top=0,reach=0;
+    float aspect=fmaxf(.2f,(float)width/fmaxf(1,(float)height));
+    float slope=tanf(31*PI/360);
+    float top=0,bottom=0,reach=0;
     for(int i=0;i<a->ns;i++){
+        if(a->surfaces[i].hidden)continue;
         const Mesh *m=&a->surfaces[i].mesh;
         Mat *palette=malloc(m->nb*sizeof(Mat));
         if(!palette)continue;
         for(int b=0;b<m->nb;b++)palette[b]=mm(a->bones[m->bones[b].joint].world,m->bones[b].bind);
-        for(int j=0;j<m->nv;j++){
-            V3 p=deform(m->vertices+j,palette);
-            top=fmaxf(top,p.y);
-            if(a->surfaces[i].kind==BODY)reach=fmaxf(reach,fabsf(p.x));
+        // Fit referenced geometry in perspective, including forward shoes
+        // below the origin and accessories extending past the body.
+        for(int j=0;j<m->ni;j++){
+            V3 p=deform(m->vertices+m->indices[j],palette);
+            if(!(len(p)<4))continue;
+            float margin=fmaxf(0,p.z)*slope;
+            top=fmaxf(top,p.y+margin);
+            bottom=fminf(bottom,p.y-margin);
+            reach=fmaxf(reach,fabsf(p.x)/aspect+margin);
         }
         free(palette);
     }
-    float aspect=(float)width/fmaxf(1,(float)height);
-    float extent=clampf(top,1.1f,2.6f);
+    float extent=clampf(top-bottom,.75f,3.f);
     c->yaw=c->pitch=0;
     c->fov=31;
-    c->target=v(0,extent*.5f,0);
-    c->distance=fmaxf(extent*.55f,reach*1.09f/fmaxf(.2f,aspect))/tanf(c->fov*PI/360)+.1f;
+    c->target=v(0,bottom+extent*.5f,0);
+    c->distance=fminf(12,fmaxf(extent*.55f,reach*1.08f)/slope);
 }
 Mat view(Camera cam,int w,int h,V3 *eye){
     float y=cam.yaw,p=cam.pitch;
@@ -421,9 +428,9 @@ bool render_frame(Render *r,const Actor *a,Camera cam,void *capture,int width,in
         if(capture)SDL_ReleaseGPUTexture(r->gpu,target);
         return false;
     }
-    SDL_FColor backgrounds[]={{.85f,.89f,.93f,1},{.14f,.16f,.21f,1},{.99f,.94f,.9f,1},{0,0,0,0}};
+    SDL_FColor backgrounds[]={{.85f,.89f,.93f,1},{.14f,.16f,.21f,1},{.99f,.94f,.9f,1},{0,0,0,0},{0,0,0,1}};
     SDL_GPUColorTargetInfo color={.texture=target,.load_op=SDL_GPU_LOADOP_CLEAR,
-        .store_op=SDL_GPU_STOREOP_STORE,.clear_color=backgrounds[cam.background&3]};
+        .store_op=SDL_GPU_STOREOP_STORE,.clear_color=backgrounds[cam.background==4?4:cam.background&3]};
     if(r->msaa){
         color.texture=r->msaa;
         color.store_op=SDL_GPU_STOREOP_RESOLVE;

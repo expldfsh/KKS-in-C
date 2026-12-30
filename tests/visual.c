@@ -166,6 +166,7 @@ int main(int argc,char **argv){
     }
     Camera cam=camera_default();
     camera_fit(&cam,&a,640,880);
+    if(SDL_getenv("KKS_TEST_BLACK"))cam.background=4;
     if(argc>7)cam.yaw=(float)atof(argv[7]);
     if(argc>8){cam.target=add(column(a.bones[bone(&a,"cf_j_head")].world,3),v(0,.087f,0));cam.distance=.85f;}
     SDL_Surface *s=SDL_CreateSurface(640,880,SDL_PIXELFORMAT_RGBA32);
