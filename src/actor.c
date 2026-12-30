@@ -13,7 +13,10 @@ void world_pose(Actor *a) {
     }
 }
 void actor_free(Actor *a){
-    for(int i=0;i<a->ns;i++)mesh_free(&a->surfaces[i].mesh);
+    for(int i=0;i<a->ns;i++){
+        mesh_free(&a->surfaces[i].mesh);
+        free(a->surfaces[i].tex.pixels);free(a->surfaces[i].mask.pixels);
+    }
     free(a->surfaces);free(a->bones);
     *a=(Actor){0};
 }
@@ -62,7 +65,36 @@ typedef struct {
     Card *card;
     Actor *a;
 } Build;
-static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value spec) {
+static void material(Build *ctx,Unity *u,Surface *s,Object *renderer,Value spec,const Part *part){
+    if(ctx->a->texture_bytes>(192u<<20))return;
+    int cat=0,id=0;
+    if(s->kind==IRIS){
+        cat=408;
+        id=piece_id(member(spec,"pupil"),strstr(s->name,"_R")?1:0);
+    }
+    if(s->kind==BROW){cat=406;id=integer(member(spec,"eyebrowId"),0);}
+    if(s->kind==EYELINE){
+        cat=strstr(s->name,"low")?413:412;
+        id=integer(member(spec,cat==412?"eyelineUpId":"eyelineDownId"),0);
+    }
+    if(cat) {
+        const Part *map=lookup(ctx->db,cat,id);
+        Unity source;
+        if(map && open_resource(&source,ctx->root,map->ab)){
+            texture_read(&s->tex,&source,find_object(&source,28,map->name));
+            unity_close(&source);
+        }
+    }else if(s->kind==CLOTH || s->kind==FACE){
+        if(part && *part->texture)texture_read(&s->tex,u,find_object(u,28,part->texture));
+        if(part && *part->mask)texture_read(&s->mask,u,find_object(u,28,part->mask));
+    }
+    if(s->kind==HAIR || s->kind==CLOTH || s->kind==ACCESSORY){
+        if(!s->tex.pixels)texture_read(&s->tex,u,material_map(u,renderer,"_MainTex"));
+        if(!s->mask.pixels)texture_read(&s->mask,u,material_map(u,renderer,"_ColorMask"));
+    }
+    ctx->a->texture_bytes+=s->tex.size+s->mask.size;
+}
+static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value spec,const Part *part) {
     Prefab p;
     Actor *a=ctx->a;
     if(!prefab_read(&p,u,name))return 0;
@@ -101,6 +133,7 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
         Surface *s=surfaces+a->ns++;
         *s=(Surface){.kind=style,.mesh=m};
         strcpy(s->name,j->name);
+        material(ctx,u,s,j->renderer,spec,part);
         a->nv+=m.nv;a->ni+=m.ni;
         for(int k=0;k<3;k++){
             V3 color=a->skin;
@@ -124,7 +157,7 @@ static bool piece(Build *ctx,int cat,int id,int style,int parent,Value spec) {
     Unity u;
     if(part && !strcmp(part->name,"p_dummy"))return false;
     if(part && open_resource(&u,ctx->root,part->ab)){
-        int count=attach(ctx,&u,part->name,style,parent,spec);
+        int count=attach(ctx,&u,part->name,style,parent,spec,part);
         unity_close(&u);
         if(count)return true;
     }
@@ -141,8 +174,8 @@ bool assemble(Actor *a,const char *root,const Catalog *db,Card *card,int slot,Ou
     a->skin=vector(member(card->body,"skinMainColor"),v(1,.84f,.77f));
     Unity u;
     if(!open_resource(&u,root,"chara/oo_base.unity3d"))return false;
-    bool ok=attach(&ctx,&u,"p_cf_body_bone",-1,-1,(Value){0}) &&
-        attach(&ctx,&u,"p_cf_body_00",BODY,0,card->body);
+    bool ok=attach(&ctx,&u,"p_cf_body_bone",-1,-1,(Value){0},NULL) &&
+        attach(&ctx,&u,"p_cf_body_00",BODY,0,card->body,NULL);
     unity_close(&u);
     int head=bone(a,"cf_s_head");
     if(!ok || head<0 || !piece(&ctx,100,integer(member(card->face,"headId"),-1),FACE,head,card->face))return false;

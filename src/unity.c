@@ -24,6 +24,8 @@ static bool parse_type(Bytes *b,Type *t,int version) {
         if(key>>31){
             n->common=key&0x7fffffff;
             switch(n->common) {
+                case 155:n->name="first";break;
+                case 778:n->name="second";break;
                 case 427:n->name="m_Name";break;
                 case 374:n->name="m_GameObject";break;
                 case 349:n->name="m_Enabled";break;

@@ -18,6 +18,7 @@ static int actor_test(const char *root,const char *path,int slot){
             low=v(fminf(low.x,pos.x),fminf(low.y,pos.y),fminf(low.z,pos.z));
             high=v(fmaxf(high.x,pos.x),fmaxf(high.y,pos.y),fmaxf(high.z,pos.z));
         }
+        printf("%dx%d fmt%d mask%d ",s.tex.w,s.tex.h,s.tex.format,s.mask.format);
         printf("%s [%0.3f %.3f %.3f] [%.3f %.3f %.3f]\n",s.name,low.x,low.y,low.z,high.x,high.y,high.z);
         free(palette);
     }
