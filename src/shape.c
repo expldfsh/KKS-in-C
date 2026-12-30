@@ -146,10 +146,10 @@ static int body_control(Actor *a,const char *key,TRS d){
 // The height curve scales the entire rig. A second curve compensates
 // selected cross-sections, without changing the length of the limbs.
 static int height_aid(Actor *a,V3 scale){
-    const char *body[]={"cf_s_neck","cf_s_spine01","cf_s_spine02","cf_s_spine03","cf_s_waist01","cf_s_waist02"};
+    const char *body[]={"cf_s_spine01","cf_s_spine02","cf_s_spine03","cf_s_waist01","cf_s_waist02"};
     const char *arm[]={"s_shoulder02","s_arm01","s_arm02","s_arm03","s_forearm01","s_forearm02","s_wrist"};
     const char *leg[]={"s_thigh01","s_thigh02","s_thigh03","s_leg01","s_leg02"};
-    const char *uniform[]={"cf_s_head","cf_d_sk_top"};
+    const char *uniform[]={"cf_d_sk_top"};
     int n=0;
     for(int group=0;group<2;group++){
         const char **names=group?uniform:body;
@@ -316,6 +316,7 @@ static void fit_colliders(Actor *a,HitShapes *h){
 static void mapping(Actor *a,Shape *curves,int count,Value sliders,char *text,bool head) {
     Skirt skirt={0};
     HitShapes hits={.aid=ONE};
+    Bone cranium={.shape=REST},neck={.shape=REST};
     float hip_width=0,hip_depth=0,hip_offset=0;
     char *last=NULL;
     for(char *row=strtok_s(text,"\r\n",&last);row;row=strtok_s(NULL,"\r\n",&last)){
@@ -332,6 +333,11 @@ static void mapping(Actor *a,Shape *curves,int count,Value sliders,char *text,bo
         bool height=!strcmp(key,"cf_a_height");
         if(head)strcpy(base,key);
         else if(height)strcpy(base,"cf_n_height");
+        else if(!strcmp(key,"cf_a_head") || !strcmp(key,"cf_a_neck")){
+            Bone *b=!strcmp(key,"cf_a_head")?&cranium:&neck;
+            if(apply(b,s,(float)slider.number,flags,false,true))a->shape_rows++;
+            continue;
+        }
         else if(!strcmp(key,"cf_a_height_aid")){
             Bone control={.shape=REST};
             if(apply(&control,s,(float)slider.number,flags,true,false)){
@@ -391,8 +397,7 @@ static void mapping(Actor *a,Shape *curves,int count,Value sliders,char *text,bo
         else continue;
         int target=bone(a,base);
         if(target>=0){
-            bool absolute=height || !strcmp(key,"cf_a_head");
-            if(apply(a->bones+target,s,(float)slider.number,flags,absolute,head))a->shape_rows++;
+            if(apply(a->bones+target,s,(float)slider.number,flags,false,head || height))a->shape_rows++;
         }else if(!head){
             for(int side=0;side<2;side++){
                 char full[144];
@@ -403,6 +408,23 @@ static void mapping(Actor *a,Shape *curves,int count,Value sliders,char *text,bo
         }
     }
     if(head)return;
+    // These are absolute local targets. The height compensator multiplies
+    // the head on all axes, but must not lengthen the neck. Compose after
+    // reading both neck sliders so their order in the table is immaterial.
+    int h=bone(a,"cf_s_head"),n=bone(a,"cf_s_neck");
+    if(h>=0 && cranium.shaped){
+        Bone *b=a->bones+h;
+        b->shape=(TRS){v(0,cranium.shape.t.y,0),IDQ,scales(cranium.shape.s,hits.aid)};
+        b->absolute=TARGET_Y|TARGET_SCALE;
+        b->shaped=true;
+    }
+    if(n>=0 && neck.shaped){
+        Bone *b=a->bones+n;
+        V3 size=scales(neck.shape.s,hits.aid);
+        b->shape=(TRS){v(0,0,neck.shape.t.z),IDQ,v(size.x,1,size.z)};
+        b->absolute=TARGET_Y|TARGET_Z|TARGET_ROTATION|TARGET_SCALE;
+        b->shaped=true;
+    }
     fit_skirt(a,&skirt);
     fit_colliders(a,&hits);
     for(int side=0;side<2;side++){
