@@ -122,6 +122,21 @@ static void fabric_controls(void){
     assert(editor_apply(&e,&a,&plain,name,1,5) && plain.cap.amount==.6f && plain.cap.base_normal==1);
     assert(surface_map(&plain,MAP_CAP)==plain.fx+FX_CAP && surface_map(&plain,MAP_GLINT_DOWN)==plain.glint+1);
 }
+static void long_editor_list(void){
+    const uint8_t other[]="\x82\xaa" "ObjectType" "\x01\xaf" "CoordinateIndex" "\x00";
+    size_t n=sizeof(other)-1;
+    uint8_t *rows=malloc(4099*n);
+    assert(rows);
+    for(size_t i=0;i<4099;i++)memcpy(rows+i*n,other,n);
+    rows[4097*n-1]=4;             // selected outfit
+    rows[4097*n+12]=3;            // coordinate-zero global
+    Editor e={.floats={.kind=LIST,.count=4099,.raw={rows,4099*n}}};
+    void *selected=editor_select(&e,4);
+    assert(selected && e.floats.count==2);
+    assert(integer(member(item(e.floats,0),"CoordinateIndex"),-1)==4);
+    assert(integer(member(item(e.floats,1),"ObjectType"),-1)==3);
+    free(selected);free(rows);
+}
 static void shared_maps(void){
     uint32_t pixels[]={0xff112233,0xff778899};
     size_t n=0;
@@ -508,7 +523,7 @@ int main(int argc, char **argv) {
     Vertex vertex={.pos={1,0,0},.weights={0.25f,0.75f},.joints={0,1}};
     Mat skin[2]={identity(),transform((TRS){ZERO,axis(v(0,0,1),PI/2),ONE})};
     assert(len(sub(deform(&vertex,skin),v(.25f,.75f,0)))<1e-5f);
-    data_test();shared_maps();copy_rules();fabric_controls();hair_slots();component_edits();
+    data_test();shared_maps();copy_rules();fabric_controls();long_editor_list();hair_slots();component_edits();
     V3 anchor=v(.2f,.3f,0),crossing=v(.02f,.3f,0);
     V3 safe=limit_swing(anchor,crossing,ZERO,v(0,1,0),.08f);
     assert(fabsf(safe.x-.08f)<1e-5f && safe.y==anchor.y);

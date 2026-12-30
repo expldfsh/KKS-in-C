@@ -874,6 +874,7 @@ bool assemble_job(Actor *a,const char *root,const Catalog *db,Card *card,int slo
     int ram=SDL_GetSystemRAM();
     a->texture_limit=(size_t)(ram>=15360?768:ram>=7680?512:256)<<20;
     ctx.editor=editor_read(card->plugins,slot);
+    void *selected=editor_select(&ctx.editor,slot);
     a->failure=BAD_RESOLVER;
     bool ok=redirects_read(&ctx.redirects,card->resolver);
     if(ok && override){
@@ -887,6 +888,7 @@ bool assemble_job(Actor *a,const char *root,const Catalog *db,Card *card,int slo
     if(ok)ok=build_actor(&ctx,override);
     if(cancelled(&ctx)){a->failure=CANCELLED_JOB;ok=false;}
     else if(ok)a->failure=ASSEMBLED;
+    free(selected);
     free(ctx.trial.refs);free(ctx.redirects.refs);mod_free(&ctx.index);
     return ok;
 }

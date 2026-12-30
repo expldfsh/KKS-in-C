@@ -34,11 +34,49 @@ Editor editor_read(Value plugins,int outfit){
             map_index(embedded(member(item(hair,1),"HairAccessories")),outfit);
     return e;
 }
-static bool matches(Value record,int type,int slot,int outfit) {
-    if(integer(member(record,"ObjectType"),-1)!=type ||
-       integer(member(record,"Slot"),-1)!=slot)return false;
+static bool targets_outfit(Value record,int type,int outfit){
     int coord=integer(member(record,"CoordinateIndex"),-1);
     return outfit<0 || coord==outfit || (coord==0 && (type==4 || type==3));
+}
+static bool matches(Value record,int type,int slot,int outfit) {
+    return integer(member(record,"ObjectType"),-1)==type &&
+           integer(member(record,"Slot"),-1)==slot && targets_outfit(record,type,outfit);
+}
+// The row budget belongs to one outfit. A busy card can store thousands
+// of properties for other outfits before the current one's first row.
+// Compact large lists once, retaining order and coordinate-zero globals.
+// Only edit records move. Image data stays in the original dictionary.
+void *editor_select(Editor *e,int outfit){
+    Value *tables[]={&e->shaders,&e->copies,&e->textures,&e->floats,&e->colors,&e->renderers};
+    size_t bytes=0;
+    if(outfit<0)return NULL;
+    for(int i=0;i<SDL_arraysize(tables);i++){
+        Value list=*tables[i];
+        if(list.kind==LIST && list.count>96)
+            bytes+=SDL_min(list.raw.n,(16u<<20)-bytes);
+    }
+    uint8_t *storage=bytes?malloc(bytes):NULL;
+    if(!storage)return NULL;
+    size_t used=0;
+    for(int i=0;i<SDL_arraysize(tables);i++){
+        Value list=*tables[i];
+        if(list.kind!=LIST || list.count<=96)continue;
+        size_t start=used,count=0;
+        bool complete=true;
+        for(size_t row=0;row<list.count && count<4096 && list.raw.n;row++){
+            Bytes before=list.raw;
+            Value entry=unpack(&list.raw);
+            int type=integer(member(entry,"ObjectType"),-1);
+            if(!targets_outfit(entry,type,outfit))continue;
+            size_t size=before.n-list.raw.n;
+            if(size>bytes-used){complete=false;break;}
+            memcpy(storage+used,before.p,size);
+            used+=size;count++;
+        }
+        if(complete)*tables[i]=(Value){.kind=LIST,.count=count,.raw={storage+start,used-start}};
+        else used=start;
+    }
+    return storage;
 }
 static bool same(Bytes a,Bytes b){
     return a.p && b.p && a.n && a.n==b.n && !memcmp(a.p,b.p,a.n);

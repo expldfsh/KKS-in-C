@@ -9,6 +9,8 @@ void clothes_overlays(Actor *a,Value plugins,int outfit);
 void load_details(Actor *a);
 void apply_overlays(Actor *a,Value plugins);
 Editor editor_read(Value plugins,int outfit);
+// Caller retains the returned storage until the last editor lookup.
+void *editor_select(Editor *e,int outfit);
 void edit_dynamics(Actor *a,const Prefab *p,const int *map,Value edits,int outfit,int accessory);
 int material_copies(const Editor *e,Bytes material,int type,int slot,int outfit,Bytes *copies,int capacity);
 bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,int slot);
