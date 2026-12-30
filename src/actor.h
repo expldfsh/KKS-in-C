@@ -35,6 +35,12 @@ typedef struct {
     bool edited,lens,hidden,clothes_map,replace;
     int accessory,category;
 } Surface;
+
+enum { MAP_MAIN,MAP_MASK,MAP_UNDER,MAP_OVER,MAP_COUNT };
+static inline Image *surface_map(Surface *s,int k){
+    Image *maps[]={&s->tex,&s->mask,&s->under,&s->over};
+    return maps[k];
+}
 enum { LAYER_COUNT=9, ALL_LAYERS=0x17f }; // Skip indoor shoes (7).
 typedef struct {unsigned half,off;} Wear;
 typedef enum {
@@ -46,7 +52,7 @@ typedef struct {
     Surface *surfaces;
     size_t texture_bytes;
     int nb,base,ns,slots,slot,missing,custom,conflicts,modifiers,ignored,shape_rows,edited,overlays,body_masks,cloth_maps,loose,cross_maps,nv,ni;
-    int spring_roots,spring_edits,uv_edits,float_edits,reduced,retries;
+    int spring_roots,spring_edits,uv_edits,float_edits,reduced,reused,retries;
     V3 skin;
     bool legacy;
     int blink_meshes;

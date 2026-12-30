@@ -17,8 +17,7 @@ void world_pose(Actor *a) {
 void actor_free(Actor *a){
     for(int i=0;i<a->ns;i++){
         mesh_free(&a->surfaces[i].mesh);
-        free(a->surfaces[i].over.pixels);free(a->surfaces[i].under.pixels);
-        free(a->surfaces[i].tex.pixels);free(a->surfaces[i].mask.pixels);
+        for(int j=0;j<MAP_COUNT;j++)release_map(a,surface_map(a->surfaces+i,j));
     }
     free(a->surfaces);free(a->bones);
     *a=(Actor){0};
@@ -265,9 +264,7 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
         !s->tex.pixels && (m.ni<=12 || !SDL_strcasecmp(s->name,"O_nosetama"));
     if(!show || s->opacity<=0)ctx->filtered++;
     if(!show || decal || s->opacity<=0 || (style==NOSE && !s->tex.pixels)){
-        a->texture_bytes-=s->tex.size+s->mask.size+s->under.size;
-        free(s->under.pixels);
-        free(s->tex.pixels);free(s->mask.pixels);
+        for(int k=0;k<MAP_COUNT;k++)release_map(a,surface_map(s,k));
         mesh_free(&s->mesh);a->ns--;
         if(decal && show && s->opacity>0)missing(a,part?part->category:0,part?part->id:0,ctx->part_guid,"缺失贴花纹理");
         return true;

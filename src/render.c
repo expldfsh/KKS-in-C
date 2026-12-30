@@ -189,7 +189,7 @@ static void release(Render *r,Model *m) {
     if(m->indices)SDL_ReleaseGPUBuffer(r->gpu,m->indices);
     if(m->palette)SDL_ReleaseGPUBuffer(r->gpu,m->palette);
     if(m->upload)SDL_ReleaseGPUTransferBuffer(r->gpu,m->upload);
-    for(int i=0;i<m->count;i++)if(m->images[i])SDL_ReleaseGPUTexture(r->gpu,m->images[i]);
+    for(int i=0;i<m->unique;i++)SDL_ReleaseGPUTexture(r->gpu,m->owned[i]);
     free(m->images);
 }
 void render_close(Render *r){
@@ -223,9 +223,10 @@ bool render_model(Render *r,Actor *a){
     int vs=a->nv*sizeof(Vertex),is=a->ni*4,bones=0;
     for(int i=0;i<a->ns;i++)bones+=a->surfaces[i].mesh.nb;
     Model m={0};
-    m.images=calloc(a->ns*4,sizeof(*m.images));
+    m.images=calloc(2*a->ns*MAP_COUNT,sizeof(*m.images));
     if(!m.images)return false;
-    m.count=a->ns*4;
+    m.count=a->ns*MAP_COUNT;
+    m.owned=m.images+m.count;
     m.vertices=buffer(r,vs,SDL_GPU_BUFFERUSAGE_VERTEX);
     m.indices=buffer(r,is,SDL_GPU_BUFFERUSAGE_INDEX);
     m.palette=buffer(r,bones*sizeof(Mat),SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
@@ -251,11 +252,17 @@ bool render_model(Render *r,Actor *a){
     copy_buffer(pass,temp,vs,m.indices,is,false);
     bool valid=true;
     for(int i=0;i<m.count && valid;i++){
-        Surface *s=a->surfaces+i/4;
-        Image img=i%4==0?s->tex:i%4==1?s->mask:i%4==2?s->under:s->over;
-        if(img.pixels){
-            m.images[i]=upload_image(r,pass,img);
-            valid=m.images[i]!=NULL;
+        Image *img=surface_map(a->surfaces+i/MAP_COUNT,i%MAP_COUNT);
+        if(!img->pixels)continue;
+        if(img->ref && img->ref->users>1)for(int j=0;j<i;j++){
+            if(surface_map(a->surfaces+j/MAP_COUNT,j%MAP_COUNT)->ref==img->ref){
+                m.images[i]=m.images[j];break;
+            }
+        }
+        if(!m.images[i]){
+            m.images[i]=upload_image(r,pass,*img);
+            if(m.images[i])m.owned[m.unique++]=m.images[i];
+            else valid=false;
         }
     }
     SDL_EndGPUCopyPass(pass);
@@ -333,10 +340,10 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
     for(int i=0;i<a->ns;i++){
         Surface *s=a->surfaces+i;
         if(s->hidden || (s->lens || s->opacity<1)!=lenses){vi+=s->mesh.nv;ii+=s->mesh.ni;continue;}
-        SDL_GPUTexture **images=m->images+4*i;
-        SDL_GPUTextureSamplerBinding maps[4];
-        for(int j=0;j<4;j++)maps[j]=(SDL_GPUTextureSamplerBinding){images[j]?images[j]:r->white,r->sampler};
-        SDL_BindGPUFragmentSamplers(pass,0,maps,4);
+        SDL_GPUTexture **images=m->images+MAP_COUNT*i;
+        SDL_GPUTextureSamplerBinding maps[MAP_COUNT];
+        for(int j=0;j<MAP_COUNT;j++)maps[j]=(SDL_GPUTextureSamplerBinding){images[j]?images[j]:r->white,r->sampler};
+        SDL_BindGPUFragmentSamplers(pass,0,maps,MAP_COUNT);
         scene.options.x=(float)s->kind;
         unsigned outer=a->garments & ~a->partial;
         scene.options.z=s->kind==BODY?(float)((outer&1)!=0):a->blink_meshes?a->eyelids[0]:0;

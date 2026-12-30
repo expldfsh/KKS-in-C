@@ -2,6 +2,8 @@
 #include "actor.h"
 
 typedef struct {Value images,textures,colors,floats,renderers,hair,dynamics;bool standalone;} Editor;
+void release_map(Actor *a,Image *map);
+bool install_map(Actor *a,Image *dst,Bytes data,bool mask);
 void clothes_overlays(Actor *a,Value plugins,int outfit);
 void apply_overlays(Actor *a,Value plugins);
 Editor editor_read(Value plugins,int outfit);

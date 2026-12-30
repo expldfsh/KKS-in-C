@@ -18,6 +18,27 @@
 #include "garment.h"
 #include "vmd.h"
 #include "pose.h"
+#include "editor.h"
+
+static void shared_maps(void){
+    uint32_t pixels[]={0xff112233,0xff778899};
+    size_t n=0;
+    void *png=tdefl_write_image_to_png_file_in_memory(pixels,2,1,4,&n);
+    assert(png);
+    Bytes data={png,n};
+    Actor a={.surfaces=calloc(2,sizeof(Surface)),.ns=2};
+    Image *x=&a.surfaces[0].tex,*y=&a.surfaces[1].tex;
+    assert(install_map(&a,x,data,false) && install_map(&a,y,data,false));
+    assert(x->pixels==y->pixels && x->ref->users==2 && a.texture_bytes==8);
+    assert(!install_map(&a,x,slice(data,0,n/2),true) && x->ref==y->ref);
+    assert(install_map(&a,x,data,true) && x->pixels!=y->pixels && a.texture_bytes==16);
+    assert(install_map(&a,x,data,false) && x->ref==y->ref && a.texture_bytes==8);
+    release_map(&a,y);
+    assert(a.texture_bytes==8 && !memcmp(x->pixels,pixels,8));
+    release_map(&a,x);
+    assert(!a.texture_bytes);
+    actor_free(&a);mz_free(png);
+}
 static bool count_pose(const char *path,uint64_t bytes,uint64_t stamp,void *data){
     Source src=source_open(path);
     V3 targets[13];
@@ -291,7 +312,7 @@ int main(int argc, char **argv) {
     Vertex vertex={.pos={1,0,0},.weights={0.25f,0.75f},.joints={0,1}};
     Mat skin[2]={identity(),transform((TRS){ZERO,axis(v(0,0,1),PI/2),ONE})};
     assert(len(sub(deform(&vertex,skin),v(.25f,.75f,0)))<1e-5f);
-    data_test();
+    data_test();shared_maps();
     TRS bone = {v(1,2,3), axis(v(0,1,0), PI/2), v(1,2,1)};
     Mat world = transform(bone);
     V3 p = point(world,v(1,1,0));

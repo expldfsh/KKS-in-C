@@ -66,11 +66,34 @@ static bool property(Surface *s,Bytes key,Value value){
     else return false;
     return true;
 }
-// Preserve space for later layers on cards with many large overrides.
-static bool install_map(Actor *a,Image *dst,Bytes data,bool mask){
+// A card and a trial outfit can have unrelated images with identical TexIDs.
+// The immutable encoded ranges live through assembly. Keep their identities
+// only for equality tests, never dereference them after assembly.
+void release_map(Actor *a,Image *map){
+    if(!map->ref || --map->ref->users==0){
+        a->texture_bytes-=map->size;
+        free(map->pixels);
+        free(map->ref);
+    }
+    *map=(Image){0};
+}
+bool install_map(Actor *a,Image *dst,Bytes data,bool mask){
+    for(int i=0;i<a->ns;i++)for(int k=0;k<MAP_COUNT;k++){
+        Image *prior=surface_map(a->surfaces+i,k);
+        ImageRef *ref=prior->ref;
+        if(!ref || ref->key!=(uintptr_t)data.p || ref->bytes!=data.n || ref->mask!=mask)continue;
+        if(prior!=dst){
+            ref->users++;
+            release_map(a,dst);
+            *dst=*prior;
+            a->reused++;
+        }
+        return true;
+    }
     const size_t limit=192u<<20;
-    if(dst->size>a->texture_bytes)return false;
-    size_t used=a->texture_bytes-dst->size;
+    size_t replaced=dst->ref && dst->ref->users>1?0:dst->size;
+    if(replaced>a->texture_bytes)return false;
+    size_t used=a->texture_bytes-replaced;
     if(used>=limit)return false;
     Image img={0};
     if(!image_png(&img,data,true))return false;
@@ -78,10 +101,15 @@ static bool install_map(Actor *a,Image *dst,Bytes data,bool mask){
     if(original>budget && budget<(64u<<10)){free(img.pixels);return false;}
     if(used>=(128u<<20) && budget>(4u<<20))budget=4u<<20;
     else if(used>=(64u<<20) && budget>(16u<<20))budget=16u<<20;
-    if(!fit_rgba(&img,budget,mask)){free(img.pixels);return false;}
+    int w=img.w,h=img.h;
+    if(!fit_rgba(&img,budget,mask) || !(img.ref=malloc(sizeof(*img.ref)))){
+        free(img.pixels);return false;
+    }
+    *img.ref=(ImageRef){(uintptr_t)data.p,data.n,w,h,1,mask};
     if(img.size<original)a->reduced++;
-    a->texture_bytes=used+img.size;
-    free(dst->pixels);*dst=img;return true;
+    release_map(a,dst);
+    a->texture_bytes+=img.size;
+    *dst=img;return true;
 }
 bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,int slot){
     bool color_set=false;

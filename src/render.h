@@ -12,8 +12,8 @@ typedef struct {
 typedef struct {
     SDL_GPUBuffer *vertices,*indices,*palette;
     SDL_GPUTransferBuffer *upload;
-    SDL_GPUTexture **images;
-    int count;
+    SDL_GPUTexture **images,**owned;
+    int count,unique;
 } Model;
 typedef struct {
     SDL_GPUDevice *gpu;

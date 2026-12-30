@@ -180,7 +180,7 @@ int main(int argc,char **argv){
                 for(int i=0;i<a.ns;i++){
                     Surface *part=a.surfaces+i;
                     if(!part->clothes_map || (part->kind==BODY)!=(pass==0))continue;
-                    int slot=4*i+(pass?3:1);
+                    int slot=MAP_COUNT*i+(pass?3:1);
                     saved[i]=r.model.images[slot];r.model.images[slot]=NULL;
                     part->replace=false;
                 }
@@ -189,7 +189,7 @@ int main(int argc,char **argv){
                 SDL_Surface *swap=plain;plain=s;s=swap;
                 if(pass==1 && (a.body_masks || a.cloth_maps))result=0;
             }
-            for(int i=0;i<a.ns;i++)if(saved[i])r.model.images[4*i+(a.surfaces[i].kind==BODY?1:3)]=saved[i];
+            for(int i=0;i<a.ns;i++)if(saved[i])r.model.images[MAP_COUNT*i+(a.surfaces[i].kind==BODY?1:3)]=saved[i];
             printf("KCOX masks=%d cloth=%d bodyPixels=%d clothPixels=%d\n",a.body_masks,a.cloth_maps,changed[0],changed[1]);
             SDL_DestroySurface(plain);
         }else if(SDL_SaveBMP(s,argv[4]))result=0;
