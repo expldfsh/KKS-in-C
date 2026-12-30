@@ -215,6 +215,13 @@ int main(int argc, char **argv) {
     exported.weights[2]=-.04f;assert(!legacy_residuals(&exported));
     exported.weights[0]=.9f;exported.weights[1]=.2f;exported.weights[2]=-.1f;
     assert(!legacy_residuals(&exported));
+    Vertex signed_pair={.weights={.55f,.59f,-.11f,-.03f},.joints={1,0,2,3}};
+    assert(legacy_residuals(&signed_pair) && normalize_weights(&signed_pair,2));
+    assert(signed_pair.weights[2]==0 && signed_pair.weights[3]==0);
+    signed_pair=(Vertex){.weights={.58f,.62f,-.1f,-.1f}};
+    assert(!legacy_residuals(&signed_pair));
+    signed_pair=(Vertex){.weights={.55f,.59f,-.11f,-.03f},.joints={2,0,0,0}};
+    assert(legacy_residuals(&signed_pair) && !normalize_weights(&signed_pair,2));
     Vertex vertex={.pos={1,0,0},.weights={0.25f,0.75f},.joints={0,1}};
     Mat skin[2]={identity(),transform((TRS){ZERO,axis(v(0,0,1),PI/2),ONE})};
     assert(len(sub(deform(&vertex,skin),v(.25f,.75f,0)))<1e-5f);

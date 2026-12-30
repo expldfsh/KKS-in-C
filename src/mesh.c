@@ -42,7 +42,13 @@ bool legacy_residuals(Vertex *vtx){
     // A legacy BoneWeights4 record can contain a negative remainder.
     // Require a unit sum before dropping it. normalize_weights still
     // checks every positive index and scales the survivors to one.
-    if(!(negative<=.0625f && fabsf(total-1)<.0001f))return false;
+    // Some v17 meshes have two valid influences and a signed pair in
+    // the tail. Limit each correction and their sum, retaining the tighter
+    // single-remainder limit for every other layout.
+    bool pair=vtx->weights[0]>0 && vtx->weights[1]>0 &&
+              vtx->weights[2]<0 && vtx->weights[3]<0 &&
+              vtx->weights[2]>=-.125f && vtx->weights[3]>=-.125f;
+    if(!(negative<=(pair?.15f:.0625f) && fabsf(total-1)<.0001f))return false;
     for(int i=0;i<4;i++)if(vtx->weights[i]<0)vtx->weights[i]=0;
     return true;
 }
