@@ -4,6 +4,8 @@
 
 typedef struct {
     Object *transform,*go,*renderer,*mesh;
+    Field mesh_ref;
+    Unity *mesh_source;
     char name[128];
     TRS rest;
     Mat world;

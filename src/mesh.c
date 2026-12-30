@@ -194,8 +194,10 @@ bool mesh_read(Mesh *m,Prefab *p,int node){
     *m=(Mesh){0};
     Joint *j=p->j+node;
     if(!j->mesh || !j->renderer || j->mesh->type->id!=43)return false;
-    Field mesh=fields(p->u,j->mesh);
-    if(bind(m,p,node,mesh) && vertices(m,mesh,p->u->version==17) && triangles(m,mesh)){
+    // The renderer and transform palette remain in the owning prefab.
+    Unity *source=j->mesh_source?j->mesh_source:p->u;
+    Field mesh=fields(source,j->mesh);
+    if(bind(m,p,node,mesh) && vertices(m,mesh,source->version==17) && triangles(m,mesh)){
         repair_normals(m);return true;
     }
     mesh_free(m);

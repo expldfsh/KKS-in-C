@@ -48,7 +48,11 @@ static bool visit(Prefab *p,Object *t,int parent,int depth) {
             j->renderer=comp;
             j->enabled=number(field(fields(u,comp),"m_Enabled"))!=0;
         }
-        if(id==137 || id==33)j->mesh=object(u,pointer(field(fields(u,comp),"m_Mesh")));
+        if(id==137 || id==33){
+            j->mesh_ref=field(fields(u,comp),"m_Mesh");
+            j->mesh=object(u,pointer(j->mesh_ref));
+            j->mesh_source=u;
+        }
     }
     Array children=array(field(tr,"m_Children"));
     while(children.n)

@@ -204,7 +204,15 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
     }
     for(int i=0;i<p.count && a->ns<512;i++){
         Joint *j=p.j+i;
-        if(!j->renderer || !j->mesh || !j->enabled || !j->active)continue;
+        if(!j->renderer || !j->enabled || !j->active)continue;
+        if(!j->mesh && j->mesh_ref.bytes.n>=12){
+            j->mesh=linked_object(ctx->mount,u,j->mesh_ref,&j->mesh_source);
+            if(!j->mesh && number(j->mesh_ref)!=0){
+                missing(a,part?part->category:0,part?part->id:0,NULL,"缺失外部网格");
+                continue;
+            }
+        }
+        if(!j->mesh)continue;
         if(kind==BODY && strcmp(j->name,"o_body_a"))continue;
         if(kind==CLOTH && variant(&p,i))continue;
         int style=kind==FACE?face_kind(j->name):kind;
