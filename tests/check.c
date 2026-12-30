@@ -162,6 +162,18 @@ int main(int argc, char **argv) {
         uint32_t indices[]={0,1,2,1,2,3,4,5,6,5,6,7};
         Binding binding={0,identity()};
         Surface upper={.kind=CLOTH,.mesh={corners,indices,&binding,8,12,1}};
+        int ends[]={3,6,12};
+        Mesh group=upper.mesh,part;
+        group.submeshes=3;group.ends=ends;
+        assert(mesh_part(&part,&group,0,2));
+        assert(part.nv==4 && part.ni==6 && part.indices[3]==1 && part.indices[4]==2);
+        assert(part.bones!=group.bones && part.bones[0].joint==binding.joint);
+        mesh_free(&part);
+        assert(mesh_part(&part,&group,2,3));
+        assert(part.nv==4 && part.indices[0]==0 && part.vertices[0].pos.z==corners[4].pos.z);
+        mesh_free(&part);
+        assert(!mesh_part(&part,&group,1,4) && !mesh_part(&part,&group,2,2));
+        ends[2]=15;assert(!mesh_part(&part,&group,2,3));
         Actor a={.bones=bones,.nb=3,.surfaces=&upper,.ns=1};
         assert(covers_hips(&a,0));
         upper.mesh.ni=6;assert(!covers_hips(&a,0));

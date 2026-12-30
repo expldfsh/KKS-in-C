@@ -12,6 +12,7 @@ typedef struct {
     uint32_t *indices;
     Binding *bones;
     int nv,ni,nb,submeshes;
+    int *ends;
 } Mesh;
 
 bool repair_residuals(Vertex *vtx);
@@ -19,4 +20,5 @@ bool normalize_weights(Vertex *vtx,int bones);
 void repair_normals(Mesh *m);
 bool mesh_read(Mesh *m,Prefab *p,int node);
 void mesh_free(Mesh *m);
+bool mesh_part(Mesh *out,const Mesh *m,int first,int end);
 V3 deform(const Vertex *vertex,const Mat *palette);

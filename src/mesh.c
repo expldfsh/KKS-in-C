@@ -1,8 +1,39 @@
 #include "mesh.h"
 
 void mesh_free(Mesh *m) {
-    free(m->vertices);free(m->indices);free(m->bones);
+    free(m->vertices);free(m->indices);free(m->bones);free(m->ends);
     *m=(Mesh){0};
+}
+// Compact one contiguous group of submeshes. Shared vertices may appear in
+// several draws, each with its own lifetime and its own material.
+bool mesh_part(Mesh *out,const Mesh *m,int first,int end){
+    *out=(Mesh){0};
+    if(!m->ends || first<0 || end<=first || end>m->submeshes || m->nv<=0 || m->nb<=0)return false;
+    int start=first?m->ends[first-1]:0,stop=m->ends[end-1];
+    if(start<0 || stop<=start || stop>m->ni || start%3 || stop%3)return false;
+    uint32_t *remap=calloc(m->nv,sizeof(uint32_t));
+    if(!remap)return false;
+    int count=stop-start;
+    Mesh part={.ni=count,.nb=m->nb,.submeshes=1};
+    part.indices=calloc(count,sizeof(uint32_t));
+    part.vertices=calloc(count<m->nv?count:m->nv,sizeof(Vertex));
+    part.bones=calloc(m->nb,sizeof(Binding));
+    if(!part.indices || !part.vertices || !part.bones)goto fail;
+    memcpy(part.bones,m->bones,m->nb*sizeof(Binding));
+    for(int i=0;i<count;i++){
+        uint32_t old=m->indices[start+i];
+        if(old>=(uint32_t)m->nv)goto fail;
+        if(!remap[old]){
+            part.vertices[part.nv]=m->vertices[old];
+            remap[old]=++part.nv;
+        }
+        part.indices[i]=remap[old]-1;
+    }
+    free(remap);*out=part;
+    return true;
+fail:
+    free(remap);mesh_free(&part);
+    return false;
 }
 V3 deform(const Vertex *vtx,const Mat *palette) {
     V3 r=ZERO;
@@ -147,6 +178,7 @@ static bool triangles(Mesh *m,Field mesh) {
     m->indices=calloc(ib.n/width,sizeof(uint32_t));
     if(!m->indices)return false;
     m->submeshes=sub.n;
+    if(sub.n>1 && !(m->ends=calloc(sub.n,sizeof(int))))return false;
     while(sub.n){
         Field part=next_field(&sub);
         int offset=number(field(part,"firstByte")),count=number(field(part,"indexCount"));
@@ -160,6 +192,7 @@ static bool triangles(Mesh *m,Field mesh) {
             if(x>=m->nv)return false;
             m->indices[m->ni++]=(uint32_t)x;
         }
+        if(m->ends)m->ends[m->submeshes-sub.n-1]=m->ni;
     }
     return m->ni>0;
 }
