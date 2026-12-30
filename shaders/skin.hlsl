@@ -54,7 +54,7 @@ Out main(Vertex v) {
         float covered=lerp(options.w,options.z,upper);
         float cover=covered*(1-smoothstep(.145,.188,abs(v.p.x)))*
                             (1-smoothstep(.218,.26,abs(v.p.y)));
-        o.position.z+=cover*.00048/max(.1,o.position.w);
+        o.position.z-=cover*.00048/max(.1,o.position.w);
     }
     if(options.x==6 && closed>.97)o.position=float4(2,2,2,1);
     o.uv=v.uv;

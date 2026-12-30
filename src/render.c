@@ -48,7 +48,7 @@ Mat view(Camera cam,int w,int h,V3 *eye){
     *eye=add(cam.target,mul(v(sinf(y)*cosf(p),sinf(p),cosf(y)*cosf(p)),cam.distance));
     // Unity's camera faces local +Z. From +Z looking at the character,
     // screen right points along world -X. Keep the rig in its source axes.
-    Mat proj=perspective(cam.fov*PI/180,(float)w/h,.01f,50);
+    Mat proj=reversed_perspective(cam.fov*PI/180,(float)w/h,.01f,50);
     proj.m[0]=-proj.m[0];
     return mm(proj,look(*eye,cam.target));
 }
@@ -122,7 +122,7 @@ static bool pipeline(Render *r){
         .primitive_type=SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
         .multisample_state={.sample_count=r->samples},
         .rasterizer_state={.enable_depth_clip=true},
-        .depth_stencil_state={.compare_op=SDL_GPU_COMPAREOP_LESS_OR_EQUAL,.enable_depth_test=true,.enable_depth_write=true},
+        .depth_stencil_state={.compare_op=SDL_GPU_COMPAREOP_GREATER_OR_EQUAL,.enable_depth_test=true,.enable_depth_write=true},
         .target_info={.color_target_descriptions=color,.num_color_targets=2,
             .has_depth_stencil_target=true,.depth_stencil_format=SDL_GPU_TEXTUREFORMAT_D32_FLOAT}
     };
@@ -558,7 +558,7 @@ bool render_frame(Render *r,const Actor *a,Camera cam,void *capture,int width,in
             scene_target(r->scene,r->msaa),scene_target(r->guide,r->guide_ms)
         };
         SDL_GPUDepthStencilTargetInfo z={.texture=r->depth,.load_op=SDL_GPU_LOADOP_CLEAR,
-            .store_op=SDL_GPU_STOREOP_DONT_CARE,.clear_depth=1,.cycle=true};
+            .store_op=SDL_GPU_STOREOP_DONT_CARE,.clear_depth=0,.cycle=true};
         SDL_GPURenderPass *pass=SDL_BeginGPURenderPass(cmd,colors,2,&z);
         draw(r,cmd,pass,a,cam,false);
         for(int i=0;i<a->ns;i++)if(blended(a->surfaces+i)){draw(r,cmd,pass,a,cam,true);break;}

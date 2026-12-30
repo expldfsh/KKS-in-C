@@ -101,7 +101,9 @@ static inline Mat look(V3 eye,V3 aim){
     V3 x=unit(cross(up,z)),y=cross(z,x);
     return (Mat){{x.x,y.x,z.x,0,x.y,y.y,z.y,0,x.z,y.z,z.z,0,-dot(eye,x),-dot(eye,y),-dot(eye,z),1}};
 }
-static inline Mat perspective(float fovy,float aspect,float nearZ,float farZ){
-    float f=1/tanf(fovy/2),a=farZ/(nearZ-farZ);
-    return (Mat){{f/aspect,0,0,0,0,f,0,0,0,0,a,-1,0,0,a*nearZ,0}};
+// D32 float has much finer steps near zero. Project near to 1 and far
+// to 0 directly, avoiding cancellation from subtracting depth from 1.
+static inline Mat reversed_perspective(float fovy,float aspect,float nearZ,float farZ){
+    float f=1/tanf(fovy/2),a=nearZ/(farZ-nearZ);
+    return (Mat){{f/aspect,0,0,0,0,f,0,0,0,0,a,-1,0,0,a*farZ,0}};
 }

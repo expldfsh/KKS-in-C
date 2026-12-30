@@ -181,6 +181,17 @@ int main(int argc, char **argv) {
     if(argc==6 && (!strcmp(argv[1],"garment") || !strcmp(argv[1],"parts")))
         return garment_test(argv[2],argv[3],atoi(argv[4]),atoi(argv[5]),!strcmp(argv[1],"parts"));
     if(argc>=5 && !strcmp(argv[1],"batch"))return batch(argv[2],argv[3],atoi(argv[4]),argc==6 && !strcmp(argv[5],"all"),NULL,NULL);
+    {
+        Mat p=reversed_perspective(PI/4,1,.01f,50);
+        assert(fabsf(point(p,v(0,0,-.01f)).z/.01f-1)<1e-6f);
+        assert(fabsf(point(p,v(0,0,-50)).z)<1e-6f);
+        // A fitted garment must remain closer than the underlying skin
+        // across the entire zoom range, even at 50 micrometres apart.
+        for(int i=1;i<=12;i++){
+            float z=(float)i,d=z-.00005f;
+            assert(point(p,v(0,0,-d)).z/d>point(p,v(0,0,-z)).z/z);
+        }
+    }
     card_test();
     {
         // Synthetic body table. A truncated record must leave the entire
