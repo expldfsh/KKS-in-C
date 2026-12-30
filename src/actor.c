@@ -397,6 +397,18 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
         }
     }
     bool show=editor_apply(active_editor,a,s,material_name,type,slot);
+    // Body-fitted accessory decals can use an opaque displacement shader
+    // on a copy of a complete stocking mesh. Without tessellation, only
+    // the painted islands belong on top of the base garment.
+    if(style==ACCESSORY && s->shader==SHADER_OPAQUE && s->edited && s->tex.format==4 &&
+       m.nb>=4 && m.bones[0].joint<a->base && !strncmp(j->name,"o_panst_",8)){
+        size_t blank=0,solid=0;
+        for(size_t k=3;k<s->tex.size;k+=4){
+            blank+=s->tex.pixels[k]==0;
+            solid+=s->tex.pixels[k]==255;
+        }
+        if(blank && solid && blank+solid>s->tex.size/8)s->shader=SHADER_BASE;
+    }
     // Additional draws require independent artwork. A plain material
     // clone, an unsupported effect or a failed texture must not obscure
     // the original surface.
@@ -527,7 +539,20 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
     // A garment in an accessory slot still carries a complete body skin.
     // Preserve the slot's material edits and visibility, but never parent a
     // second skeleton (sometimes exported at 100x scale) under its socket.
-    bool wearable=kind==ACCESSORY && part && clothing_layer(part->category)>=0;
+    int layer=kind==ACCESSORY && part?clothing_layer(part->category):ctx->clothing;
+    bool wearable=kind==ACCESSORY && layer>=0;
+    // A converted legwear prefab retains its skinned clothing renderers
+    // but has an accessory category and independent material slot.
+    bool legwear=false;
+    if(kind==ACCESSORY && !wearable && body_armature(&p)>=0){
+        for(int j=0;j<p.count;j++)if(p.j[j].renderer && !strncmp(p.j[j].name,"o_panst_",8)){
+            layer=clothing_layer(110);
+            legwear=true;
+            a->configured|=1u<<layer;
+            if(a->wear.off&(1u<<layer)){ctx->filtered++;goto done;}
+            break;
+        }
+    }
     bool garment=wearable || kind==CLOTH;
     Value hair=kind==ACCESSORY?
         map_index(ctx->override?ctx->trial_editor.hair:ctx->editor.hair,ctx->accessory):(Value){0};
@@ -567,15 +592,15 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
             SDL_strlcpy(curve,part->shape_anime,sizeof(curve));
         shape_read(a,u,ctx->root,curve,member(spec,"shapeValueFace"),true);
     }
-    if(kind==ACCESSORY && !wearable)place_accessory(a,&p,map,item(member(spec,"addMove"),2),part && part->hide_hair);
+    if(kind==ACCESSORY && !wearable && !legwear)place_accessory(a,&p,map,item(member(spec,"addMove"),2),part && part->hide_hair);
     if(kind==HAIR)place_part(a->bones+map[0],vector(member(spec,"pos"),ZERO),
         vector(member(spec,"rot"),ZERO),vector(member(spec,"scl"),ONE));
     int selected=1;
-    if(garment){
+    if(garment || legwear){
         for(int i=0;i<p.count;i++){
             Joint *j=p.j+i;
             if(j->renderer && j->enabled && j->active && branch_at(&p,i)==2){
-                unsigned bit=1u<<ctx->clothing;
+                unsigned bit=1u<<layer;
                 a->has_half|=bit;
                 if(a->wear.half&bit)selected=2;
                 break;
@@ -585,7 +610,7 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
     for(int i=0;i<p.count && a->ns<512;i++){
         Joint *j=p.j+i;
         if(!j->renderer || !j->enabled || !j->active)continue;
-        if(garment){
+        if(garment || legwear){
             int group=branch_at(&p,i);
             if(group && group!=selected)continue;
         }
@@ -658,7 +683,8 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
                 a->texture_bytes+=skin->mask.size;
         }
     }
-    if(selected==2 && a->ns>before)a->partial|=1u<<ctx->clothing;
+    if(legwear && a->ns>before)a->garments|=1u<<layer;
+    if(selected==2 && a->ns>before)a->partial|=1u<<layer;
 done:
     free(map);prefab_free(&p);
     return kind<0?a->base:a->ns-before;
