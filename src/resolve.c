@@ -97,6 +97,10 @@ bool csv_match(Bytes csv,int cat,int id,Part *out) {
         if(!safe_path(ab) || !*name || strlen(ab)>=sizeof(p.ab) || strlen(name)>=sizeof(p.name))break;
         p.coordinate=numeric(cell(keys,data,n,"Coordinate"));
         strcpy(p.ab,ab);strcpy(p.name,name);
+        const char *body=cell(keys,data,n,"OverBodyMask"),*body_ab=cell(keys,data,n,"OverBodyMaskAB");
+        if(strlen(body)<sizeof(p.body_mask) && strlen(body_ab)<sizeof(p.body_mask_ab)){
+            strcpy(p.body_mask,body);strcpy(p.body_mask_ab,body_ab);
+        }
         SDL_strlcpy(p.texture,cell(keys,data,n,"MainTex"),sizeof(p.texture));
         SDL_strlcpy(p.mask,cell(keys,data,n,"ColorMaskTex"),sizeof(p.mask));
         SDL_strlcpy(p.tex_ab,cell(keys,data,n,"MainTexAB"),sizeof(p.tex_ab));

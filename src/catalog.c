@@ -41,6 +41,8 @@ static void read_table(Catalog *c,Bytes src) {
             if(eq(key,"MainAB"))copy_text(p.ab,sizeof(p.ab),value);
             if(eq(key,"MainData") || eq(key,"EyeTex") || eq(key,"EyebrowTex") ||
                eq(key,"EyelineUpTex") || eq(key,"EyelineDownTex") || eq(key,"NoseTex") || eq(key,"LiplineTex"))copy_text(p.name,sizeof(p.name),value);
+            if(eq(key,"OverBodyMask"))copy_text(p.body_mask,sizeof(p.body_mask),value);
+            if(eq(key,"OverBodyMaskAB"))copy_text(p.body_mask_ab,sizeof(p.body_mask_ab),value);
             if(eq(key,"MainTex"))copy_text(p.texture,sizeof(p.texture),value);
             if(eq(key,"ColorMaskTex"))copy_text(p.mask,sizeof(p.mask),value);
             if(eq(key,"MainTexAB"))copy_text(p.tex_ab,sizeof(p.tex_ab),value);
