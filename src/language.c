@@ -18,10 +18,7 @@ static const struct {const char *zh,*en;} messages[]={
     {"无法读取 Mod 索引","Cannot read the mod index"},
     {"基础骨架或身体加载失败","Cannot load the base skeleton or body"},
     {"头模加载失败，所有装扮共用此头模","Cannot load the head shared by all outfits"},
-    {"这套缺少完整上装","No complete top in this outfit"},
-    {"这套的上装资源加载失败","Cannot load the top for this outfit"},
-    {"这套的下装资源加载失败","Cannot load the bottom for this outfit"},
-    {"这套缺少下装，且未确认完整连体衣","No bottom or confirmed one-piece garment"},
+
     {"无法创建加载线程","Could not start loader"},
     {"图形资源上传失败，保留原角色","GPU upload failed. Selection unchanged"},
     {"缺少兼容包","Compatible package missing"},

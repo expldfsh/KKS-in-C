@@ -6,14 +6,11 @@ typedef struct {
     char *root,*card,*outfit;
     int slot,serial;
 } Request;
-enum { SLOT_PAIR, SLOT_NO_TOP, SLOT_NO_BOTTOM };
 typedef struct {
     Request source;
     Actor actor;
     Clip clips[NATIVE_CLIPS];
     const char *error;
-    bool alternate;
-    uint8_t garments[CARD_SLOT_LIMIT];
 } Candidate;
 
 typedef struct {

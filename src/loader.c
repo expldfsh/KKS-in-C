@@ -51,50 +51,6 @@ void candidate_free(Candidate *c) {
     for(int i=0;i<NATIVE_CLIPS;i++)clip_free(c->clips+i);
     request_free(&c->source);free(c);
 }
-static bool garment_failure(AssemblyFailure reason){
-    return reason==EMPTY_TOP || reason==BAD_TOP || reason==EMPTY_BOTTOM || reason==BAD_BOTTOM;
-}
-
-// Opening a card can choose another authored outfit. Explicit selections and
-// external try-ons are exact requests and must preserve the current model on failure.
-static bool prepare_actor(Candidate *c,Loader *l,const Catalog *db,Card *card,Outfit *costume){
-    Request q=c->source;
-    int first=q.slot<0?card->initial:q.slot;
-    c->source.slot=first;
-    if(assemble_job(&c->actor,q.root,db,card,first,costume,&l->serial,q.serial))return true;
-    if(q.slot>=0 || costume || !garment_failure(c->actor.failure))return false;
-    // Prefer complete pairs, then try one-piece candidates. Limit expensive
-    // retries on extended cards and keep the original error if none work.
-    int remaining=16;
-    for(int pass=0;pass<2;pass++)for(int i=0;i<card->count && remaining;i++){
-        if(q.serial!=SDL_GetAtomicInt(&l->serial))return false;
-        Value clothes=card->slots[i].clothes;
-        if(i==first || piece_id(clothes,0)<=0 || (piece_id(clothes,1)<=0)!=pass)continue;
-        remaining--;
-        Actor next={0};
-        bool ok=assemble_job(&next,q.root,db,card,i,NULL,&l->serial,q.serial);
-        if(ok || !garment_failure(next.failure)){
-            actor_free(&c->actor);
-            c->actor=next;
-            c->source.slot=i;
-            c->alternate=ok;
-            return ok;
-        }
-        actor_free(&next);
-    }
-    if(q.serial!=SDL_GetAtomicInt(&l->serial))return false;
-    Actor basic={0};
-    if(assemble_basic(&basic,q.root,db,card,first,&l->serial,q.serial)){
-        actor_free(&c->actor);
-        c->actor=basic;
-        return true;
-    }
-    if(!garment_failure(basic.failure)){
-        actor_free(&c->actor);
-        c->actor=basic;
-    }else actor_free(&basic);
-    return false;
-}
 static int SDLCALL load(void *data) {
     Loader *l=data;
     Candidate *c=l->result;
@@ -105,11 +61,7 @@ static int SDLCALL load(void *data) {
     CardType type=card_read(&card,file.bytes);
     c->error=type==CLOTHES?"请先打开角色卡，再拖入服装卡":card_error(type);
     if(type!=CHARACTER)goto done;
-    for(int i=0;i<card.count;i++){
-        Value clothes=card.slots[i].clothes;
-        c->garments[i]=piece_id(clothes,0)==0?SLOT_NO_TOP:
-                       piece_id(clothes,1)==0?SLOT_NO_BOTTOM:SLOT_PAIR;
-    }
+    if(q.slot<0)c->source.slot=card.initial;
     c->error="暂不支持此骨架";
     if(integer(member(card.parameter,"sex"),-1)!=1)goto done;
     if(q.outfit){
@@ -126,16 +78,12 @@ static int SDLCALL load(void *data) {
     }
     c->error="装扮编号无效";
     if(q.serial!=SDL_GetAtomicInt(&l->serial) ||
-       !prepare_actor(c,l,&db,&card,costume.slots)){
+       !assemble_job(&c->actor,q.root,&db,&card,c->source.slot,costume.slots,&l->serial,q.serial)){
         switch(c->actor.failure){
         case BAD_RESOLVER:c->error="卡片的资源引用无法解析";break;
         case BAD_INDEX:c->error="无法读取 Mod 索引";break;
         case BAD_BODY:c->error="基础骨架或身体加载失败";break;
         case BAD_HEAD:c->error="头模加载失败，所有装扮共用此头模";break;
-        case EMPTY_TOP:c->error="这套缺少完整上装";break;
-        case BAD_TOP:c->error="这套的上装资源加载失败";break;
-        case EMPTY_BOTTOM:c->error="这套缺少下装，且未确认完整连体衣";break;
-        case BAD_BOTTOM:c->error="这套的下装资源加载失败";break;
         default:break;
         }
         goto done;

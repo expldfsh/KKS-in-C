@@ -139,11 +139,7 @@ static void library_click(Viewer *v,const char *target,int slot){
     int first=v->active->actor.slot;
     assert(first==v->active->source.slot && v->active->actor.nv>0);
     click_ui(v,SDL_BUTTON_RIGHT,30,30);menu_choose(v,LOOKS);
-    for(int i=0;i<v->active->actor.slots;i++){
-        if(i==first)continue;
-        if(v->active->garments[i]==SLOT_NO_TOP)assert(wcsstr(v->menu.rows[i].label,L"未设上装"));
-        if(v->active->garments[i]==SLOT_NO_BOTTOM)assert(wcsstr(v->menu.rows[i].label,L"无独立下装"));
-    }
+    assert(v->menu.rows[first].on);
     menu_choose(v,SLOT+slot);
     wait_load(v);
     assert(!v->failed_card && v->active->actor.slot==slot && frame(v,1.f/60));
@@ -191,22 +187,18 @@ int main(int argc,char **argv){
         return 0;
     }
     click_panel(&v,true,990,45);assert(!v.gallery.dir);
-    if(argc==5 && !strcmp(argv[3],"basic")){
+    if(argc==5 && !strcmp(argv[3],"partial")){
         push_file(argv[2]);wait_load(&v);
-        Candidate *first=v.active;
-        assert(first && first->actor.basic && strstr(v.message,"基础服装"));
-        int slot=first->actor.slot;
-        open_menu(&v,20,20);menu_choose(&v,LOOKS);
-        assert(!v.menu.rows[slot].on);
-        if(first->garments[slot]==SLOT_NO_TOP)assert(wcsstr(v.menu.rows[slot].label,L"未设上装"));
-        menu_choose(&v,SLOT+slot);wait_load(&v);
-        assert(v.active==first && v.failed_card && v.failed_slot==slot && v.failed_count);
+        assert(v.active && !v.failed_card && v.active->actor.nv>0);
+        int slot=v.active->actor.slot;
+        unsigned original=v.active->actor.garments;
+        assert((original&3)!=3 && !(original&1) && !v.active->actor.body_masks);
         push_file(argv[4]);wait_load(&v);
-        assert(v.active && v.active->source.outfit && !v.active->actor.basic && v.restore_basic);
+        assert(v.active && v.active->source.outfit && (v.active->actor.garments&1));
         open_menu(&v,20,20);menu_choose(&v,LOOKS);menu_choose(&v,UNDO);wait_load(&v);
-        assert(v.active && v.active->actor.basic && !v.active->source.outfit && !v.restore_basic);
-        assert(!v.failed_card && frame(&v,1.f/60));
-        puts("basic clothing -> rejected exact outfit retained -> try-on -> restore OK");
+        assert(v.active && !v.active->source.outfit && v.active->actor.slot==slot);
+        assert(!v.failed_card && v.active->actor.garments==original);
+        puts("partial outfit -> try-on -> restore exact layers OK");
         shutdown_viewer(&v);
         return 0;
     }
@@ -439,12 +431,9 @@ int main(int argc,char **argv){
         assert(last && !strcmp(last,argv[5]));SDL_free(last);
         printf("try-on surfaces=%d",v.active->actor.ns);
         if(argc>6){
-            saved=v.active;
             push_file(argv[6]);wait_load(&v);
-            assert(v.active==saved && v.active->source.outfit);
-            assert(v.failed_card && v.failed_outfit && v.failed_count && *v.failure);
-            enqueue(&v,v.failed_card,v.failed_slot,v.failed_outfit);wait_load(&v);
-            assert(v.active==saved && v.failed_card);
+            assert(v.active && v.active->source.outfit && !v.failed_card);
+            assert(!strcmp(v.active->source.outfit,argv[6]) && v.active->actor.slot==target);
         }
         dress(&v,target);wait_load(&v);
         assert(!v.failed_card && !v.active->source.outfit && v.active->actor.ns==count && v.active->actor.slot==target);

@@ -19,7 +19,7 @@ static int batch(const char *root,const char *dir,int per_group,bool all,FramePr
     Gallery files={0}; Catalog db={0};
     if(per_group<1 || !gallery_batch(&files,dir) || !files.count ||
        !catalog_load(&db,root))return 2;
-    struct Stats {int total,cards,slots,assembled,motion,complete,incomplete,head,other,both,top,bottom;} groups[10]={0};
+    struct Stats {int total,cards,slots,assembled,motion,complete,head,other,without_top,without_bottom;} groups[10]={0};
     bool trace=SDL_getenv("KKS_BATCH_TRACE")!=NULL;
     mz_ulong sample_crc=0;
     int excluded=0,max_acc=0,total=0,drawn=0,failed=0;
@@ -45,6 +45,8 @@ static int batch(const char *root,const char *dir,int per_group,bool all,FramePr
             if(trace)trace_outfit(i,group,slot,&card,&a,ok);
             if(ok){
                 stats->assembled++;
+                stats->without_top+=!(a.garments&1);
+                stats->without_bottom+=!(a.garments&2);
                 if(!a.missing)stats->complete++;
                 Clip c={0};
                 if(clip_load(&c,&a,root,"custom/custompose.unity3d","Stand_01_00")){
@@ -58,15 +60,7 @@ static int batch(const char *root,const char *dir,int per_group,bool all,FramePr
                     else{failed++;printf("drawFailed=%d/%d/%d\n",i,group,slot);}
                 }
                 clip_free(&c);
-            }else if(a.failure==EMPTY_TOP || a.failure==BAD_TOP || a.failure==BAD_BOTTOM || a.failure==EMPTY_BOTTOM){
-                stats->incomplete++;
-                int top=piece_id(card.slots[slot].clothes,0);
-                int bottom=piece_id(card.slots[slot].clothes,1);
-                if(top==0 && bottom==0)stats->both++;
-                else if(top==0)stats->top++;
-                else if(bottom==0)stats->bottom++;
-            }
-            else if(a.failure==BAD_HEAD)stats->head++;
+            }else if(a.failure==BAD_HEAD)stats->head++;
             else stats->other++;
             actor_free(&a);
         }
@@ -75,9 +69,8 @@ done:
     }
     for(int i=0;i<10;i++){
         struct Stats g=groups[i];
-        if(g.total)printf("group=%d eligible=%d selected=%d slots=%d assembled=%d sampled=%d noWarnings=%d blockedOutfit=%d head=%d other=%d blockedIDs(bothZero/topZero/bottomZero/bothSet)=%d/%d/%d/%d\n",
-            i,g.total,g.cards,g.slots,g.assembled,g.motion,g.complete,g.incomplete,g.head,g.other,
-            g.both,g.top,g.bottom,g.incomplete-g.both-g.top-g.bottom);
+        if(g.total)printf("group=%d eligible=%d selected=%d slots=%d assembled=%d sampled=%d noWarnings=%d head=%d other=%d noOuterTop=%d noOuterBottom=%d\n",
+            i,g.total,g.cards,g.slots,g.assembled,g.motion,g.complete,g.head,g.other,g.without_top,g.without_bottom);
     }
     printf("totalPNG=%d excluded=%d maxAccessories=%d sample=%08lx ms=%llu\n",files.count,excluded,max_acc,sample_crc,SDL_GetTicks()-start);
     catalog_free(&db);gallery_free(&files);
