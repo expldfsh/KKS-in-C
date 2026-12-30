@@ -381,8 +381,8 @@ static void place_accessory(Actor *a,const Prefab *p,const int *map,Value move,b
 // The front length slider addresses only the serialized length pivots.
 // These offsets are absolute local Y assignments relative to the component's
 // captured base, not a scale on the complete hairstyle.
-static void hair_length(Actor *a,Prefab *p,const int *map,Value spec){
-    float rate=unit_value(member(spec,"length"),0);
+static void hair_length(Actor *a,Prefab *p,const int *map,Value value){
+    float rate=unit_value(value,0);
     if(!rate)return;
     for(int j=0;j<p->count;j++){
         Array parts=array(field(fields(p->u,p->j[j].go),"m_Component"));
@@ -445,14 +445,17 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
     // second skeleton (sometimes exported at 100x scale) under its socket.
     bool wearable=kind==ACCESSORY && part && clothing_layer(part->category)>=0;
     bool garment=wearable || kind==CLOTH;
-    int chain=kind;
-    if(kind==ACCESSORY && map_index(ctx->override?ctx->trial_editor.hair:ctx->editor.hair,ctx->accessory).kind)
-        chain=HAIR;
+    Value hair=kind==ACCESSORY?
+        map_index(ctx->override?ctx->trial_editor.hair:ctx->editor.hair,ctx->accessory):(Value){0};
+    int chain=hair.kind?HAIR:kind;
     if(!map || !join(a,&p,parent,kind==BODY || garment,map,chain))goto done;
     if(kind<0){a->base=a->nb;read_colliders(a,&p,map);goto done;}
     if(kind==HAIR || kind==ACCESSORY || kind==CLOTH){
         Editor *e=ctx->override && kind!=HAIR?&ctx->trial_editor:&ctx->editor;
-        if(kind==HAIR)hair_length(a,&p,map,spec);
+        if(kind==HAIR)hair_length(a,&p,map,member(spec,"length"));
+        // HairAccessoryCustomizer writes the accessory slot's saved length
+        // to the same component as the native hair slider.
+        else if(hair.kind==MAP)hair_length(a,&p,map,member(hair,"HairLength"));
         read_dynamics(a,&p,map,e->dynamics,e->standalone?-1:a->slot,kind==ACCESSORY?ctx->accessory:-1);
         if(kind!=CLOTH && integer(member(spec,"noShake"),0)){
             for(int i=0;i<p.count;i++)if(map[i]>=a->base)a->bones[map[i]].dynamic=false;

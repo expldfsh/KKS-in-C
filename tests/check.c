@@ -20,6 +20,20 @@
 #include "pose.h"
 #include "editor.h"
 
+static void hair_slots(void){
+    // Card data is indexed by outfit, standalone data directly by slot.
+    const uint8_t packed[]="\x81\xd9\x2f" "com.deathweasel.bepinex.hairaccessorycustomizer"
+        "\x92\x00\x82\xaf" "HairAccessories" "\xc4\x11\x81\x03\x81\x05\x81\xaa" "HairLength" "\x01"
+        "\xb9" "CoordinateHairAccessories" "\xc4\x0f\x81\x02\x81\xaa" "HairLength" "\x00";
+    Bytes data={packed,sizeof(packed)-1};
+    Value plugins=unpack(&data);
+    assert(plugins.kind==MAP && !data.n);
+    assert(!editor_read(plugins,0).hair.kind);
+    Editor card=editor_read(plugins,3),trial=editor_read(plugins,-1);
+    assert(integer(member(map_index(card.hair,5),"HairLength"),-1)==1);
+    assert(integer(member(map_index(trial.hair,2),"HairLength"),-1)==0);
+    assert(!map_index(card.hair,2).kind && !map_index(trial.hair,5).kind);
+}
 static void copy_rules(void){
     // Repeated records appear after merging a coordinate. Drawing the
     // duplicate pass twice makes the painted transparent layer darker.
@@ -394,7 +408,7 @@ int main(int argc, char **argv) {
     Vertex vertex={.pos={1,0,0},.weights={0.25f,0.75f},.joints={0,1}};
     Mat skin[2]={identity(),transform((TRS){ZERO,axis(v(0,0,1),PI/2),ONE})};
     assert(len(sub(deform(&vertex,skin),v(.25f,.75f,0)))<1e-5f);
-    data_test();shared_maps();copy_rules();
+    data_test();shared_maps();copy_rules();hair_slots();
     V3 anchor=v(.2f,.3f,0),crossing=v(.02f,.3f,0);
     V3 safe=limit_swing(anchor,crossing,ZERO,v(0,1,0),.08f);
     assert(fabsf(safe.x-.08f)<1e-5f && safe.y==anchor.y);

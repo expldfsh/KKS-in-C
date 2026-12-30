@@ -30,7 +30,8 @@ Editor editor_read(Value plugins,int outfit){
     if(integer(item(physics,0),-1)==0)
         e.dynamics=embedded(member(item(physics,1),"AccessoryDynamicBoneData"));
     if(integer(item(hair,0),-1)==0)
-        e.hair=map_index(embedded(member(item(hair,1),"HairAccessories")),outfit);
+        e.hair=e.standalone?embedded(member(item(hair,1),"CoordinateHairAccessories")):
+            map_index(embedded(member(item(hair,1),"HairAccessories")),outfit);
     return e;
 }
 static bool matches(Value record,int type,int slot,int outfit) {
