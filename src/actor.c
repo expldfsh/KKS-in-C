@@ -30,6 +30,22 @@ static void mark_weights(Actor *a,const Mesh *mesh){
             a->bones[mesh->bones[p->joints[k]].joint].weighted=true;
     }
 }
+// A second, alpha-blended draw of the same accessory mesh often fills
+// the cutout edges. Use the same light response as its painted hair pass.
+static void hair_layers(Actor *a){
+    for(int i=0;i<a->ns;i++){
+        Surface *s=a->surfaces+i;
+        if(s->kind!=ACCESSORY || s->shader!=SHADER_ALPHA || !s->tex.ref || s->tex.ref->users<2)continue;
+        for(int j=0;j<a->ns;j++){
+            Surface *base=a->surfaces+j;
+            if(base->shader==SHADER_HAIR && base->accessory==s->accessory && base->tex.ref==s->tex.ref &&
+               base->mesh.nv==s->mesh.nv && base->mesh.ni==s->mesh.ni && base->mesh.nb==s->mesh.nb){
+                s->hair_layer=true;
+                break;
+            }
+        }
+    }
+}
 static void refresh_visibility(Actor *a){
     bool hide=false;
     for(int i=0;i<a->ns;i++){
@@ -815,6 +831,7 @@ static bool build_actor(Build *job,Outfit *override){
     customize_pose(a);
     world_pose(a);
     update_gaze(a,ZERO,1);
+    hair_layers(a);
     refresh_visibility(a);
     fit_crown(a);
     return !cancelled(&ctx);

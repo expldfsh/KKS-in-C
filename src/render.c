@@ -482,7 +482,7 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
             {s->rim_power,s->normal_scale2,split_alpha(s)?(translucent?-1.f:1.f):0,s->emission},s->gradient,s->glint_offset,
             v4(xyz(s->glint_color[0]),images[MAP_GLINT_UP]?s->glint_color[0].w:0),
             v4(xyz(s->glint_color[1]),images[MAP_GLINT_DOWN]?s->glint_color[1].w:0),
-            {cam.distance,0,0,0}};
+            {cam.distance,(float)s->hair_layer,0,0}};
         SDL_PushGPUFragmentUniformData(cmd,0,settings,sizeof(settings));
         SDL_DrawGPUIndexedPrimitives(pass,s->mesh.ni,1,order[j].ii,order[j].vi,0);
     }

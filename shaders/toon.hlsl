@@ -31,6 +31,10 @@ cbuffer Material : register(b0,space3) {
 float3 linearColor(float3 encoded){
     return lerp(encoded/12.92,pow((encoded+.055)/1.055,2.4),step(.04045,encoded));
 }
+float3 displayColor(float3 linearRGB){
+    float3 c=max(0,linearRGB);
+    return lerp(12.92*c,1.055*pow(c,1/2.4)-.055,step(.0031308,c));
+}
 float2 slopes(float4 p,float encoding){
     if(encoding==2)return float2(p.a,p.g)*2-1;
     if(encoding==3)return float2(p.a,pow(abs(p.g),2.2))*2-1;
@@ -109,7 +113,11 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
         return float4(lerp(float3(.70,.82,.91),saturate(color.rgb),.16)+highlight*.24,
                       .065+edge*.22+highlight*.14);
     }
-    float3 key=normalize(float3(-.35,.53,.78));
+    // Directional Chara at the default scene rotation faces down 40
+    // degrees in the source rig's world frame.
+    float3 key=float3(0,.64278761,.76604444);
+    bool strand=kind==2 || style.x==1 || depthOrigin.y>0;
+    bool paintedStrand=strand && style.w>0;
     float light=dot(n,key);
     float shade=smoothstep(-.1,.02,light);
     float3 tone=lerp(float3(.72,.65,.83),float3(1,.98,1),shade);
@@ -127,7 +135,7 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
         if(kind==1 && !style.w && !trim.w)albedo*=lerp(1,float3(.5,.31,.32),crease*lips);
         if(kind==1 && trim.w>0)albedo=lerp(albedo,trim.rgb,m.a);
         tone=lerp(float3(.93,.80,.85),1,smoothstep(-.6,.12,light));
-    }else if(kind==2 || style.x==1){
+    }else if(strand){
         if(trim.w>0){
             if(!blendAlpha && !opaque)clip(m.a-.38);
             // Hair masks put the root in G and the ends in B. R is often
@@ -145,7 +153,7 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
         float3 axis=normalize(eye+float3(-.18,.62,0));
         float band=pow(saturate(1-abs(dot(n,float3(0,1,0))-axis.y)),14);
         float gloss=band*smoothstep(.2,.9,facing)*smoothstep(.05,.75,light);
-        if(!skinAndView.w)albedo+=float3(.92,.92,1)*lerp(.19,.048,style.w)*gloss;
+        if(!skinAndView.w && !paintedStrand)albedo+=float3(.92,.92,1)*lerp(.19,.048,style.w)*gloss;
     }else if(kind==3 || kind==8 || kind==11){
         if(kind==3 && layers.y<0){
             clip(over.a-properties.x);
@@ -219,15 +227,21 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
             albedo=lerp(albedo,h.rgb*lowerTint.rgb,h.a*lowerTint.a);
         }
     }
-    if(skinAndView.w==1)return float4(saturate(albedo),alpha);
+    if(skinAndView.w==1)return float4(saturate(paintedStrand?displayColor(albedo):albedo),alpha);
     if(skinAndView.w==2)return float4(.5+.5*n,alpha);
     if(skinAndView.w==3)return float4(trim.w>0?m.rgb:.2,alpha);
     // A broad key, cool skylight and grazing fill keep unlit folds and
     // dark hair readable. Keep outlines and the painted eye layers separate.
-    bool strand=kind==2 || style.x==1;
     bool fabric=kind==3 || kind==8;
     float3 rim=0;
-    if(strand || fabric){
+    if(paintedStrand){
+        // The swapchain and exported PNGs expect display RGB. Convert
+        // only painted strand lighting back from linear space. Applying
+        // the garment fill to this pass would raise every dark hairline.
+        albedo=displayColor(albedo*tone);
+        tone=1;
+        rim=properties.w*float3(.92,.82,1)*pow(1-facing,finish.x)*(.5+.5*shade);
+    }else if(strand || fabric){
         float wrap=saturate(.45+.55*light);
         float3 ambient=lerp(float3(.045,.022,.078),float3(.10,.054,.118),wrap);
         float darkness=smoothstep(.03,.18,max(albedo.r,max(albedo.g,albedo.b)));

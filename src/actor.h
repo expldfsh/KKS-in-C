@@ -55,7 +55,7 @@ typedef struct {
     Bytes requested[4];
     int encoding[2];
     float detail_strength,shadow_edge,emission;
-    bool edited,copy,lens,hidden,clothes_map,replace,hide_hair;
+    bool edited,copy,lens,hidden,clothes_map,replace,hide_hair,hair_layer;
     int accessory,category;
 } Surface;
 
