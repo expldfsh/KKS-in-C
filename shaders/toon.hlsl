@@ -72,7 +72,9 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
     float4 t=baseMap.Sample(tex,baseUV);
     // Replacement color atlases arrive as sRGB PNG. Do not transfer
     // alpha, UV controls, normal channels or the numeric dye masks.
-    if(style.w>0 && (kind==2 || kind==3 || kind==4 || kind==7 || kind==8))
+    // A head can use one painted atlas for both liner and skin. Sample
+    // both in the same space instead of darkening the liner a second time.
+    if(style.w>0 && (kind==2 || kind==3 || kind==8))
         t.rgb=linearColor(t.rgb);
     float4 m=maskMap.Sample(maskSampler,maskUV);
     bool blendAlpha=style.x==2 || style.x==3;
@@ -117,7 +119,7 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
         float crease=1-smoothstep(.35,.88,abs(normal0.z)/max(1e-12,length(normal0)));
         float lips=(1-smoothstep(.011,.016,abs(bind.x)))*
                    (1-smoothstep(.001,.0028,abs(bind.y-.0104)))*step(.083,bind.z);
-        albedo*=lerp(1,float3(.5,.31,.32),crease*lips);
+        if(!style.w && !trim.w)albedo*=lerp(1,float3(.5,.31,.32),crease*lips);
         if(trim.w>0)albedo=lerp(albedo,trim.rgb,m.a);
         tone=lerp(float3(.93,.80,.85),1,smoothstep(-.6,.12,light));
     }else if(kind==2 || style.x==1){
