@@ -371,7 +371,7 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
         scene.options.z=s->kind==BODY?(float)((outer&1)!=0):a->blink_meshes?a->eyelids[0]:0;
         scene.options.w=s->kind==BODY?(float)((outer&2)!=0):a->blink_meshes?a->eyelids[1]:0;
         SDL_PushGPUVertexUniformData(cmd,0,&scene,sizeof(scene));
-        V4 settings[]={v4(s->colors[0],(float)s->kind),v4(s->colors[1],images[0]!=NULL),v4(s->colors[2],images[1]!=NULL),v4(eye,cam.light),
+        V4 settings[]={v4(s->colors[0],(float)s->kind),v4(s->colors[1],images[0]!=NULL),v4(s->colors[2],images[1]?(s->kind==BODY && (a->partial&1)?2.f:1.f):0),v4(eye,cam.light),
             {(float)(images[2]!=NULL),s->replace?-1.f:(float)(images[3]!=NULL),(float)s->lens,cam.outline?s->outline:0},s->uv,s->mask_uv,
             {s->cutoff,s->opacity,s->gloss,s->rim},
             {(float)s->shader,s->metallic,s->normal_scale,(float)s->edited},

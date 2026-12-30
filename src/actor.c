@@ -377,6 +377,18 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
         }
         mesh_free(&m);
     }
+    // A missing or filtered garment must never cut holes in skin. Resolve
+    // the selected top's coverage atlas while its package is still mounted.
+    if(garment && ctx->clothing==0 && part && a->ns>before && part->body_mask[0] && a->texture_bytes<a->texture_limit*7/8){
+        for(int i=0;i<before;i++){
+            Surface *skin=a->surfaces+i;
+            if(skin->kind!=BODY || skin->mask.pixels)continue;
+            Part mask=*part;
+            strcpy(mask.mask,part->body_mask);strcpy(mask.mask_ab,part->body_mask_ab);
+            if(named_texture(&skin->mask,u,ctx->mount,ctx->root,&mask,true,&a->cross_maps,&a->loose))
+                a->texture_bytes+=skin->mask.size;
+        }
+    }
     if(selected==2 && a->ns>before)a->partial|=1u<<ctx->clothing;
 done:
     free(map);prefab_free(&p);

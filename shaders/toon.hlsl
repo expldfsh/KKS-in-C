@@ -93,7 +93,7 @@ float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
     float3 tone=lerp(float3(.79,.73,.81),float3(1,.99,.98),shade);
     if(kind==0){
         // Body overlays and skin use the same UVs even without clothing.
-        if(trim.w>0)clip(m.r-.5);
+        if(trim.w>0)clip((trim.w==2?m.g:m.r)-.5);
     }else if(kind==1){
         albedo*=lerp(1,t.rgb,.65);
         // Shade the folded lip geometry in bind space. Card linework and
