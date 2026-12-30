@@ -259,6 +259,14 @@ int main(int argc, char **argv) {
         Actor test={.bones=&head,.nb=1,.surfaces=pieces,.ns=2};
         fit_crown(&test);
         assert(pieces[1].crown>0 && pieces[1].crown<=.34f);
+        pieces[1].crown=0;pieces[1].category=123;
+        fit_crown(&test);assert(!pieces[1].crown);
+        pieces[1].shader=SHADER_HAIR;
+        fit_crown(&test);assert(pieces[1].crown>0);
+        pieces[1].crown=0;pieces[1].copy=true;
+        fit_crown(&test);assert(!pieces[1].crown);
+        pieces[1].copy=false;pieces[1].kind=HAIR;pieces[1].shader=SHADER_BASE;
+        fit_crown(&test);assert(pieces[1].crown>0);
         pieces[1].crown=0;
         for(int i=0;i<4;i++)cover[i].pos.x*=.2f;
         fit_crown(&test);assert(!pieces[1].crown);

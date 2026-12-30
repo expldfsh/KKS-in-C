@@ -70,6 +70,12 @@ static V3 *head_points(const Actor *a,const Mesh *m,Mat frame){
     free(palette);
     return points;
 }
+static bool crown_candidate(const Surface *s){
+    if(s->copy || s->opacity<.95f || s->mesh.nv<500)return false;
+    // Mods can put an entire hairstyle on an ear or other accessory slot.
+    return s->kind==HAIR || (s->kind==ACCESSORY &&
+           (s->category==121 || s->category==122 || s->shader==SHADER_HAIR));
+}
 void fit_crown(Actor *a){
     int head=bone(a,"cf_j_head");
     const Mesh *face=NULL;
@@ -77,7 +83,7 @@ void fit_crown(Actor *a){
     for(int i=0;i<a->ns;i++){
         Surface *s=a->surfaces+i;
         if(s->kind==FACE)face=&s->mesh;
-        if(s->kind==ACCESSORY && s->category==122)candidate=true;
+        if(crown_candidate(s))candidate=true;
     }
     if(head<0 || !face || !candidate)return;
     Mat frame=inverse(a->bones[head].world);
@@ -99,7 +105,7 @@ void fit_crown(Actor *a){
     free(points);
     for(int i=0;i<a->ns;i++){
         Surface *s=a->surfaces+i;
-        if(s->kind!=ACCESSORY || s->category!=122 || s->opacity<.95f || s->mesh.nv<500)continue;
+        if(!crown_candidate(s))continue;
         const Mesh *m=&s->mesh;
         points=head_points(a,m,frame);
         if(!points)continue;
