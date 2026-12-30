@@ -236,7 +236,17 @@ static bool build_actor(Build *job,Outfit *override){
     for(int i=0;i<9;i++){
         if(i==2 || i==3 || i==7)continue;
         int id=piece_id(o.clothes,i);
-        bool found=id>=0 && piece(&ctx,clothes_category(i),id,CLOTH,0,item(o.clothes,i));
+        bool found=false;
+        if(!i && (id==1 || id==2) && o.sub.count>=3 &&
+           (override || !redirect(&ctx.redirects,105,id,a->slot,-1))){
+            // The stock sailor and jacket IDs denote three child lists.
+            for(int k=0;k<3;k++){
+                int sub=integer(item(o.sub,k),-1),cat=(id==1?200:210)+k;
+                if(sub<0)continue;
+                bool layer=piece(&ctx,cat,sub,CLOTH,0,item(o.clothes,0));
+                if(!k)found=layer;
+            }
+        }else if(id>=0)found=piece(&ctx,clothes_category(i),id,CLOTH,0,item(o.clothes,i));
         if(!found && i<2)return false;
     }
     Value list=o.accessories;
