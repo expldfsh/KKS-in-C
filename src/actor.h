@@ -36,6 +36,7 @@ typedef struct {
 } Actor;
 
 void toggle_accessory(Actor *a,int slot);
+bool clothing_variant(const char *name);
 bool covers_hips(Actor *a,int first);
 int bone(const Actor *a,const char *name);
 void shape_read(Actor *a,Unity *u,const char *root,const char *curve_name,Value sliders,bool head);

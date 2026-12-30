@@ -66,11 +66,21 @@ static bool join(Actor *a,Prefab *p,int parent,bool shared,int *map,int kind){
     }
     return true;
 }
+bool clothing_variant(const char *name){
+    // A parent like n_bot_cheer is the entire model, not state C.
+    const char *tokens[]={"n_top_b","n_top_c","n_bot_b","n_bot_c"};
+    for(int i=0;i<4;i++){
+        const char *match=strstr(name,tokens[i]);
+        if(!match || (match>name && match[-1]!='_'))continue;
+        char next=match[strlen(tokens[i])];
+        if(!next || next=='_' || next=='.' || next==' ')return true;
+    }
+    return strstr(name,"_emblem") || strstr(name,"_low_");
+}
 static bool variant(Prefab *p,int i) {
     for(;i>0;i=p->j[i].parent){
         const char *n=p->j[i].name;
-        if(strstr(n,"n_top_b") || strstr(n,"n_bot_b") || strstr(n,"n_top_c") ||
-           strstr(n,"n_bot_c") || strstr(n,"_emblem") || strstr(n,"_low_"))return true;
+        if(clothing_variant(n))return true;
     }
     return false;
 }

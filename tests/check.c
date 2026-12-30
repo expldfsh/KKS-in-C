@@ -125,6 +125,9 @@ int main(int argc, char **argv) {
         return counts[3]?0:2;
     }
     card_test();
+    assert(clothing_variant("n_top_b") && clothing_variant("n_bot_c.001"));
+    assert(clothing_variant("n_bot_b_extra") && !clothing_variant("n_bot_a"));
+    assert(!clothing_variant("n_top_blouse") && !clothing_variant("n_bot_costume"));
     {
         Bone bones[3]={
             {.name="cf_j_thigh00_L",.parent=-1,.pose=REST},
