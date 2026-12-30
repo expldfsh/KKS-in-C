@@ -319,33 +319,6 @@ int main(int argc,char **argv){
         puts("accessory group toggled and restored");
         break;
     }
-    if(argc>7){
-        Camera styled=v.camera;styled.light=.9f;styled.background=1;styled.outline=true;
-        camera_fit(&styled,a,v.w,v.h);
-        assert(styled.outline && styled.background==1 && styled.light==.9f);
-        unsigned char plain[100*100*4],lined[100*100*4];
-        assert(render_frame(&v.render,a,styled,lined,100,100));
-        styled.outline=false;
-        assert(render_frame(&v.render,a,styled,plain,100,100) && memcmp(plain,lined,sizeof(plain)));
-        for(int mode=0;mode<4;mode++){
-            char *path=NULL;
-            SDL_asprintf(&path,"%s-%d.png",argv[7],mode);
-            Camera c=v.camera;c.background=mode;
-            assert(photograph(&v.render,a,c,420,450,mode==3,path));
-            assert(!save_new(path,".png",(Bytes){(void*)"x",1}));
-            Source file=source_open(path);Image img={0};
-            assert(image_png(&img,file.bytes,false) && img.w==420 && img.h==450);
-            int clear=0,partial=0;
-            for(int i=3;i<img.size;i+=4){
-                clear+=img.pixels[i]==0;
-                partial+=img.pixels[i]!=0 && img.pixels[i]!=255;
-            }
-            printf("photo %d transparent=%d edges=%d\n",mode,clear,partial);
-            if(mode<3)assert(!partial && !clear);
-            else assert(clear>1000 && clear<420*450-1000 && (!v.render.samples || partial));
-            source_close(&file);free(img.pixels);SDL_free(path);
-        }
-    }
     V3 eye,p=position(a,v.motion.grip[0].end);
     Mat vp=view(v.camera,v.w,v.h,&eye);
     V3 ndc=point(vp,p);
@@ -407,9 +380,6 @@ int main(int argc,char **argv){
         push_file(argv[9]);wait_load(&v);
         assert(v.motion.external && duration(&v)==seconds);
         for(int i=0;i<60;i++)assert(frame(&v,1.f/60));
-        char *capture=NULL;SDL_asprintf(&capture,"%s-vmd.png",argv[7]);
-        assert(photograph(&v.render,a,v.camera,420,450,false,capture));
-        SDL_free(capture);
         choose_clip(&v.motion,0,true);assert(!v.motion.external);
         puts("VMD drop, reject camera, return to idle OK");
     }
@@ -443,20 +413,6 @@ int main(int argc,char **argv){
     key.key.key=SDLK_ESCAPE;event(&v,&key);
     assert(!v.timeline && !v.motion.loop_end && !v.seeking);
     puts("timeline 25% to 75% and loop wrap OK");
-    if(argc>7){
-        assert(desktop_open(&v.desktop,true));
-        assert(frame(&v,0) && v.desktop.hwnd && !IsWindowVisible(v.desktop.hwnd));
-        assert(v.desktop.pixels[3]==0 && v.desktop.depth);
-        assert(desktop_option(&v.desktop,true) && desktop_option(&v.desktop,false));
-        LONG_PTR ex=GetWindowLongPtrW(v.desktop.hwnd,GWL_EXSTYLE);
-        assert((ex&WS_EX_TOPMOST) && (ex&WS_EX_TRANSPARENT));
-        key.key.key=SDLK_F8;event(&v,&key);
-        assert(!v.desktop.hwnd && !v.desktop.depth && frame(&v,0));
-        assert(desktop_open(&v.desktop,true) && desktop_update(&v.desktop,&v.render,a,v.camera));
-        SendMessageW(v.desktop.hwnd,WM_CLOSE,0,0);
-        assert(frame(&v,0) && !v.desktop.hwnd);
-        puts("layered window upload, style switches and recovery OK");
-    }
     float t=v.motion.time;
     v.camera.yaw=.32f;
     int target=argc>3?atoi(argv[3]):2;

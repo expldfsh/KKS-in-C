@@ -600,7 +600,6 @@ bool render_frame(Render *r,const Actor *a,Camera cam,void *capture,int width,in
             bar(r,cmd,target,3,x+(int)(n*r->mark_out)-k,y-3*k,2*k,6*k);
         bar(r,cmd,target,2,x+(int)(n*r->progress)-k,y-3*k,2*k,6*k);
     }
-    // Keep menus out of photos and the transparent desktop companion.
     if(r->overlay && (!capture || !r->window))composite(r,cmd,target);
     if(!capture)return SDL_SubmitGPUCommandBuffer(cmd);
     SDL_GPUTransferBuffer *buf=transfer(r,w*h*4,true);

@@ -1,6 +1,5 @@
 #include "loader.h"
 #include "pose.h"
-#include "desktop.h"
 #include "render.h"
 #include "menu.h"
 #include "language.h"
@@ -11,7 +10,6 @@ typedef struct {
     SDL_Window *window;
     Render render;
     Menu menu;
-    Desktop desktop;
     Loader loader;
     Candidate *active;
     char *failed_card,*failed_outfit;
@@ -259,11 +257,7 @@ static void SDLCALL chosen(void *which,const char *const *files,int filter){
     e.user.data1=SDL_strdup(files[0]);
     if(!SDL_PushEvent(&e))SDL_free(e.user.data1);
 }
-enum { PICK_ROOT=1, SAVE_PHOTO, SAVE_ALPHA, SAVE_POSE };
-static void photo_dialog(Viewer *v,bool transparent){
-    static const SDL_DialogFileFilter png={"PNG","png"};
-    SDL_ShowSaveFileDialog(chosen,(void*)(intptr_t)(transparent?SAVE_ALPHA:SAVE_PHOTO),v->window,&png,1,NULL);
-}
+enum { PICK_ROOT=1, SAVE_POSE };
 static void browse(Viewer *v,bool folder,bool outfit){
     if(folder || !v->root){SDL_ShowOpenFolderDialog(chosen,(void*)1,v->window,v->root,false);return;}
     static const SDL_DialogFileFilter filters[]={{"PNG","png"}};
@@ -442,16 +436,10 @@ static bool gallery_event(Viewer *v,SDL_Event *e){
     return true;
 }
 enum { FOLDER=1,OPEN_CARD,OPEN_OUTFIT,UNDO,PAUSE,BLINK,GAZE,PHYSICS,POSE,RESET_POSE,RESET_CAMERA,
-    BACKGROUND,BRIGHTER,DIMMER,WIDER,NARROWER,KEEP,REPORT,RETRY,QUIT_APP,NATURAL,SLOW,REGULAR,FAST,STEP,CARDS,OUTFITS,FAILED,RELOAD,PHOTO,ALPHA_PHOTO,POSE_OPEN,POSE_WRITE,POSE_UNDO,TIMELINE,VMD_OPEN,DESK_TOGGLE,DESK_TOP,DESK_PASS,OUTLINE,RESET_LIGHT,LANGUAGE,VMD_TRAVEL,MARK_IN,MARK_OUT,MARK_CLEAR,PREVIOUS_FRAME,
+    BACKGROUND,BRIGHTER,DIMMER,WIDER,NARROWER,KEEP,REPORT,RETRY,QUIT_APP,NATURAL,SLOW,REGULAR,FAST,STEP,CARDS,OUTFITS,FAILED,RELOAD,POSE_OPEN,POSE_WRITE,POSE_UNDO,TIMELINE,VMD_OPEN,OUTLINE,RESET_LIGHT,LANGUAGE,VMD_TRAVEL,MARK_IN,MARK_OUT,MARK_CLEAR,PREVIOUS_FRAME,
     WEAR_FULL,WEAR_HALF,WEAR_OFF,WEAR_LAYER,EYE_MODE=WEAR_LAYER+LAYER_COUNT,UNLOCK=EYE_MODE+EYES_COUNT,CLIP=UNLOCK+5,STYLE=CLIP+NATIVE_CLIPS+1,SLOT=STYLE+IDLE_STYLES,
     FAILED_SLOT=SLOT+1100,ITEM=FAILED_SLOT+1100 };
-static void toggle_desktop(Viewer *v){
-    if(v->desktop.hwnd){desktop_close(&v->desktop,&v->render);hint(v);}
-    else if(v->active){
-        status(v,desktop_open(&v->desktop,false)?UI(v,"左键拖动小窗   ·   主窗口 F8 关闭","Drag the companion to move it"):UI(v,"无法建立透明小窗","Could not open desktop companion"));
-    }
-}
-enum { HOME=-20,LOOKS,WEAR_PAGE,PROPS,MOTIONS,STANDS,PACE,PLAYBACK,EYE_POSES,JOINTS,CAMERA,PHOTOS,DESK,OTHER_SLOTS };
+enum { HOME=-20,LOOKS,WEAR_PAGE,PROPS,MOTIONS,STANDS,PACE,PLAYBACK,EYE_POSES,JOINTS,CAMERA,OTHER_SLOTS };
 static void show_page(Viewer *v,int page){
     Menu *p=&v->menu;
     Motion *m=&v->motion;
@@ -477,8 +465,6 @@ static void show_page(Viewer *v,int page){
             ROW(PHYSICS,"头发与衣摆物理","Hair & cloth physics",m->physics);
             LINK(JOINTS,"互动与摆姿","Interaction & posing");
             LINK(CAMERA,"镜头与灯光","Camera & light");
-            LINK(PHOTOS,"拍照","Photo");
-            LINK(DESK,"桌面小窗","Desktop companion");
             ROW(REPORT,"部件信息","Part details",false);
             ROW(RETRY,"刷新角色","Reload character",false);
         }
@@ -628,20 +614,6 @@ static void show_page(Viewer *v,int page){
         ROW(RESET_LIGHT,"恢复默认光照与背景","Reset lighting & background",false);
         ROW(BACKGROUND,"切换背景","Change background",false);
         break;
-    case PHOTOS:
-        PAGE(HOME,"拍照","Photo");
-        ROW(PHOTO,"保存 PNG…","Save PNG…",false);
-        ROW(ALPHA_PHOTO,"保存透明 PNG…","Save transparent PNG…",false);
-        break;
-    case DESK:
-        PAGE(HOME,"桌面小窗","Desktop companion");
-        ROW(DESK_TOGGLE,"显示透明小窗","Show companion",v->desktop.hwnd!=NULL);
-        if(v->desktop.hwnd){
-            LONG_PTR style=GetWindowLongPtrW(v->desktop.hwnd,GWL_EXSTYLE);
-            ROW(DESK_TOP,"置顶","Always on top",(style&WS_EX_TOPMOST)!=0);
-            ROW(DESK_PASS,"鼠标穿透","Click through",(style&WS_EX_TRANSPARENT)!=0);
-        }
-        break;
     }
     #undef PAGE
     #undef LINK
@@ -738,12 +710,6 @@ static void command(Viewer *v,int id){
     case BACKGROUND:c->background=c->background==2?4:c->background>=3?0:c->background+1;break;
     case WIDER:case NARROWER:c->fov=clampf(c->fov+(id==WIDER?3:-3),12,70);break;
     case BRIGHTER:case DIMMER:c->light=clampf(c->light+(id==BRIGHTER?.1f:-.1f),.5f,1.6f);break;
-    case PHOTO:case ALPHA_PHOTO:photo_dialog(v,id==ALPHA_PHOTO);break;
-    case DESK_TOGGLE:toggle_desktop(v);break;
-    case DESK_TOP:case DESK_PASS:
-        if(!desktop_option(&v->desktop,id==DESK_TOP))status(v,UI(v,"无法更改小窗设置","Could not change companion settings"));
-        else status(v,UI(v,"主窗口按 F8 即可关闭小窗","Companion settings updated"));
-        break;
     case REPORT:{
         Actor *a=&v->active->actor;
         char info[2048],details[1024];
@@ -803,12 +769,7 @@ static void event(Viewer *v,SDL_Event *e) {
                 bool ok=v->active && pose_save(e->user.data1,&v->active->actor,&v->motion);
                 status(v,ok?UI(v,"已保存动作时间和锁定关节","Pose saved"):UI(v,"未保存，请选择新的 .kkpose 文件名","Choose an unused .kkpose name"));
             }
-            else if(e->user.code==SAVE_PHOTO || e->user.code==SAVE_ALPHA){
-                int w,h;SDL_GetWindowSizeInPixels(v->window,&w,&h);
-                bool ok=v->active && photograph(&v->render,&v->active->actor,v->camera,w,h,
-                    e->user.code==SAVE_ALPHA,e->user.data1);
-                status(v,ok?UI(v,"照片已保存","Photo saved"):UI(v,"未保存，请选不存在的 .png 文件名，或缩小窗口再试","Choose an unused PNG name or reduce the window size"));
-            }else drop(v,e->user.data1);
+            else drop(v,e->user.data1);
             SDL_free(e->user.data1);
         }
         break;
@@ -873,10 +834,8 @@ static void event(Viewer *v,SDL_Event *e) {
         if(e->key.key==SDLK_ESCAPE){
             if(v->drag>=0 || v->motion.strand>=0 || v->seeking)release_input(v,true);
             else if(v->timeline){v->timeline=false;hint(v);}
-            else if(v->desktop.hwnd)toggle_desktop(v);
             else{loader_cancel(&v->loader,false);hint(v);}
         }else if(e->key.key==SDLK_SPACE){v->motion.paused=!v->motion.paused;hint(v);}
-        else if(e->key.key==SDLK_F8)toggle_desktop(v);
         else if(e->key.key==SDLK_T && duration(v)>0){v->timeline=!v->timeline;hint(v);}
         else if(v->timeline && duration(v)>0 && (e->key.key==SDLK_I || e->key.key==SDLK_O || e->key.key==SDLK_C)){
             command(v,e->key.key==SDLK_C?MARK_CLEAR:e->key.key==SDLK_I?MARK_IN:MARK_OUT);
@@ -906,10 +865,6 @@ static bool frame(Viewer *v,float dt){
         v->render.mark_in=v->motion.loop_start/seconds;
         v->render.mark_out=v->motion.loop_end/seconds;
     }
-    if(v->active && v->desktop.hwnd && !desktop_update(&v->desktop,&v->render,&v->active->actor,v->camera)){
-        desktop_close(&v->desktop,&v->render);
-        status(v,UI(v,"小窗绘制失败，已恢复普通模式","Companion rendering failed"));
-    }
     menu_draw(&v->menu,&v->render,v->w,v->h);
     return render_frame(&v->render,v->active?&v->active->actor:NULL,v->camera,NULL,0,0);
 }
@@ -922,7 +877,6 @@ static void shutdown_viewer(Viewer *v){
     clear_failure(v);
     free((void*)v->preview.p);
     SDL_free(v->root);SDL_free(v->waiting);SDL_free(v->settings);
-    desktop_close(&v->desktop,&v->render);
     render_close(&v->render);
     if(v->window)SDL_DestroyWindow(v->window);
     SDL_Quit();
