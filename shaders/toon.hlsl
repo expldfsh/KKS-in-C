@@ -250,8 +250,9 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
     float shade=smoothstep(-.1,.02,light);
     float3 tone=lerp(float3(.72,.65,.83),float3(1,.98,1),shade);
     if(kind==0){
-        // Body overlays and skin use the same UVs even without clothing.
-        if(trim.w>0)clip((trim.w==2?m.g:m.r)-.5);
+        // Full tops enable both alpha controls. A half top disables
+        // only the first control, retaining G over the covered region.
+        if(trim.w>0)clip((trim.w==2?m.g:min(m.r,m.g))-.5);
     }else if(kind==1 || kind==13){
         if(!style.w)albedo*=lerp(1,t.rgb,.65);
         // Shade the folded lip geometry in bind space. Card linework and

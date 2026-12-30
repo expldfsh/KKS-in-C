@@ -485,7 +485,9 @@ void clothes_overlays(Actor *a,Value plugins,int outfit){
     for(int i=0;i<a->ns;i++){
         Surface *s=a->surfaces+i;
         // A saved body mask can leave holes when the outer layer failed.
-        if(s->kind==BODY && (!(a->garments&1) || ((a->partial|a->wear.off)&3)))continue;
+        // Only the top drives body coverage. Half wear switches the
+        // active channels in the shader, including for a saved KCOX mask.
+        if(s->kind==BODY && (!(a->garments&1) || (a->wear.off&1)))continue;
         const char *key=s->kind==BODY?"BodyMask":s->kind==CLOTH?cloth_key(s->category):NULL;
         if(!key)continue;
         Value record=member(row,key);

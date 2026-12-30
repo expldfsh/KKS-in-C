@@ -173,6 +173,25 @@ static void shared_maps(void){
     assert(!a.texture_bytes);
     a.texture_limit=8;
     assert(!install_map(&a,x,data,false) && !a.texture_bytes);
+    // A coordinate mask follows the mounted top, not the bottom.
+    const uint8_t head[]="\x81\xa4" "KCOX" "\x92\x02\x81\xa8" "Overlays"
+        "\x81\x04\x81\xa8" "BodyMask" "\x92\xc4";
+    uint8_t msg[512];
+    assert(n<256);
+    memcpy(msg,head,sizeof(head)-1);
+    msg[sizeof(head)-1]=(uint8_t)n;
+    memcpy(msg+sizeof(head),png,n);
+    msg[sizeof(head)+n]=0;
+    Bytes wire={msg,sizeof(head)+n+1};
+    Value plugin=unpack(&wire);
+    a.texture_limit=64;a.surfaces[1].kind=FACE;
+    clothes_overlays(&a,plugin,4);
+    assert(!a.body_masks);
+    a.garments=1;a.partial=1;a.wear.off=2;
+    clothes_overlays(&a,plugin,3);
+    assert(!a.body_masks);
+    clothes_overlays(&a,plugin,4);
+    assert(a.body_masks==1 && !memcmp(a.surfaces[0].mask.pixels,pixels,8));
     actor_free(&a);mz_free(png);
 }
 #include "motion.h"
