@@ -156,20 +156,6 @@ float4 iblSurface(float3 n,float4 tangent,float3 world,float2 uv,float4 base,flo
     float sky=saturate(.5+.5*reflect(-eye,n).y);
     float3 indirect=diffuse*.55+f0*lerp(.18,.60,sky)*(1-.28*rough*perceptual);
     float3 lit=direct+ao*indirect;
-    if(layers.w>0){
-        // Thin dark yarn over skin gets a colored bounce from below.
-        // Fade it out at solid trim and along grazing threads.
-        float density=saturate(1-max(albedo.r,max(albedo.g,albedo.b)));
-        float open=4*alpha*(1-alpha);
-        float3 bounce=skinAndView.rgb*float3(1,.31,.52);
-        float3 weave=direct+indirect*ao*nl;
-        float3 transmitted=bounce*ao*nv*(.08+.32*nl)*open*open;
-        lit=lerp(lit,weave*bounce+transmitted,density*alpha);
-        // The skin behind a dense weave receives less incident light.
-        // Attenuate the destination in the same source-over pass.
-        float shade=density*pow(alpha,4)*(1-nl*.5)*(1-open*open*open);
-        alpha=lerp(alpha,1,shade);
-    }
     lit*=camera.w;
     return float4(saturate(lit),alpha);
 }
@@ -223,12 +209,7 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
         else if(layers.y>0)t.rgb=lerp(t.rgb,overlay.rgb,overlay.a);
         return iblSurface(normalize(normal),tangent,world,uv,t,normalize(camera.xyz-world));
     }
-    // Replacement color atlases arrive as sRGB PNG. Do not transfer
-    // alpha, UV controls, normal channels or the numeric dye masks.
-    // A head can use one painted atlas for both liner and skin. Sample
-    // both in the same space instead of darkening the liner a second time.
-    if(style.w>0 && (kind==2 || kind==3 || kind==8))
-        t.rgb=linearColor(t.rgb);
+    // Studio uses display-space RGB for its main map and the card replacement.
     float4 m=maskMap.Sample(maskSampler,maskUV);
     bool blendAlpha=style.x==2;
     bool opaque=style.x==4;
@@ -359,7 +340,7 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
     // neutral, including on painted eyelids. Do not multiply a second
     // default pink shadow into it, or discard an explicit ramp.
     bool tinted=facePaint(kind) && shadowTint.a>0;
-    if(tinted && !channels.w && !shade1.a && !shade2.a)tone=1;
+    if(shadowTint.a>0 && !channels.w && !shade1.a && !shade2.a)tone=1;
     if(shadowTint.a>0)tone*=lerp(shadowTint.rgb,1,shade);
     // Detail red selects highlights. In skin atlases it marks the bridge of
     // the nose and cheek glints, not a dye or a dark decal.
@@ -375,29 +356,14 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
             albedo=lerp(albedo,h.rgb*lowerTint.rgb,h.a*lowerTint.a);
         }
     }
-    if(skinAndView.w==1)return float4(saturate(paintedStrand?displayColor(albedo):albedo),alpha);
+    if(skinAndView.w==1)return float4(saturate(albedo),alpha);
     if(skinAndView.w==2)return float4(.5+.5*n,alpha);
     if(skinAndView.w==3)return float4(trim.w>0?m.rgb:.2,alpha);
-    // A broad key, cool skylight and grazing fill keep unlit folds and
-    // dark hair readable. Keep outlines and the painted eye layers separate.
+    // Keep authored dyes in the same color space through the light pass.
+    // The camera applies its color response once, after transparency.
     bool fabric=kind==3 || kind==8;
     float3 rim=0;
-    if(paintedStrand){
-        // The swapchain and exported PNGs expect display RGB. Convert
-        // only painted strand lighting back from linear space. Applying
-        // the garment fill to this pass would raise every dark hairline.
-        albedo=displayColor(albedo*tone);
-        tone=1;
-        rim=properties.w*float3(.92,.82,1)*pow(1-facing,finish.x)*(.5+.5*shade);
-    }else if(strand || fabric){
-        float wrap=saturate(.45+.55*light);
-        float3 ambient=lerp(float3(.045,.022,.078),float3(.10,.054,.118),wrap);
-        float darkness=smoothstep(.03,.18,max(albedo.r,max(albedo.g,albedo.b)));
-        float luma=dot(albedo,float3(.2126,.7152,.0722));
-        albedo=lerp(luma.xxx,albedo,1.13);
-        // Unpainted stock garments need more shading from the geometry.
-        albedo*=style.w?lerp(.93,1.12,wrap):lerp(.73,1.04,wrap);
-        albedo+=ambient*(1-saturate(luma))*lerp(.3,1,darkness);
+    if(strand || fabric){
         rim=properties.w*float3(.92,.82,1)*pow(1-facing,finish.x)*(.5+.5*shade);
     }else if(skin){
         if(!style.w)tone*=float3(1.025,.982,1.014);
@@ -411,10 +377,6 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
     float3 lit=albedo*tone+rim+spec*specular.rgb;
     if(cap.x>0)lit=matcapLight(lit,normalize(normal),mapped,tangent,world,uv);
     lit*=camera.w;
-    if((strand || fabric) && !style.w){
-        float3 highlight=max(0,lit-.82);
-        lit=min(lit,.82)+highlight/(1+highlight*4.2);
-    }
     // Painted item emission follows the dyed albedo, independent of the
     // key light. It never makes transparent texels cover the face.
     lit+=albedo*finish.w;

@@ -15,6 +15,8 @@ typedef struct {
     SDL_GPUBuffer *vertices,*indices,*palette;
     SDL_GPUTransferBuffer *upload;
     SDL_GPUTexture **images,**owned;
+    SDL_GPUTexture *grade;
+    int grade_size;
     int count,unique,upload_batches;
     size_t peak_staging;
 } Model;
@@ -22,9 +24,9 @@ typedef struct {
     SDL_GPUDevice *gpu;
     SDL_Window *window;
     SDL_GPUTextureFormat format;
-    SDL_GPUGraphicsPipeline *pipeline,*translucent,*composite,*finish;
-    SDL_GPUSampler *sampler;
-    SDL_GPUTexture *depth,*white,*panel,*msaa,*scene,*guide,*guide_ms;
+    SDL_GPUGraphicsPipeline *pipeline,*translucent,*composite,*finish,*bloom;
+    SDL_GPUSampler *sampler,*bilinear;
+    SDL_GPUTexture *depth,*white,*panel,*msaa,*scene,*guide,*guide_ms,*half,*glow[2];
     SDL_GPUSampleCount samples;
     int w,h;
     Model model;

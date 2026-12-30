@@ -2,10 +2,25 @@ Texture2D scene:register(t0,space2);
 SamplerState sceneSampler:register(s0,space2);
 Texture2D guide:register(t1,space2);
 SamplerState guideSampler:register(s1,space2);
+Texture2D colorStrip:register(t2,space2);
+SamplerState colorSampler:register(s2,space2);
+Texture2D glow:register(t3,space2);
+SamplerState glowSampler:register(s3,space2);
 cbuffer Frame : register(b0,space3) {
     float4 screen; // inverse size, focal length in pixels, contour mode
     float4 background,depthOrigin;
 };
+// The LUT stores adjacent blue slices horizontally, with red along
+// each row and green along columns. Align endpoints to texel centers.
+float3 grade(float3 rgb,float size){
+    float3 p=saturate(rgb)*(size-1);
+    float z=floor(p.b);
+    float2 uv=(p.rg+.5)/float2(size*size,size);
+    float2 stride=float2(1/size,0);
+    float3 a=colorStrip.SampleLevel(colorSampler,uv+z*stride,0).rgb;
+    float3 b=colorStrip.SampleLevel(colorSampler,uv+min(z+1,size-1)*stride,0).rgb;
+    return lerp(a,b,p.b-z);
+}
 float2 depthAt(float2 uv,float level){
     float2 edge=min(.5,.5*exp2(level)*screen.xy);
     float2 g=guide.SampleLevel(guideSampler,clamp(uv,edge,1-edge),level).rg;
@@ -49,8 +64,16 @@ float4 main(float4 position:SV_Position,float2 uv:TEXCOORD0):SV_Target {
             shadow+=.6*contact(z,depthAt(uv+delta*1.85,min(3,level+1)),max(bias,1.6*radius*unit));
         }
         float occlusion=saturate((ambient+shadow*(1-neutral))*.14);
-        c.rgb*=1-float3(.35,.43,.29)*occlusion;
+        c.rgb*=lerp(1,180.0/255.0,occlusion);
         c.rgb*=1-float3(.36,.40,.31)*saturate(.54*edge*screen.w);
+        // Only add light to the covered image. The background and UI
+        // are composited later and retain the user's exact RGB values.
+        float3 rgb=c.rgb/c.a;
+        float3 spill=depthOrigin.z*glow.SampleLevel(glowSampler,uv,0).rgb;
+        // Use the camera's screen blend on this LDR target. Adding the
+        // HDR spill directly would clip all three channels on pale skin.
+        rgb+=spill*(1-rgb);
+        c.rgb=(depthOrigin.y>1?grade(rgb,depthOrigin.y):saturate(rgb))*c.a;
     }
     return c+background*(1-c.a);
 }
