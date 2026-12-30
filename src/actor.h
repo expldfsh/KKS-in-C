@@ -71,7 +71,11 @@ typedef enum {
     ASSEMBLED, BAD_SLOT, BAD_RESOLVER, BAD_INDEX, BAD_BODY, BAD_HEAD,
     CANCELLED_JOB
 } AssemblyFailure;
+enum { MAX_COLLIDERS=64 };
+typedef struct {V3 center;float radius,height;int joint,axis;bool inside;} Collider;
 typedef struct {
+    Collider collider[MAX_COLLIDERS];
+    int colliders;
     Bone *bones;
     Surface *surfaces;
     size_t texture_bytes,texture_limit;
@@ -91,6 +95,7 @@ typedef struct {
 
 V4 eye_offset(V4 control,V4 uv,V3 gaze);
 float face_open(float maximum,float rate);
+void read_colliders(Actor *a,Prefab *p,const int *map);
 void read_dynamics(Actor *a,Prefab *p,int *map,Value edits,int outfit,int accessory);
 void toggle_accessory(Actor *a,int slot);
 bool clothing_variant(const char *name);

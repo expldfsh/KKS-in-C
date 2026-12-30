@@ -32,6 +32,27 @@ static void assign_chain(Actor *a,Prefab *p,int *map,int root,Spring param,Array
         b->dynamic=param.weight>0;
     }
 }
+// The character loader replaces the placeholder arrays in hair and
+// clothes with enabled DynamicBoneCollider components on the body rig.
+void read_colliders(Actor *a,Prefab *p,const int *map){
+    for(int j=0;j<p->count;j++){
+        Array parts=array(field(fields(p->u,p->j[j].go),"m_Component"));
+        while(parts.n && a->colliders<MAX_COLLIDERS){
+            Object *obj=object(p->u,pointer(next_field(&parts)));
+            if(!obj || obj->type->id!=114)continue;
+            Field f=fields(p->u,obj);
+            if(!field(f,"m_Bound").node || !number(field(f,"m_Enabled")) ||
+               !field(f,"m_Direction").node || !field(f,"m_Radius").node)continue;
+            Collider shape={.joint=map[j],.radius=real(field(f,"m_Radius")),
+                .height=real(field(f,"m_Height")),.axis=number(field(f,"m_Direction")),
+                .inside=number(field(f,"m_Bound"))!=0};
+            if(!load_raw(field(f,"m_Center"),&shape.center,sizeof(shape.center)) ||
+                !(len(shape.center)<3 && shape.radius>=0 && shape.radius<2 &&
+                  shape.height>=0 && shape.height<4 && (unsigned)shape.axis<3))continue;
+            a->collider[a->colliders++]=shape;
+        }
+    }
+}
 void read_dynamics(Actor *a,Prefab *p,int *map,Value edits,int outfit,int accessory){
     int count=0;
     for(int j=0;j<p->count && count<256;j++){
@@ -43,7 +64,7 @@ void read_dynamics(Actor *a,Prefab *p,int *map,Value edits,int outfit,int access
             if(!field(f,"m_Damping").node || !field(f,"m_Stiffness").node)continue;
             int root=joint_id(p,pointer(field(f,"m_Root")));
             if(root<0 || map[root]<a->base)continue;
-            Spring param={.authored=true,.owner=map[j],.contacts=array(field(f,"m_Colliders")).n>0,.weight=number(field(f,"m_Enabled"))?1.f:0.f,
+            Spring param={.authored=true,.owner=map[j],.contacts=field(f,"m_Colliders").node!=NULL,.weight=number(field(f,"m_Enabled"))?1.f:0.f,
                 .damping=scalar(f,"m_Damping",.2f),.elasticity=scalar(f,"m_Elasticity",.1f),
                 .stiffness=scalar(f,"m_Stiffness",.1f),.inertia=scalar(f,"m_Inert",0),
                 .radius=scalar(f,"m_Radius",0),.axis=number(field(f,"m_FreezeAxis"))};

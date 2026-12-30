@@ -189,7 +189,32 @@ static V3 fixed_length(V3 start,V3 link,V3 p){
     float n=len(d);
     return add(start,n>1e-8f?mul(d,len(link)/n):link);
 }
+typedef struct {V3 a,b;float radius;bool inside;} Capsule;
+static void world_colliders(const Actor *a,Capsule *out){
+    for(int i=0;i<a->colliders;i++){
+        Collider c=a->collider[i];
+        Mat frame=a->bones[c.joint].world;
+        V3 center=point(frame,c.center);
+        // KKS uses Z scale for the radius and (height - radius)/2
+        // along the selected local axis, including on nonuniform joints.
+        V3 offset=mul(column(frame,c.axis),.5f*fmaxf(0,c.height-c.radius));
+        out[i]=(Capsule){sub(center,offset),add(center,offset),c.radius*len(column(frame,2)),c.inside};
+    }
+}
+static V3 collide(const Capsule *shapes,int count,V3 p,float particle){
+    for(int i=0;i<count;i++){
+        Capsule c=shapes[i];
+        float radius=c.inside?fmaxf(0,c.radius-particle):c.radius+particle;
+        V3 d=capsule_delta(p,c.a,c.b);
+        float sq=dot(d,d);
+        if(sq>0 && (c.inside?sq>radius*radius:sq<radius*radius))
+            p=add(p,mul(d,radius/sqrtf(sq)-1));
+    }
+    return p;
+}
 static void update_particles(Actor *a,Motion *m,float dt){
+    Capsule shapes[MAX_COLLIDERS];
+    world_colliders(a,shapes);
     int loops=1;
     for(int i=0;i<a->nb;i++){
         Bone *b=a->bones+i;
@@ -236,7 +261,7 @@ static void update_particles(Actor *a,Motion *m,float dt){
         V3 link=sub(rest,position(a,b->parent));
         predict(p,start,link,step?ZERO:root->movement,root->force,s,root->steps>0);
         if(root->steps){
-            if(s.contacts)p->at=body_contact(a,m,rest,p->at,s.radius*root->scale);
+            if(s.contacts)p->at=collide(shapes,a->colliders,p->at,s.radius*root->scale);
             if(s.axis>=1 && s.axis<=3){
                 V3 normal=unit(column(parent->world,s.axis-1));
                 p->at=add(start,perpendicular(sub(p->at,start),normal));
@@ -324,7 +349,7 @@ static void dynamics(Actor *a,Motion *m,float dt) {
         // would leave every vertex near that pivot virtually stationary.
         V4 q=axis(b->swing,len(b->swing)*weight);
         V3 moved=dir(transform((TRS){ZERO,q,ONE}),link);
-        if(s.contacts || !s.authored){
+        if(!s.authored){
             V3 at=column(parent,3);
             V3 limited=body_contact(a,m,p,add(at,moved),fminf(s.radius,.03f));
             V3 adjusted=sub(limited,at);

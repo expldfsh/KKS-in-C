@@ -404,7 +404,7 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
     if(kind==ACCESSORY && map_index(ctx->override?ctx->trial_editor.hair:ctx->editor.hair,ctx->accessory).kind)
         chain=HAIR;
     if(!map || !join(a,&p,parent,kind==BODY || garment,map,chain))goto done;
-    if(kind<0){a->base=a->nb;goto done;}
+    if(kind<0){a->base=a->nb;read_colliders(a,&p,map);goto done;}
     if(kind==HAIR || kind==ACCESSORY || kind==CLOTH){
         Editor *e=ctx->override && kind!=HAIR?&ctx->trial_editor:&ctx->editor;
         read_dynamics(a,&p,map,e->dynamics,e->standalone?-1:a->slot,kind==ACCESSORY?ctx->accessory:-1);

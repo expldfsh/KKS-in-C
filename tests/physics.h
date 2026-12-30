@@ -59,6 +59,17 @@ static void particle_test(void){
     bones[0].spring.force=ZERO;
     motion_update(&a,&m,NULL,0);
     assert(len(sub(position(&a,2),v(0,-.2f,0)))<1e-6f);
+    // The collision pass handles sphere and capsule limits before
+    // restoring the animated length. A null component list stays inert.
+    a.colliders=1;
+    a.collider[0]=(Collider){.joint=0,.radius=.025f,.height=.045f,.center={-.01f,-.1f,0},.axis=1};
+    bones[1].spring.contacts=true;
+    motion_update(&a,&m,NULL,1.f/60);
+    assert(position(&a,1).x>.014f && fabsf(len(position(&a,1))-.1f)<1e-5f);
+    reset_dynamics(&a);
+    a.collider[0].height=0;
+    motion_update(&a,&m,NULL,1.f/60);
+    assert(position(&a,1).x>.014f);
 }
 static int physics_test(const char *root,const char *path,int slot){
     Loader loader={0};
@@ -67,7 +78,7 @@ static int physics_test(const char *root,const char *path,int slot){
     if(!c || c->error){candidate_free(c);return 2;}
     Actor *a=&c->actor;
     Motion m=motion_start(a);
-    printf("prefab chains=%d editor matches=%d\n",a->spring_roots,a->spring_edits);
+    printf("prefab chains=%d editor matches=%d colliders=%d\n",a->spring_roots,a->spring_edits,a->colliders);
     m.paused=true;
     play(a,&m,c->clips,0,false);
     int count[2]={0},front[2]={0},back[2]={0};
