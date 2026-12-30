@@ -45,7 +45,7 @@ typedef struct {
     int nb,base,ns,slots,slot,missing,custom,conflicts,modifiers,ignored,shape_rows,edited,overlays,body_masks,cloth_maps,loose,cross_maps,nv,ni;
     int spring_roots,spring_edits,uv_edits,float_edits,reduced,retries;
     V3 skin;
-    bool legacy;
+    bool legacy,basic;
     char report[512];
     AssemblyFailure failure;
 } Actor;
@@ -61,6 +61,8 @@ void abmx(Actor *a,Value plugins);
 void customize_pose(Actor *a);
 void world_pose(Actor *a);
 void actor_free(Actor *a);
+bool assemble_basic(Actor *a,const char *root,const Catalog *db,Card *card,int slot,
+                    SDL_AtomicInt *serial,int expected);
 bool assemble_job(Actor *a,const char *root,const Catalog *db,Card *card,int slot,Outfit *override,
                   SDL_AtomicInt *serial,int expected);
 bool assemble(Actor *a,const char *root,const Catalog *db,Card *card,int slot,Outfit *override);

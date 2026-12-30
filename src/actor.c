@@ -339,6 +339,39 @@ static bool piece(Build *ctx,int cat,int id,int style,int parent,Value spec) {
     if(previous_missing==ctx->a->missing)missing(ctx->a,cat,id,NULL,part?"原版资源或网格不可读":"无原版列表行");
     return false;
 }
+// A final, labelled fallback for opening a character without a usable outfit.
+// Resolve stock outerwear locally, isolated from outfit redirects,
+// renderer edits and body masks on the failed coordinate.
+static bool basic_clothes(Build *ctx){
+    static const struct {int cat,id;const char *name;} pieces[]={
+        {105,4,"p_o_top_jaji01"},{106,28,"p_o_bot_pants04_cargo"},{112,3,"p_o_shoes_run01"}
+    };
+    Actor *a=ctx->a;
+    int first=a->ns;
+    Editor saved=ctx->editor;
+    ctx->editor=(Editor){0};
+    bool ok=true;
+    for(int i=0;i<3;i++){
+        int cat=pieces[i].cat;
+        const Part *p=lookup(ctx->db,cat,pieces[i].id);
+        Unity u;
+        if(!p || strcmp(p->name,pieces[i].name) || cancelled(ctx) || !open_resource(&u,ctx->root,p->ab)){
+            ok=i==2;break;
+        }
+        ctx->clothing=i==2?8:i;
+        int begin=a->ns;
+        int count=attach(ctx,&u,p->name,CLOTH,0,(Value){0},p);
+        unity_close(&u);
+        if(!count && i<2){ok=false;break;}
+        for(int k=begin;k<a->ns;k++){
+            Surface *s=a->surfaces+k;
+            s->colors[0]=i==0?v(.32f,.44f,.65f):v(.18f,.22f,.32f);
+            s->colors[1]=v(.78f,.83f,.91f);s->colors[2]=v(.38f,.48f,.65f);
+        }
+    }
+    ctx->editor=saved;
+    return ok && covers_torso(a,first) && covers_hips(a,first);
+}
 static bool build_actor(Build *job,Outfit *override){
     Build ctx=*job;
     Actor *a=ctx.a;
@@ -367,7 +400,10 @@ static bool build_actor(Build *job,Outfit *override){
     }
     // Do not publish incomplete outfits. A missing outer layer keeps the previous actor.
     int first_garment=a->ns;
-    for(int i=0;i<9;i++){
+    if(a->basic){
+        a->failure=BAD_TOP;
+        if(!basic_clothes(&ctx))return false;
+    }else for(int i=0;i<9;i++){
         if(i==2 || i==3 || i==7)continue;
         ctx.clothing=i;
         int id=piece_id(o.clothes,i);
@@ -416,16 +452,16 @@ static bool build_actor(Build *job,Outfit *override){
         ctx.accessory=(int)i;
         piece(&ctx,cat,integer(member(spec,"id"),-1),ACCESSORY,parent,spec);
     }
-    clothes_overlays(a,override?override->plugins:card->plugins,override?-1:a->slot);
+    if(!a->basic)clothes_overlays(a,override?override->plugins:card->plugins,override?-1:a->slot);
     apply_overlays(a,card->plugins);
     abmx(a,card->plugins);
     customize_pose(a);
     world_pose(a);
     return !cancelled(&ctx);
 }
-bool assemble_job(Actor *a,const char *root,const Catalog *db,Card *card,int slot,Outfit *override,
-                  SDL_AtomicInt *serial,int expected){
-    *a=(Actor){.slot=slot,.slots=card->count,.legacy=card->legacy,.failure=BAD_SLOT};
+static bool assemble_core(Actor *a,const char *root,const Catalog *db,Card *card,int slot,Outfit *override,
+                          SDL_AtomicInt *serial,int expected,bool basic){
+    *a=(Actor){.slot=slot,.slots=card->count,.legacy=card->legacy,.failure=BAD_SLOT,.basic=basic};
     if(slot<0 || slot>=card->count || integer(member(card->parameter,"sex"),-1)!=1)return false;
     Build ctx={.root=root,.db=db,.card=card,.a=a,.accessory=-1,.override=override!=NULL,.serial=serial,.expected=expected};
     ctx.editor=editor_read(card->plugins,slot);
@@ -435,7 +471,7 @@ bool assemble_job(Actor *a,const char *root,const Catalog *db,Card *card,int slo
         ok=redirects_read(&ctx.trial,override->resolver);
         ctx.trial_editor=editor_read(override->plugins,-1);
     }
-    if(ok){
+    if(ok && !basic){
         Outfit *selected=override?override:card->slots+slot;
         int top=piece_id(selected->clothes,0);
         const Part *stock=lookup(db,105,top);
@@ -456,6 +492,14 @@ bool assemble_job(Actor *a,const char *root,const Catalog *db,Card *card,int slo
     else if(ok)a->failure=ASSEMBLED;
     free(ctx.trial.refs);free(ctx.redirects.refs);mod_free(&ctx.index);
     return ok;
+}
+bool assemble_basic(Actor *a,const char *root,const Catalog *db,Card *card,int slot,
+                    SDL_AtomicInt *serial,int expected){
+    return assemble_core(a,root,db,card,slot,NULL,serial,expected,true);
+}
+bool assemble_job(Actor *a,const char *root,const Catalog *db,Card *card,int slot,Outfit *override,
+                  SDL_AtomicInt *serial,int expected){
+    return assemble_core(a,root,db,card,slot,override,serial,expected,false);
 }
 bool assemble(Actor *a,const char *root,const Catalog *db,Card *card,int slot,Outfit *override){
     return assemble_job(a,root,db,card,slot,override,NULL,0);

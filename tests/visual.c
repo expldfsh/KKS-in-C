@@ -133,9 +133,10 @@ int main(int argc,char **argv){
         SDL_DestroySurface(blank);goto done;
     }
     if(!catalog_load(&db,argv[1]) || card_read(&card,src.bytes)!=CHARACTER ||
-       !assemble(&a,argv[1],&db,&card,atoi(argv[3]),NULL) ||
+       !(argc>5 && !strcmp(argv[5],"basic")?assemble_basic(&a,argv[1],&db,&card,atoi(argv[3]),NULL,0):
+         assemble(&a,argv[1],&db,&card,atoi(argv[3]),NULL)) ||
        !render_model(&r,&a))goto done;
-    const char *name=argc>5?argv[5]:"ks_f_tachi_00";
+    const char *name=argc>5 && !a.basic?argv[5]:"ks_f_tachi_00";
     if(!clip_load(&c,&a,argv[1],!strncmp(name,"Stand",5)?"custom/custompose.unity3d":"action/animator/00.unity3d",name))goto done;
     sample(&a,&c,argc>6?(float)atof(argv[6]):0);
     Camera cam=camera_default();
