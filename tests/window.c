@@ -255,6 +255,30 @@ int main(int argc,char **argv){
         printf(" restored=%d OK\n",count);
     }
     int cycles=argc>4?atoi(argv[4]):0;
+    if(cycles<0){
+        int slots=v.active->actor.slots,accepted=0,rejected=0;
+        choose_clip(&v.motion,0,false);
+        for(int i=0;i<slots;i++){
+            Candidate *before=v.active;
+            float time=v.motion.time;
+            dress(&v,i);wait_load(&v);
+            assert(v.camera.yaw==.32f && v.motion.time>time);
+            if(v.failed_card){
+                assert(before==v.active && v.failed_slot==i && v.failed_count==slots);
+                rejected++;
+            }else{
+                assert(v.active->actor.slot==i);
+                unsigned char pixels[160*220*4];
+                Camera cam=v.camera;cam.background=3;
+                assert(render_frame(&v.render,&v.active->actor,cam,pixels,160,220));
+                int visible=0;
+                for(int k=3;k<sizeof(pixels);k+=4)visible+=pixels[k]>0;
+                assert(visible>400 && visible<160*220-400);
+                accepted++;
+            }
+        }
+        printf("all %d slots: GPU snapshots=%d retained=%d\n",slots,accepted,rejected);
+    }
     for(int i=1;i<=cycles;i++){
         int slot=i%2?0:target;
         dress(&v,slot);wait_load(&v);
@@ -267,7 +291,7 @@ int main(int argc,char **argv){
             fflush(stdout);
         }
     }
-    if(cycles){
+    if(cycles>0){
         for(int i=0;i<600;i++)assert(frame(&v,1.f/60));
         assert(!busy(&v.loader) && !v.loader.thread);
         SDL_WaitForGPUIdle(v.render.gpu);
