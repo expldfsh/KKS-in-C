@@ -71,6 +71,9 @@ int main(int argc,char **argv) {
     Part part;
     assert(csv_match((Bytes){(void*)csv,sizeof(csv)-1},101,7,&part) && !strcmp(part.name,"test"));
     assert(!csv_match((Bytes){(void*)csv,sizeof(csv)-1},102,7,&part));
+    const char head[]="100\n1\nmanifest\nID,MainAB,MainData,ShapeAnime\n4,heads/a.unity3d,face_30,profile_02\n";
+    assert(csv_match((Bytes){(void*)head,sizeof(head)-1},100,4,&part));
+    assert(!strcmp(part.shape_anime,"profile_02") && !strcmp(part.name,"face_30"));
     const char hat[]="121\n0\nx\nID,MainData,MainAB,HideHair\n7,item,a.unity3d,1\n";
     assert(csv_match((Bytes){(void*)hat,sizeof(hat)-1},121,7,&part) && part.hide_hair);
     const char maps[]="105\n0\nx\nID,MainData,MainAB,MainTex,MainTexAB,ColorMaskTex,ColorMaskAB,OverBodyMaskAB,OverBodyMask\n"

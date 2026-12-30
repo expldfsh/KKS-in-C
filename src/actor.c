@@ -502,6 +502,10 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
         char curve[160];
         const char *suffix=strrchr(name,'_');
         snprintf(curve,sizeof(curve),"cf_anmShapeHead%s",suffix?suffix:"_00");
+        // Head assets and animation tables can have unrelated names. Older
+        // lists sometimes omit the table, so keep the conventional fallback.
+        if(part && part->shape_anime[0] && strcmp(part->shape_anime,"0") && find_object(u,49,part->shape_anime))
+            SDL_strlcpy(curve,part->shape_anime,sizeof(curve));
         shape_read(a,u,ctx->root,curve,member(spec,"shapeValueFace"),true);
     }
     if(kind==ACCESSORY && !wearable)place_accessory(a,&p,map,item(member(spec,"addMove"),2),part && part->hide_hair);

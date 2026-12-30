@@ -103,6 +103,8 @@ bool csv_match(Bytes csv,int cat,int id,Part *out) {
         if(!safe_path(ab) || !*name || strlen(ab)>=sizeof(p.ab) || strlen(name)>=sizeof(p.name))break;
         const char *shadow=cell(keys,data,n,"EyelineShadowTex");
         if(strlen(shadow)<sizeof(p.eye_shadow))strcpy(p.eye_shadow,shadow);
+        const char *curve=cell(keys,data,n,"ShapeAnime");
+        if(cat==100 && strlen(curve)<sizeof(p.shape_anime))strcpy(p.shape_anime,curve);
         p.coordinate=numeric(cell(keys,data,n,"Coordinate"));
         p.hide_hair=numeric(cell(keys,data,n,"HideHair"))==1;
         strcpy(p.ab,ab);strcpy(p.name,name);
