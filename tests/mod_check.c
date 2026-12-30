@@ -23,6 +23,12 @@ int main(int argc,char **argv) {
     assert(!redirect(&refs,105,2,0,-1) && redirect(&refs,105,200,6,-1));
     SDL_AtomicInt serial={0};
     ModIndex empty={0};
+    if(argc==3 && !strcmp(argv[1],"cache")){
+        Uint64 start=SDL_GetTicks();
+        if(!mod_cached(&empty,argv[2],NULL,0))return 1;
+        printf("cached %d parsed %d reused %d ms=%llu\n",empty.count,empty.parsed,empty.reused,SDL_GetTicks()-start);
+        mod_free(&empty);return 0;
+    }
     if(argc>1){
         Archive a;
         if(!archive_open(&a,argv[1]))return 1;
