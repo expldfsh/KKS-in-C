@@ -349,6 +349,27 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
 static bool same_reference(Field x,Field y){
     return x.bytes.n==12 && y.bytes.n==12 && !memcmp(x.bytes.p,y.bytes.p,12);
 }
+static void place_part(Bone *b,V3 offset,V3 rot,V3 scale){
+    b->rest.t=add(b->rest.t,mul(offset,.01f));
+    b->rest.r=qmul(b->rest.r,angles(rot.x*PI/180,rot.y*PI/180,rot.z*PI/180));
+    if(len(scale)<10)b->rest.s=scale;
+    b->pose=b->rest;
+}
+static void place_accessory(Actor *a,const Prefab *p,const int *map,Value move){
+    // addMove stores two position/rotation/scale triplets. Applying the
+    // first to the entire prefab moves both sides of paired accessories.
+    int pivots[]={-1,-1};
+    for(int i=0;i<p->count;i++){
+        if(pivots[0]<0 && !strcmp(p->j[i].name,"N_move"))pivots[0]=i;
+        if(pivots[1]<0 && !strcmp(p->j[i].name,"N_move2"))pivots[1]=i;
+    }
+    if(pivots[0]<0 && pivots[1]<0)pivots[0]=0;
+    for(int j=0;j<2;j++)if(pivots[j]>=0 && move.kind==LIST && move.count>=3*(j+1)){
+        int k=3*j;
+        place_part(a->bones+map[pivots[j]],vector(item(move,k),ZERO),
+                   vector(item(move,k+1),ZERO),vector(item(move,k+2),ONE));
+    }
+}
 static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value spec,const Part *part) {
     Prefab p;
     Actor *a=ctx->a;
@@ -376,17 +397,9 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
         snprintf(curve,sizeof(curve),"cf_anmShapeHead%s",suffix?suffix:"_00");
         shape_read(a,u,ctx->root,curve,member(spec,"shapeValueFace"),true);
     }
-    if((kind==ACCESSORY && !wearable) || kind==HAIR){
-        Bone *b=a->bones+map[0];
-        Value move=item(member(spec,"addMove"),2);
-        V3 offset=kind==HAIR?vector(member(spec,"pos"),ZERO):vector(item(move,0),ZERO);
-        V3 rot=kind==HAIR?vector(member(spec,"rot"),ZERO):vector(item(move,1),ZERO);
-        V3 scale=kind==HAIR?vector(member(spec,"scl"),ONE):vector(item(move,2),ONE);
-        b->rest.t=add(b->rest.t,mul(offset,0.01f));
-        b->rest.r=qmul(b->rest.r,angles(rot.x*PI/180,rot.y*PI/180,rot.z*PI/180));
-        if(len(scale)<10)b->rest.s=scale;
-        b->pose=b->rest;
-    }
+    if(kind==ACCESSORY && !wearable)place_accessory(a,&p,map,item(member(spec,"addMove"),2));
+    if(kind==HAIR)place_part(a->bones+map[0],vector(member(spec,"pos"),ZERO),
+        vector(member(spec,"rot"),ZERO),vector(member(spec,"scl"),ONE));
     int selected=1;
     if(garment){
         for(int i=0;i<p.count;i++){
