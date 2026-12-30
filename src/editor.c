@@ -84,9 +84,10 @@ static bool install_map(Actor *a,Image *dst,Bytes data,bool mask){
     free(dst->pixels);*dst=img;return true;
 }
 bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,int slot){
+    bool color_set=false;
     if(type==2 && integer(member(map_index(e->hair,slot),"ColorMatch"),0)){
         for(int i=0;i<a->ns-1;i++)if(a->surfaces[i].kind==HAIR){
-            memcpy(s->colors,a->surfaces[i].colors,sizeof(s->colors));break;
+            memcpy(s->colors,a->surfaces[i].colors,sizeof(s->colors));color_set=true;break;
         }
     }
     Value list=e->renderers;
@@ -104,6 +105,7 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
         Bytes key=member(row,"Property").raw;
         int channel=eq(key,"Color")?0:eq(key,"Color2")?1:eq(key,"Color3")?2:-1;
         if(channel>=0){
+            if(channel==0)color_set=true;
             s->colors[channel]=vector(member(row,"Value"),s->colors[channel]);
             a->edited++;
         }
@@ -136,6 +138,9 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
             if(map==&s->tex)s->edited=true;
         }
     }
+    // A replacement diffuse map with no dye mask carries its own colors.
+    if(s->edited && !color_set && !s->mask.pixels && (s->kind==CLOTH || s->kind==ACCESSORY))
+        s->colors[0]=ONE;
     return true;
 }
 
