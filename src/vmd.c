@@ -19,13 +19,18 @@ static bool append(VmdChannel *t,VmdKey key){
     t->keys[t->count++]=key;
     return true;
 }
-// Retarget upper-body rotations in rest-parent space. Hip translation,
-// facial morphs, IK, camera, lights and other optional tracks are ignored.
+// Retarget rotations in each target joint's rest-parent space.
 bool vmd_load(Vmd *out,const Actor *a,Bytes file){
     static const wchar_t *labels[]={L"上半身",L"上半身2",L"首",L"頭",
-        L"左腕",L"右腕",L"左ひじ",L"右ひじ",L"左手首",L"右手首"};
+        L"左腕",L"右腕",L"左ひじ",L"右ひじ",L"左手首",L"右手首",
+        L"下半身",L"左足",L"右足",L"左ひざ",L"右ひざ",L"左足首",L"右足首",
+        L"左つま先",L"右つま先",L"左肩",L"右肩"};
     static const char *names[]={"cf_j_spine01","cf_j_spine03","cf_j_neck","cf_j_head",
-        "cf_j_arm00_L","cf_j_arm00_R","cf_j_forearm01_L","cf_j_forearm01_R","cf_j_hand_L","cf_j_hand_R"};
+        "cf_j_arm00_L","cf_j_arm00_R","cf_j_forearm01_L","cf_j_forearm01_R","cf_j_hand_L","cf_j_hand_R",
+        "cf_j_waist01","cf_j_thigh00_L","cf_j_thigh00_R","cf_j_leg01_L","cf_j_leg01_R",
+        "cf_j_leg03_L","cf_j_leg03_R","cf_j_toes_L","cf_j_toes_R","cf_j_shoulder_L","cf_j_shoulder_R"};
+    static const wchar_t *fingers[]={L"親指",L"人指",L"中指",L"薬指",L"小指"};
+    static const char *digits[]={"thumb","index","middle","ring","little"};
     Bytes header=take(&file,30);
     take(&file,20);
     uint32_t count=u32(&file);
@@ -35,8 +40,15 @@ bool vmd_load(Vmd *out,const Actor *a,Bytes file){
     Mat local[VMD_CHANNELS];
     char tags[VMD_CHANNELS][16]={0};
     for(int i=0;i<VMD_CHANNELS;i++){
-        if(!WideCharToMultiByte(932,0,labels[i],-1,tags[i],16,NULL,NULL))goto bad;
-        int joint=bone(a,names[i]);
+        wchar_t finger[16];
+        char node[48];
+        if(i>=VMD_FINGERS){
+            int n=i-VMD_FINGERS,side=n/15,digit=n%15/3,segment=n%3;
+            swprintf(finger,16,L"%lc%ls%lc",side?L'右':L'左',fingers[digit],L'０'+segment+(digit!=0));
+            snprintf(node,48,"cf_j_%s%02d_%c",digits[digit],segment+1,side?'R':'L');
+        }
+        if(!WideCharToMultiByte(932,0,i<VMD_FINGERS?labels[i]:finger,-1,tags[i],16,NULL,NULL))goto bad;
+        int joint=bone(a,i<VMD_FINGERS?names[i]:node);
         next.tracks[i].joint=joint;
         if(joint<0)continue;
         Mat parent=identity();

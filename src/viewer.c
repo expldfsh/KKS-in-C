@@ -52,7 +52,7 @@ static void hint(Viewer *v){
         char s[256];
         snprintf(s,sizeof(s),"装扮 %d / %d   ·   %s   ·   %s",
             a->slot+1,a->slots,v->active->source.outfit?"临时试穿":v->motion.paused?"静态姿势":
-            v->motion.external?"VMD 上身预览":v->motion.current<NATIVE_CLIPS && v->active->clips[v->motion.current].tracks?(v->motion.automatic?"自然待机":"原生动作"):"备用待机",
+            v->motion.external?"VMD":v->motion.current<NATIVE_CLIPS && v->active->clips[v->motion.current].tracks?(v->motion.automatic?"自然待机":"原生动作"):"备用待机",
             a->legacy?"旧卡兼容预览":a->missing?"部分部件缺失":"近似还原");
         status(v,s);
     }
@@ -159,8 +159,8 @@ static void drop(Viewer *v,const char *path){
             choose_clip(m,0,false);
             seek_motion(&v->active->actor,m,0);
             m->external=&v->vmd;m->paused=false;
-            status(v,"VMD 上身旋转预览   ·   T 时间轴   ·   未应用下肢、相机和表情");
-        }else status(v,"VMD 格式有误或没有可映射的上身轨道，已保留原动作");
+            status(v,"VMD   ·   身体与手指旋转");
+        }else status(v,"VMD 格式有误或没有可映射的骨骼轨道");
         source_close(&src);
         return;
     }
