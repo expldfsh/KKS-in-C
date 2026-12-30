@@ -217,6 +217,24 @@ int64_t pointer(Field f) {
     if(u32(&f.bytes))return 0;
     return (int64_t)u64(&f.bytes);
 }
+// StreamingInfo points to a sibling entry in this UnityFS archive. Never
+// treat a serialized path as a filesystem path or accept a partial basename.
+Bytes unity_stream(Unity *u,Field stream,size_t size){
+    Field off=field(stream,"offset");
+    int stored=number(field(stream,"size"));
+    Bytes path=string(field(stream,"path"));
+    if((off.bytes.n!=4 && off.bytes.n!=8) || stored<=0 || !size || size>(size_t)stored ||
+       !path.n || memchr(path.p,0,path.n))return (Bytes){0};
+    size_t offset=off.bytes.n==8?u64(&off.bytes):u32(&off.bytes);
+    for(int i=0;i<u->pack.files;i++){
+        Bytes name=u->pack.entries[i].name;
+        if(!name.n || name.n>path.n)continue;
+        size_t at=path.n-name.n;
+        if(at && path.p[at-1]!='/' && path.p[at-1]!='\\')continue;
+        if(!memcmp(path.p+at,name.p,name.n))return bundle_get(&u->pack,i,offset,size);
+    }
+    return (Bytes){0};
+}
 Bytes object_name(Unity *u,Object *o) {
     return string(field(fields(u,o),"m_Name"));
 }

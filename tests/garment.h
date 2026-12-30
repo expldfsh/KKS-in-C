@@ -40,7 +40,9 @@ static void garment_probe(const char *root,const Catalog *db,const ModIndex *mod
                 array(field(vd,"m_DataSize")).n,nb,array(field(mesh,"m_BindPose")).n,missing,decoded);
             if(!decoded){
                 Array channels=array(field(vd,"m_Channels"));
-                printf("  channels(index:stream/offset/format/dims)");
+                Field stream=field(mesh,"m_StreamData");
+                printf("  stream=%d compression=%d channels(index:stream/offset/format/dims)",
+                    number(field(stream,"size")),number(field(mesh,"m_MeshCompression")));
                 for(int k=0;k<channels.n;k++){
                     uint8_t ch[4];
                     if(load_raw(element(channels,k),ch,4) && ch[3])printf(" %d:%d/%d/%d/%d",k,ch[0],ch[1],ch[2],ch[3]);

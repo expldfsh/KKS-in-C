@@ -46,12 +46,21 @@ bool legacy_residuals(Vertex *vtx){
     for(int i=0;i<4;i++)if(vtx->weights[i]<0)vtx->weights[i]=0;
     return true;
 }
-static bool vertices(Mesh *m,Field mesh,bool legacy) {
+static bool vertices(Mesh *m,Field mesh,Unity *source) {
+    bool legacy=source->version==17;
     Array skin=legacy?array(field(mesh,"m_Skin")):(Array){0};
     Field data=field(mesh,"m_VertexData");
     m->nv=number(field(data,"m_VertexCount"));
     Array channels=array(field(data,"m_Channels")),raw=array(field(data,"m_DataSize"));
-    if(m->nv<=0 || m->nv>1000000 || channels.n<1 || channels.n>16 || !raw.n)return false;
+    if(m->nv<=0 || m->nv>1000000 || channels.n<1 || channels.n>16)return false;
+    Bytes bytes=slice(raw.element.bytes,0,raw.n);
+    if(!raw.n){
+        Field stream=field(mesh,"m_StreamData");
+        int n=number(field(stream,"size"));
+        if(n<1 || n>(128<<20))return false;
+        bytes=unity_stream(source,stream,n);
+    }
+    if(!bytes.n)return false;
     // Unity 2019 VertexAttributeFormat. Every stream starts at a 16-byte boundary.
     static const int width[]={4,2,1,1,2,2,1,1,2,2,4,4};
     Channel desc[16]={0};
@@ -71,7 +80,7 @@ static bool vertices(Mesh *m,Field mesh,bool legacy) {
         if(!stride[i])continue;
         base[i]=pos;
         pos+=stride[i]*m->nv;
-        if(pos>raw.n)return false;
+        if(pos>bytes.n)return false;
         pos=(pos+15)&~15ull;
     }
     if(legacy){
@@ -92,11 +101,15 @@ static bool vertices(Mesh *m,Field mesh,bool legacy) {
         for(int j=0;j<channels.n;j++){
             Channel c=desc[j];
             if(!c.dims)continue;
-            const uint8_t *ptr=raw.element.bytes.p+base[c.stream]+stride[c.stream]*i+c.offset;
+            const uint8_t *ptr=bytes.p+base[c.stream]+stride[c.stream]*i+c.offset;
             if(j==13){
                 if(c.format!=10 && c.format!=11 && c.format!=8 && c.format!=6)return false;
                 for(int k=0;k<c.dims;k++)memcpy(vtx->joints+k,ptr+k*width[c.format],width[c.format]);
             }else if(j==0 || j==1 || j==4 || j==5 || j==12) {
+                if(c.format==1 && j==1 && c.dims>=3){
+                    vtx->normal=v(half_float(ptr),half_float(ptr+2),half_float(ptr+4));
+                    continue;
+                }
                 if(c.format==1 && (j==4 || j==5) && c.dims>=2){
                     float *uv=j==4?vtx->uv:vtx->uv2;
                     uv[0]=half_float(ptr);uv[1]=half_float(ptr+2);
@@ -200,7 +213,7 @@ bool mesh_read(Mesh *m,Prefab *p,int node){
     // The renderer and transform palette remain in the owning prefab.
     Unity *source=j->mesh_source?j->mesh_source:p->u;
     Field mesh=fields(source,j->mesh);
-    if(bind(m,p,node,mesh) && vertices(m,mesh,source->version==17) && triangles(m,mesh)){
+    if(bind(m,p,node,mesh) && vertices(m,mesh,source) && triangles(m,mesh)){
         repair_normals(m);return true;
     }
     mesh_free(m);

@@ -27,8 +27,23 @@ static void asset_names(void){
     assert(find_asset(&file,1,"HAT")==objects+1);
 }
 
+static void streamed_data(void){
+    uint8_t data[]={1,2,3,4,5,6,7,8};
+    uint8_t info[]={2,0,0,0,4,0,0,0,6,0,0,0,'a','/','d','a','t','a'};
+    Node nodes[4]={{.end=nodes+4},{.name="offset",.size=4,.end=nodes+2},
+                   {.name="size",.size=4,.end=nodes+3},{.name="path",.size=10,.end=nodes+4}};
+    Entry entry={.name={(const uint8_t*)"data",4},.size=8};
+    Block block={.size=8};
+    Unity file={.pack={.file={data,8},.count=1,.blocks=&block,.files=1,.entries=&entry}};
+    Field stream={nodes,{info,sizeof(info)}};
+    Bytes bytes=unity_stream(&file,stream,4);
+    assert(bytes.p==data+2 && bytes.n==4 && !unity_stream(&file,stream,5).n);
+    info[13]='x';assert(!unity_stream(&file,stream,4).n);
+    info[13]='/';info[0]=6;assert(!unity_stream(&file,stream,4).n);
+}
+
 int main(int argc,char **argv) {
-    asset_names();
+    asset_names();streamed_data();
     const uint8_t pixels[]={1,2,3,4,5,6,7,8};
     uint8_t converted[8];
     unpack_rgba(converted,pixels,5,2);

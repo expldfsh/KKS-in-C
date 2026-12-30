@@ -34,17 +34,7 @@ bool texture_read(Image *img,Unity *u,Object *obj) {
     Bytes b={0};
     int stored=number(field(stream,"size"));
     if(stored>0){
-        Field off=field(stream,"offset");
-        size_t offset=off.bytes.n==8?u64(&off.bytes):u32(&off.bytes);
-        Bytes path=string(field(stream,"path"));
-        if(size>(size_t)stored || !path.p)return false;
-        for(int i=0;i<u->pack.files;i++){
-            Bytes name=u->pack.entries[i].name;
-            if(name.n<=path.n && !memcmp(path.p+path.n-name.n,name.p,name.n)){
-                b=bundle_get(&u->pack,i,offset,size);
-                break;
-            }
-        }
+        b=unity_stream(u,stream,size);
     }else {
         Array data=array(field(tex,"image data"));
         if(data.n>=size)b=slice(data.element.bytes,0,size);
