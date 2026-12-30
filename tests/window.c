@@ -95,9 +95,12 @@ int main(int argc,char **argv){
             saved=v.active;
             push_file(argv[6]);wait_load(&v);
             assert(v.active==saved && v.active->source.outfit);
+            assert(v.failed_card && v.failed_outfit && v.failed_count && *v.failure);
+            enqueue(&v,v.failed_card,v.failed_slot,v.failed_outfit);wait_load(&v);
+            assert(v.active==saved && v.failed_card);
         }
         dress(&v,target);wait_load(&v);
-        assert(!v.active->source.outfit && v.active->actor.ns==count && v.active->actor.slot==target);
+        assert(!v.failed_card && !v.active->source.outfit && v.active->actor.ns==count && v.active->actor.slot==target);
         printf(" restored=%d OK\n",count);
     }
     int cycles=argc>4?atoi(argv[4]):0;

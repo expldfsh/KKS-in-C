@@ -8,6 +8,9 @@ typedef struct {
     Render render;
     Loader loader;
     Candidate *active;
+    char *failed_card,*failed_outfit;
+    int failed_slot,failed_count;
+    char failure[896];
     Motion motion;
     Camera camera;
     char *root,*waiting,*settings;
@@ -47,9 +50,14 @@ static void enqueue(Viewer *v,const char *card,int slot,const char *outfit){
     if(request(&v->loader,v->root,card,slot,outfit))status(v,"正在查找装扮资源…   ·   Esc 取消");
     else status(v,"无法开始加载");
 }
+static void clear_failure(Viewer *v){
+    SDL_free(v->failed_card);SDL_free(v->failed_outfit);
+    v->failed_card=v->failed_outfit=NULL;v->failure[0]=0;v->failed_count=0;
+}
 static void select_root(Viewer *v,const char *path,bool save){
     if(!valid_root(path)){status(v,"找不到基础骨架或角色列表，请选择含 abdata 的 KKS 文件夹");return;}
     loader_cancel(&v->loader,false);
+    clear_failure(v);
     SDL_free(v->root);v->root=SDL_strdup(path);
     hint(v);
     if(save && v->settings && v->root){
@@ -94,8 +102,14 @@ static void drop(Viewer *v,const char *path){
 static void swap(Viewer *v){
     Candidate *c=poll_result(&v->loader);
     if(!c)return;
+    clear_failure(v);
     if(c->error || !render_model(&v->render,&c->actor)){
-        status(v,c->error?c->error:"图形资源上传失败，保留原角色");
+        const char *reason=c->error?c->error:"图形资源上传失败，保留原角色";
+        v->failed_card=SDL_strdup(c->source.card);
+        if(c->source.outfit)v->failed_outfit=SDL_strdup(c->source.outfit);
+        v->failed_slot=c->source.slot;v->failed_count=c->actor.slots;
+        snprintf(v->failure,sizeof(v->failure),"%s%s",reason,c->actor.report);
+        status(v,reason);
         candidate_free(c);return;
     }
     bool same=v->active && !strcmp(c->source.card,v->active->source.card) &&
@@ -244,7 +258,7 @@ static bool gallery_event(Viewer *v,SDL_Event *e){
     return true;
 }
 enum { FOLDER=1,OPEN_CARD,OPEN_OUTFIT,UNDO,PAUSE,BLINK,GAZE,PHYSICS,POSE,RESET_POSE,RESET_CAMERA,
-    BACKGROUND,BRIGHTER,DIMMER,WIDER,NARROWER,KEEP,REPORT,RETRY,QUIT_APP,NATURAL,SLOW,REGULAR,FAST,STEP,CARDS,OUTFITS,CLIP=50,SLOT=100 };
+    BACKGROUND,BRIGHTER,DIMMER,WIDER,NARROWER,KEEP,REPORT,RETRY,QUIT_APP,NATURAL,SLOW,REGULAR,FAST,STEP,CARDS,OUTFITS,FAILED,RELOAD,CLIP=50,SLOT=100,FAILED_SLOT=1200 };
 static void option(HMENU menu,int id,const wchar_t *label,bool checked){
     AppendMenuW(menu,MF_STRING|(checked?MF_CHECKED:0),id,label);
 }
@@ -252,6 +266,19 @@ static void menu(Viewer *v){
     release_input(v,true);
     Motion *m=&v->motion;
     HMENU menu=CreatePopupMenu();
+    if(v->failed_card){
+        option(menu,FAILED,L"上次加载失败的详情",false);
+        option(menu,RELOAD,L"重新加载失败项",false);
+        if(v->failed_count>1){
+            HMENU other=CreatePopupMenu();
+            for(int i=0;i<v->failed_count;i++){
+                wchar_t label[48];swprintf(label,48,L"装扮 %d",i+1);
+                option(other,FAILED_SLOT+i,label,false);
+            }
+            AppendMenuW(menu,MF_POPUP,(UINT_PTR)other,L"选择失败卡片的其他装扮");
+        }
+        AppendMenuW(menu,MF_SEPARATOR,0,NULL);
+    }
     if(v->root)option(menu,CARDS,L"角色库     F2",false);
     option(menu,OPEN_CARD,L"打开角色卡…",false);
     if(v->active){
@@ -300,12 +327,16 @@ static void menu(Viewer *v){
     int id=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,p.x,p.y,0,hwnd,NULL);
     DestroyMenu(menu);
     Camera *c=&v->camera;
-    if(id>=SLOT)dress(v,id-SLOT);
+    if(id>=FAILED_SLOT)enqueue(v,v->failed_card,id-FAILED_SLOT,NULL);
+    else if(id>=SLOT)dress(v,id-SLOT);
     else if(id>=CLIP){choose_clip(m,id-CLIP,false);hint(v);}
     else switch(id){
     case CARDS:case OUTFITS:open_gallery(v,id==OUTFITS,false);break;
     case FOLDER:case OPEN_CARD:case OPEN_OUTFIT:browse(v,id==FOLDER,id==OPEN_OUTFIT);break;
-    case UNDO:case RETRY:dress(v,v->active->actor.slot);break;
+    case FAILED:SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING,"上次加载失败",v->failure,v->window);break;
+    case RELOAD:enqueue(v,v->failed_card,v->failed_slot,v->failed_outfit);break;
+    case RETRY:enqueue(v,v->active->source.card,v->active->actor.slot,v->active->source.outfit);break;
+    case UNDO:dress(v,v->active->actor.slot);break;
     case NATURAL:choose_clip(m,0,true);hint(v);break;
     case SLOW:case REGULAR:case FAST:m->speed=id==SLOW?.5f:id==FAST?1.5f:1;break;
     case STEP:m->paused=true;m->transition=0;m->time+=1.f/30;hint(v);break;
@@ -323,7 +354,15 @@ static void menu(Viewer *v){
     case REPORT:{
         Actor *a=&v->active->actor;
         char info[1024];
-        snprintf(info,sizeof(info),"装扮 %d / %d，%d 个网格，%d 个节点\n缺失或不支持 %d 项（类别/编号）%s\n材质、体型、表情与物理为近似还原。",a->slot+1,a->slots,a->ns,a->nb,a->missing,a->report);
+        snprintf(info,sizeof(info),"装扮 %d / %d，%d 个网格，%d 个节点\n"
+            "Mod 部件 %d，独立贴图 %d，重复 GUID 引用 %d\n"
+            "优先匹配游戏版本，再比较包版本号和路径顺序。\n"
+            "体型映射 %d 行，ABMX %d 项，忽略 %d 项\n"
+            "材质编辑 %d 项，皮肤叠图 %d 层\n"
+            "缺失或不支持 %d 项（部分按类别/编号列出）%s\n"
+            "材质、体型、表情与物理为近似还原。",
+            a->slot+1,a->slots,a->ns,a->nb,a->custom,a->loose,a->conflicts,a->shape_rows,
+            a->modifiers,a->ignored,a->edited,a->overlays,a->missing,a->report);
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION,"部件信息",info,v->window);
         break;
     }
@@ -397,6 +436,7 @@ static void shutdown_viewer(Viewer *v){
     loader_cancel(&v->loader,true);
     gallery_free(&v->gallery);
     candidate_free(v->active);
+    clear_failure(v);
     free((void*)v->preview.p);
     SDL_free(v->root);SDL_free(v->waiting);SDL_free(v->settings);
     render_close(&v->render);
