@@ -2,6 +2,7 @@
 #include "catalog.h"
 #include "mesh.h"
 #include "texture.h"
+#include <SDL3/SDL_atomic.h>
 
 enum { BODY, FACE, HAIR, CLOTH, EYELINE, WHITE, IRIS, BROW, ACCESSORY };
 typedef struct {
@@ -24,7 +25,7 @@ typedef struct {
     Bone *bones;
     Surface *surfaces;
     size_t texture_bytes;
-    int nb,base,ns,slots,slot,missing,nv,ni;
+    int nb,base,ns,slots,slot,missing,custom,conflicts,nv,ni;
     V3 skin;
     char report[512];
 } Actor;
@@ -32,4 +33,6 @@ typedef struct {
 int bone(const Actor *a,const char *name);
 void world_pose(Actor *a);
 void actor_free(Actor *a);
+bool assemble_job(Actor *a,const char *root,const Catalog *db,Card *card,int slot,Outfit *override,
+                  SDL_AtomicInt *serial,int expected);
 bool assemble(Actor *a,const char *root,const Catalog *db,Card *card,int slot,Outfit *override);

@@ -35,8 +35,6 @@ static int SDLCALL load(void *data) {
     if(l->result->source.slot<0)c->source.slot=card.initial;
     c->error="暂不支持此骨架";
     if(integer(member(card.parameter,"sex"),-1)!=1)goto done;
-    c->error="此卡声明了外部部件，无法安全匹配当前资源";
-    if(card.resolver.count)goto done;
     if(q.outfit){
         other=source_open(q.outfit);
         c->error="服装卡格式不支持";
@@ -46,7 +44,7 @@ static int SDLCALL load(void *data) {
     if(q.serial!=SDL_GetAtomicInt(&l->serial) || !catalog_load(&db,q.root))goto done;
     c->error="头模或外衣不完整，未切换角色或装扮";
     if(q.serial!=SDL_GetAtomicInt(&l->serial) ||
-       !assemble(&c->actor,q.root,&db,&card,c->source.slot,costume.slots))goto done;
+       !assemble_job(&c->actor,q.root,&db,&card,c->source.slot,costume.slots,&l->serial,q.serial))goto done;
     const char *names[]={"Stand_01_00","ks_f_tachi_00","f_tachi_00_00"};
     for(int i=0;i<3;i++){
         if(q.serial!=SDL_GetAtomicInt(&l->serial))goto done;

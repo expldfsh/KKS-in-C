@@ -1,5 +1,6 @@
 #include "actor.h"
 #include <miniz.h>
+#include "resolve.h"
 
 int bone(const Actor *a,const char *name) {
     for(int i=0;i<a->nb;i++)if(!strcmp(a->bones[i].name,name))return i;
@@ -64,7 +65,16 @@ typedef struct {
     const Catalog *db;
     Card *card;
     Actor *a;
+    ModIndex index;
+    Redirects redirects;
+    int accessory;
+    bool override;
+    SDL_AtomicInt *serial;
+    int expected;
 } Build;
+static bool cancelled(Build *ctx){
+    return ctx->serial && SDL_GetAtomicInt(ctx->serial)!=ctx->expected;
+}
 static void material(Build *ctx,Unity *u,Surface *s,Object *renderer,Value spec,const Part *part){
     if(ctx->a->texture_bytes>(192u<<20))return;
     int cat=0,id=0;
@@ -78,6 +88,17 @@ static void material(Build *ctx,Unity *u,Surface *s,Object *renderer,Value spec,
         id=integer(member(spec,cat==412?"eyelineUpId":"eyelineDownId"),0);
     }
     if(cat) {
+        const Reference *ref=redirect(&ctx->redirects,cat,id,ctx->a->slot,-1);
+        if(ref){
+            Mounted m;
+            if(mount_part(&m,&ctx->index,ref))
+                texture_read(&s->tex,&m.unity,find_object(&m.unity,28,m.part.name));
+            unmount_part(&m);
+            if(s->tex.pixels){ctx->a->texture_bytes+=s->tex.size;return;}
+            ctx->a->missing++;
+            // A marked generic lash/brow texture prevents solid black quads.
+            id=0;
+        }
         const Part *map=lookup(ctx->db,cat,id);
         Unity source;
         if(map && open_resource(&source,ctx->root,map->ab)){
@@ -118,6 +139,7 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
         if(!j->renderer || !j->mesh || !j->enabled || !j->active)continue;
         if(kind==BODY && strcmp(j->name,"o_body_a"))continue;
         if(kind==CLOTH && variant(&p,i))continue;
+        if(kind==ACCESSORY && strstr(j->name,"glasses_lends")){a->missing++;continue;}
         int style=kind==FACE?face_kind(j->name):kind;
         if(style<0)continue;
         Mesh m;
@@ -134,6 +156,13 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
         *s=(Surface){.kind=style,.mesh=m};
         strcpy(s->name,j->name);
         material(ctx,u,s,j->renderer,spec,part);
+        // Flat accessory decals need an actual image or editor overlay.
+        // A solid placeholder would occlude the entire face.
+        if(kind==ACCESSORY && !s->tex.pixels && (m.ni<=12 || !SDL_strcasecmp(s->name,"O_nosetama"))){
+            free(s->mask.pixels);
+            mesh_free(&s->mesh);
+            a->ns--;a->missing++;continue;
+        }
         a->nv+=m.nv;a->ni+=m.ni;
         for(int k=0;k<3;k++){
             V3 color=a->skin;
@@ -153,6 +182,21 @@ done:
     return kind<0?a->base:a->ns-before;
 }
 static bool piece(Build *ctx,int cat,int id,int style,int parent,Value spec) {
+    if(cancelled(ctx))return false;
+    const Reference *ref=ctx->override && (style==CLOTH || style==ACCESSORY)?NULL:
+        redirect(&ctx->redirects,cat,id,ctx->a->slot,ctx->accessory);
+    if(ref){
+        Mounted m;
+        bool ok=mount_part(&m,&ctx->index,ref);
+        if(m.matches>1)ctx->a->conflicts++;
+        int count=ok?attach(ctx,&m.unity,m.part.name,style,parent,spec,&m.part):0;
+        unmount_part(&m);
+        if(count){ctx->a->custom++;return true;}
+        ctx->a->missing++;
+        size_t len=strlen(ctx->a->report);
+        snprintf(ctx->a->report+len,sizeof(ctx->a->report)-len," %d/%d [%.64s]",cat,ref->slot,ref->guid);
+        return false;
+    }
     const Part *part=lookup(ctx->db,cat,id);
     Unity u;
     if(part && !strcmp(part->name,"p_dummy"))return false;
@@ -166,11 +210,12 @@ static bool piece(Build *ctx,int cat,int id,int style,int parent,Value spec) {
     snprintf(ctx->a->report+n,sizeof(ctx->a->report)-n," %d/%d",cat,id);
     return false;
 }
-bool assemble(Actor *a,const char *root,const Catalog *db,Card *card,int slot,Outfit *override){
-    *a=(Actor){.slot=slot,.slots=card->count};
-    if(slot<0 || slot>=card->count || integer(member(card->parameter,"sex"),-1)!=1 || card->resolver.count)return false;
-    Outfit o=override?*override:card->slots[slot];
-    Build ctx={root,db,card,a};
+static bool build_actor(Build *job,Outfit *override){
+    Build ctx=*job;
+    Actor *a=ctx.a;
+    const char *root=ctx.root;
+    Card *card=ctx.card;
+    Outfit o=override?*override:card->slots[a->slot];
     a->skin=vector(member(card->body,"skinMainColor"),v(1,.84f,.77f));
     Unity u;
     if(!open_resource(&u,root,"chara/oo_base.unity3d"))return false;
@@ -203,8 +248,23 @@ bool assemble(Actor *a,const char *root,const Catalog *db,Card *card,int slot,Ou
         if(!copy_text(key,sizeof(key),member(spec,"parentKey").raw)){a->missing++;continue;}
         int parent=bone(a,key);
         if(parent<0){a->missing++;continue;}
+        ctx.accessory=(int)i;
         piece(&ctx,cat,integer(member(spec,"id"),-1),ACCESSORY,parent,spec);
     }
     world_pose(a);
-    return true;
+    return !cancelled(&ctx);
+}
+bool assemble_job(Actor *a,const char *root,const Catalog *db,Card *card,int slot,Outfit *override,
+                  SDL_AtomicInt *serial,int expected){
+    *a=(Actor){.slot=slot,.slots=card->count};
+    if(slot<0 || slot>=card->count || integer(member(card->parameter,"sex"),-1)!=1)return false;
+    Build ctx={.root=root,.db=db,.card=card,.a=a,.accessory=-1,.override=override!=NULL,.serial=serial,.expected=expected};
+    bool ok=redirects_read(&ctx.redirects,card->resolver);
+    if(ok && ctx.redirects.count)ok=mod_cached(&ctx.index,root,serial,expected);
+    if(ok)ok=build_actor(&ctx,override);
+    free(ctx.redirects.refs);mod_free(&ctx.index);
+    return ok;
+}
+bool assemble(Actor *a,const char *root,const Catalog *db,Card *card,int slot,Outfit *override){
+    return assemble_job(a,root,db,card,slot,override,NULL,0);
 }
