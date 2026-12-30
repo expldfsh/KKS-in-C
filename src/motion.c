@@ -4,7 +4,7 @@ V3 position(const Actor *a,int index) {
     return index<0?ZERO:column(a->bones[index].world,3);
 }
 Motion motion_start(Actor *a){
-    Motion m={.blink=true,.tracking=true,.physics=true,.speed=1};
+    Motion m={.blink=true,.tracking=true,.physics=true,.speed=1,.idle_interval=14,.automatic=true};
     const char *names[][3]={
         {"cf_j_arm00_L","cf_j_forearm01_L","cf_j_hand_L"},
         {"cf_j_arm00_R","cf_j_forearm01_R","cf_j_hand_R"},
@@ -139,12 +139,28 @@ static void relaxed(Actor *a,Motion *m) {
     int spine=bone(a,"cf_j_spine03");
     if(spine>=0)a->bones[spine].pose.r=qmul(angles(.015f*wave,0,.013f*wave),a->bones[spine].pose.r);
 }
-void motion_update(Actor *a,Motion *m,const Clip *clip,float dt) {
+static void tick(Actor *a,Motion *m,const Clip *clip,const Clip *prior,float dt) {
     dt=clampf(dt,0,.1f);
     m->clock+=dt;
     if(!m->paused)m->time+=dt*m->speed;
+    if(m->transition>0){
+        if(!m->paused)m->previous_time+=dt*m->speed;
+        sample(a,prior,m->previous_time);
+        for(int i=0;i<a->base;i++)a->bones[i].previous=a->bones[i].pose;
+    }
     sample(a,clip,m->time);
     if(!clip || !clip->tracks)relaxed(a,m);
+    if(m->transition>0){
+        if(!m->paused)m->transition=fmaxf(0,m->transition-dt/.75f);
+        float x=m->transition*m->transition*(3-2*m->transition);
+        for(int i=0;i<a->base;i++){
+            Bone *b=a->bones+i;
+            b->pose.t=lerp(b->pose.t,b->previous.t,x);
+            b->pose.s=lerp(b->pose.s,b->previous.s,x);
+            b->pose.r=slerp(b->pose.r,b->previous.r,x);
+        }
+        world_pose(a);
+    }
     for(int i=0;i<5;i++){
         Grip *g=m->grip+i;
         float alpha=1-expf(-dt*(g->held?22:13));
@@ -172,4 +188,25 @@ void motion_update(Actor *a,Motion *m,const Clip *clip,float dt) {
     }
     world_pose(a);
     if(m->physics)dynamics(a,m,dt);
+}
+void motion_update(Actor *a,Motion *m,const Clip *clip,float dt){
+    tick(a,m,clip,NULL,dt);
+}
+void choose_clip(Motion *m,int next,bool automatic){
+    m->automatic=automatic;
+    m->paused=false;
+    if(m->current==next)return;
+    m->previous_time=m->time;
+    m->prior=m->current;
+    m->transition=m->prior<NATIVE_CLIPS?1.f:0.f;
+    m->current=next;
+    m->time=0;
+}
+void play(Actor *a,Motion *m,const Clip clips[NATIVE_CLIPS],float dt,bool switching){
+    bool ready=m->automatic && !switching && !m->paused && !m->pose && !m->transition &&
+        m->time>=m->idle_interval && clips[0].tracks && clips[3].tracks && clips[0].loop && clips[3].loop;
+    for(int i=0;i<5;i++)if(m->grip[i].held || m->grip[i].locked || m->grip[i].mix>.001f)ready=false;
+    if(ready && (m->current==0 || m->current==3) && fmodf(m->time,clips[m->current].duration)<.12f)
+        choose_clip(m,m->current?0:3,true);
+    tick(a,m,m->current<NATIVE_CLIPS?clips+m->current:NULL,m->prior<NATIVE_CLIPS?clips+m->prior:NULL,dt);
 }

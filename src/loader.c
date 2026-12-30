@@ -19,7 +19,7 @@ static void request_free(Request *q) {
 void candidate_free(Candidate *c) {
     if(!c)return;
     actor_free(&c->actor);
-    for(int i=0;i<3;i++)clip_free(c->clips+i);
+    for(int i=0;i<NATIVE_CLIPS;i++)clip_free(c->clips+i);
     request_free(&c->source);free(c);
 }
 static int SDLCALL load(void *data) {
@@ -45,10 +45,10 @@ static int SDLCALL load(void *data) {
     c->error="头模或外衣不完整，未切换角色或装扮";
     if(q.serial!=SDL_GetAtomicInt(&l->serial) ||
        !assemble_job(&c->actor,q.root,&db,&card,c->source.slot,costume.slots,&l->serial,q.serial))goto done;
-    const char *names[]={"Stand_01_00","ks_f_tachi_00","f_tachi_00_00"};
-    for(int i=0;i<3;i++){
+    const char *names[]={"Stand_01_00","ks_f_tachi_00","f_tachi_00_00","Stand_02_00"};
+    for(int i=0;i<NATIVE_CLIPS;i++){
         if(q.serial!=SDL_GetAtomicInt(&l->serial))goto done;
-        clip_load(c->clips+i,&c->actor,q.root,i?"action/animator/00.unity3d":"custom/custompose.unity3d",names[i]);
+        clip_load(c->clips+i,&c->actor,q.root,(i==1 || i==2)?"action/animator/00.unity3d":"custom/custompose.unity3d",names[i]);
     }
     c->error=NULL;
 done:

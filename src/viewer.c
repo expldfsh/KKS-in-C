@@ -11,7 +11,7 @@ typedef struct {
     Motion motion;
     Camera camera;
     char *root,*waiting,*settings;
-    int drag,mode,w,h;
+    int drag,w,h;
     V3 start;
     float x,y;
     Uint64 pressed;
@@ -32,7 +32,7 @@ static void hint(Viewer *v){
         char s[256];
         snprintf(s,sizeof(s),"装扮 %d / %d   ·   %s   ·   %s   ·   右键菜单",
             a->slot+1,a->slots,v->active->source.outfit?"临时试穿":v->motion.paused?"静态姿势":
-            v->mode<3 && v->active->clips[v->mode].tracks?"原生动作":"备用待机",
+            v->motion.current<NATIVE_CLIPS && v->active->clips[v->motion.current].tracks?(v->motion.automatic?"自然待机":"原生动作"):"备用待机",
             a->missing?"部分部件缺失":"近似还原");
         status(v,s);
     }
@@ -95,7 +95,6 @@ static void swap(Viewer *v){
         !strcmp(c->source.root,v->active->source.root);
     if(!same){
         v->motion=motion_start(&c->actor);
-        v->mode=0;
         if(!v->keep)camera_fit(&v->camera,&c->actor,v->w,v->h);
         v->drag=-1;v->orbit=false;v->pan=false;
     }
@@ -160,7 +159,7 @@ static void pointer_move(Viewer *v,SDL_MouseMotionEvent e){
     }
 }
 enum { FOLDER=1,OPEN_CARD,OPEN_OUTFIT,UNDO,PAUSE,BLINK,GAZE,PHYSICS,POSE,RESET_POSE,RESET_CAMERA,
-    BACKGROUND,BRIGHTER,DIMMER,WIDER,NARROWER,KEEP,REPORT,RETRY,QUIT_APP,CLIP=50,SLOT=100 };
+    BACKGROUND,BRIGHTER,DIMMER,WIDER,NARROWER,KEEP,REPORT,RETRY,QUIT_APP,NATURAL,SLOW,REGULAR,FAST,STEP,CLIP=50,SLOT=100 };
 static void option(HMENU menu,int id,const wchar_t *label,bool checked){
     AppendMenuW(menu,MF_STRING|(checked?MF_CHECKED:0),id,label);
 }
@@ -179,9 +178,15 @@ static void menu(Viewer *v){
         option(clothes,OPEN_OUTFIT,L"试穿服装卡…",false);
         if(v->active->source.outfit)option(clothes,UNDO,L"恢复原装",false);
         AppendMenuW(menu,MF_POPUP,(UINT_PTR)clothes,L"角色装扮");
-        const wchar_t *names[]={L"站姿 01",L"日常 00",L"日常长循环",L"程序待机"};
-        for(int i=0;i<4;i++)if(i==3 || v->active->clips[i].tracks)
-            option(clips,CLIP+i,names[i],v->mode==i);
+        const wchar_t *names[]={L"站姿 01",L"日常 00",L"日常长循环",L"站姿 02",L"程序待机"};
+        option(clips,NATURAL,L"自然待机",m->automatic);
+        for(int i=0;i<=NATIVE_CLIPS;i++)if(i==NATIVE_CLIPS || v->active->clips[i].tracks)
+            option(clips,CLIP+i,names[i],!m->automatic && m->current==i);
+        AppendMenuW(clips,MF_SEPARATOR,0,NULL);
+        option(clips,SLOW,L"半速",m->speed==.5f);
+        option(clips,REGULAR,L"原速",m->speed==1);
+        option(clips,FAST,L"加速 1.5×",m->speed==1.5f);
+        option(clips,STEP,L"下一帧     →",false);
         option(clips,PAUSE,L"静态姿势     空格",m->paused);
         option(clips,BLINK,L"自动眨眼",m->blink);
         option(clips,GAZE,L"跟随视线",m->tracking);
@@ -209,10 +214,13 @@ static void menu(Viewer *v){
     DestroyMenu(menu);
     Camera *c=&v->camera;
     if(id>=SLOT)dress(v,id-SLOT);
-    else if(id>=CLIP){v->mode=id-CLIP;m->time=0;m->paused=false;hint(v);}
+    else if(id>=CLIP){choose_clip(m,id-CLIP,false);hint(v);}
     else switch(id){
     case FOLDER:case OPEN_CARD:case OPEN_OUTFIT:browse(v,id==FOLDER,id==OPEN_OUTFIT);break;
     case UNDO:case RETRY:dress(v,v->active->actor.slot);break;
+    case NATURAL:choose_clip(m,0,true);hint(v);break;
+    case SLOW:case REGULAR:case FAST:m->speed=id==SLOW?.5f:id==FAST?1.5f:1;break;
+    case STEP:m->paused=true;m->transition=0;m->time+=1.f/30;hint(v);break;
     case PAUSE:m->paused=!m->paused;hint(v);break;
     case BLINK:m->blink=!m->blink;break;
     case GAZE:m->tracking=!m->tracking;break;
@@ -275,6 +283,11 @@ static void event(Viewer *v,SDL_Event *e) {
             if(v->drag>=0)release_input(v,true);
             else{loader_cancel(&v->loader,false);hint(v);}
         }else if(e->key.key==SDLK_SPACE){v->motion.paused=!v->motion.paused;hint(v);}
+        else if(e->key.key==SDLK_RIGHT || e->key.key==SDLK_LEFT){
+            v->motion.paused=true;v->motion.transition=0;
+            v->motion.time=fmaxf(0,v->motion.time+(e->key.key==SDLK_RIGHT?1.f:-1.f)/30);
+            hint(v);
+        }
         else if(e->key.key>=SDLK_1 && e->key.key<=SDLK_9)dress(v,e->key.key-SDLK_1);
         else if(e->key.key==SDLK_O)browse(v,false,false);
         else if(e->key.key==SDLK_R)browse(v,true,false);
@@ -287,7 +300,7 @@ static bool frame(Viewer *v,float dt){
     SDL_Event e;
     while(SDL_PollEvent(&e))event(v,&e);
     swap(v);
-    if(v->active)motion_update(&v->active->actor,&v->motion,v->mode<3?v->active->clips+v->mode:NULL,dt);
+    if(v->active)play(&v->active->actor,&v->motion,v->active->clips,dt,busy(&v->loader));
     return render_frame(&v->render,v->active?&v->active->actor:NULL,v->camera,NULL,0,0);
 }
 static void shutdown_viewer(Viewer *v){

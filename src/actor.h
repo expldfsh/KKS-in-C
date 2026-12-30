@@ -8,7 +8,7 @@ enum { BODY, FACE, HAIR, CLOTH, EYELINE, WHITE, IRIS, BROW, ACCESSORY };
 typedef struct {
     char name[128];
     int parent;
-    TRS rest,pose,adjust,shape;
+    TRS rest,pose,adjust,shape,previous;
     float length;
     bool modified,shaped;
     Mat world;

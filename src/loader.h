@@ -9,7 +9,7 @@ typedef struct {
 typedef struct {
     Request source;
     Actor actor;
-    Clip clips[3];
+    Clip clips[NATIVE_CLIPS];
     const char *error;
 } Candidate;
 

@@ -14,6 +14,20 @@ static int load_test(const char *root,const char *path,int cycles){
     assert(request(&l,root,path,-1,NULL));
     Candidate *active=finish_load(&l);
     assert(active && !active->error);
+    Motion motion=motion_start(&active->actor);
+    motion.time=12*active->clips[0].duration+.01f;
+    play(&active->actor,&motion,active->clips,.01f,true);
+    assert(motion.current==0);
+    play(&active->actor,&motion,active->clips,.01f,false);
+    assert(motion.current==3 && motion.transition>.9f);
+    for(int i=0;i<60;i++)play(&active->actor,&motion,active->clips,1.f/60,false);
+    assert(!motion.transition);
+    float saved=motion.time;
+    motion.paused=true;
+    play(&active->actor,&motion,active->clips,.3f,false);
+    assert(saved==motion.time && motion.clock>1);
+    choose_clip(&motion,1,false);
+    assert(!motion.automatic && !motion.paused && motion.current==1);
     for(int n=0;n<cycles;n++){
         assert(request(&l,root,path,1,NULL));
         assert(request(&l,root,path,2,NULL));

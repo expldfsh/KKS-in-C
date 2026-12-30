@@ -13,9 +13,15 @@ typedef struct {
     int head,neck;
     bool blink,tracking,physics,paused,pose;
     float time,clock,step,speed;
+    float transition,previous_time,idle_interval;
+    int current,prior;
+    bool automatic;
 } Motion;
 
 Motion motion_start(Actor *a);
+enum { NATIVE_CLIPS=4 };
+void choose_clip(Motion *m,int next,bool automatic);
+void play(Actor *a,Motion *m,const Clip clips[NATIVE_CLIPS],float elapsed,bool switching);
 void motion_update(Actor *a,Motion *m,const Clip *clip,float elapsed);
 void motion_release(Motion *m,bool clear_locks);
 V3 position(const Actor *a,int index);
