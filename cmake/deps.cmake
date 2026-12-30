@@ -36,6 +36,26 @@ foreach(subsystem SHARED RENDER CAMERA HAPTIC JOYSTICK SENSOR HIDAPI TEST_LIBRAR
 endforeach()
 set(SDL_STATIC ON CACHE BOOL "" FORCE)
 add_subdirectory("${sdl}" sdl EXCLUDE_FROM_ALL)
+# SDL 3.2.28 can lose uploaded index data when Vulkan defrag relocates it.
+# Our only persistent GPU buffers are the vertex/index data and skin palette.
+# Use the backend's dedicated allocation path for these few buffers. Keep
+# textures pooled and leave both the verified archive and SDL source intact.
+if(SDL_VULKAN)
+  set(vkdir "${sdl}/src/gpu/vulkan")
+  set(vksrc "${vkdir}/SDL_gpu_vulkan.c")
+  set(vkcopy "${CMAKE_CURRENT_BINARY_DIR}/SDL_gpu_vulkan.c")
+  file(READ "${vksrc}" original)
+  string(REPLACE "VULKAN_BUFFER_TYPE_GPU,\n        false,\n        debugName);"
+                 "VULKAN_BUFFER_TYPE_GPU,\n        true, // KKS-in-C: dedicated model buffers\n        debugName);"
+                 patched "${original}")
+  if(patched STREQUAL original)
+    message(FATAL_ERROR "Review Vulkan buffer allocation when updating SDL")
+  endif()
+  file(CONFIGURE OUTPUT "${vkcopy}" CONTENT "${patched}" @ONLY)
+  set_source_files_properties("${vksrc}" TARGET_DIRECTORY SDL3-static PROPERTIES HEADER_FILE_ONLY YES)
+  set_source_files_properties("${vkcopy}" TARGET_DIRECTORY SDL3-static PROPERTIES INCLUDE_DIRECTORIES "${vkdir}")
+  target_sources(SDL3-static PRIVATE "${vkcopy}")
+endif()
 file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/miniz_export.h" CONTENT "#define MINIZ_EXPORT\n")
 add_library(zip STATIC ${miniz}/miniz.c ${miniz}/miniz_zip.c ${miniz}/miniz_tdef.c ${miniz}/miniz_tinfl.c)
 target_include_directories(zip PUBLIC ${miniz} ${CMAKE_BINARY_DIR})
