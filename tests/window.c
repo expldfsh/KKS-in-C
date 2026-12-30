@@ -25,6 +25,12 @@ int main(int argc,char **argv){
     printf("window %s\n",SDL_GetGPUDeviceDriver(v.render.gpu));
     assert(frame(&v,0));
     select_root(&v,"missing",false);assert(!v.root);
+    if(argc>5){
+        select_root(&v,argv[1],false);
+        push_file(argv[5]);wait_load(&v);
+        assert(!v.active && strstr(v.message,"先打开角色卡"));
+        SDL_free(v.root);v.root=NULL;
+    }
     push_file(argv[2]);wait_load(&v);assert(v.waiting);
     SDL_asprintf(&v.settings,"%swindow-test.local.ini",SDL_GetBasePath());
     select_root(&v,argv[1],true);
@@ -63,6 +69,21 @@ int main(int argc,char **argv){
     push_file("does-not-exist.png");wait_load(&v);
     assert(v.active==saved);
     printf("drop -> grip %.3f -> focus loss -> slot %d -> failed drop retained OK\n",travel,v.active->actor.slot);
+    if(argc>5){
+        int count=saved->actor.ns;
+        push_file(argv[5]);wait_load(&v);
+        assert(v.active && v.active->source.outfit && !strcmp(v.active->source.outfit,argv[5]));
+        assert(v.active->actor.slot==target && !strcmp(v.active->source.card,argv[2]));
+        printf("try-on surfaces=%d",v.active->actor.ns);
+        if(argc>6){
+            saved=v.active;
+            push_file(argv[6]);wait_load(&v);
+            assert(v.active==saved && v.active->source.outfit);
+        }
+        dress(&v,target);wait_load(&v);
+        assert(!v.active->source.outfit && v.active->actor.ns==count && v.active->actor.slot==target);
+        printf(" restored=%d OK\n",count);
+    }
     int cycles=argc>4?atoi(argv[4]):0;
     for(int i=1;i<=cycles;i++){
         int slot=i%2?0:target;
