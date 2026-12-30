@@ -314,7 +314,8 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
     a->surfaces=surfaces;
     Surface *s=surfaces+a->ns++;
     *s=(Surface){.kind=style,.mesh=m,.uv={1,1,0,0},.mask_uv={1,1,0,0},
-        .cutoff=style==HAIR?.4f:.48f,.opacity=1,.normal_scale=1,.rim=.07f,.outline=1,.accessory=ctx->accessory,.category=part?part->category:0};
+        .cutoff=style==HAIR?.4f:style==NOSE?.37f:face_line(style)?.42f:.48f,
+        .opacity=1,.normal_scale=1,.rim=.07f,.outline=1,.accessory=ctx->accessory,.category=part?part->category:0};
     s->hide_hair=style==ACCESSORY && part && part->hide_hair;
     s->detail_strength=1;s->shadow_edge=.5f;
     s->specular=ONE;s->normal_scale2=1;s->rim_power=2;
@@ -397,7 +398,7 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
         return true;
     }
     a->nv+=m.nv;a->ni+=m.ni;
-    if(!s->copy && type<=3 && material_name.n){
+    if(!s->copy && (type<=3 || face_line(style)) && material_name.n){
         Bytes names[8];
         int count=material_copies(active_editor,material_name,type,slot,a->slot,names,SDL_arraysize(names));
         for(int i=0;i<count && a->ns<512;i++){

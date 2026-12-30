@@ -156,13 +156,15 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
             albedo*=t.rgb;
         }
     }else if(kind==10 || kind==12){
+        if(kind==10 && !blendAlpha)clip(t.a-properties.x);
         albedo*=t.rgb;
         tone=1;
     }else if(kind==9){
-        clip(t.a-.37);
+        if(blendAlpha)albedo*=t.rgb;
+        else clip(t.a-properties.x);
         tone=1;
     }else if(kind==4 || kind==7){
-        clip(t.a-.42);
+        if(!blendAlpha)clip(t.a-properties.x);
         albedo*=max(t.rgb,.08);
         tone=1;
     }else if(kind==6){

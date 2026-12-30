@@ -59,6 +59,9 @@ typedef struct {
     int accessory,category;
 } Surface;
 
+static inline bool face_line(int kind){
+    return kind==EYELINE || kind==EYESHADE || kind==BROW || kind==NOSE;
+}
 static inline bool blended(const Surface *s){
     return s->lens || s->opacity<1 || s->shader==SHADER_ALPHA || s->shader==SHADER_IBL_ALPHA;
 }

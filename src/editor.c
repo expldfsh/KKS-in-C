@@ -81,6 +81,7 @@ ShaderKind shader_kind(Bytes name){
     if(eq(name,"Shader Forge/main_hair_front") || eq(name,"Shader Forge/main_hair") ||
        eq(name,"xukmi/HairFrontPlus") || eq(name,"xukmi/HairFrontPlusReflect") ||
        eq(name,"xukmi/HairPlus"))return SHADER_HAIR;
+    if(eq(name,"Koikano/main_eyew") || eq(name,"xukmi/EyeWPlus"))return SHADER_BASE;
     if(eq(name,"Shader Forge/main_item") || eq(name,"Shader Forge/main_item_studio") ||
        eq(name,"Shader Forge/main_item_emission") || eq(name,"xukmi/MainItemPlus") || eq(name,"Koikano/main_clothes_item") ||
        eq(name,"KKUTSitem") || eq(name,"KKUTSclothes") || eq(name,"KKUTS"))return SHADER_BASE;
@@ -114,7 +115,7 @@ static bool property(Surface *s,Bytes key,Value value){
     else if(eq(key,"Cutoff"))s->cutoff=clampf(x,0,1);
     // A saved property can outlive a shader change. In particular the
     // opaque skin shader has no alpha slider, even on cloned materials.
-    else if(eq(key,"alpha") && ((s->kind==FACE_DETAIL && blended(s)) ||
+    else if(eq(key,"alpha") && (((s->kind==FACE_DETAIL || face_line(s->kind)) && blended(s)) ||
             s->kind==ACCESSORY || s->kind==HAIR || s->kind==CLOTH))
         s->opacity=clampf(x,0,1);
     else return false;
@@ -186,13 +187,18 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
         }
     }
     if(s->kind==EYESHADE)s->shader=SHADER_ALPHA;
-    if(s->kind==CLOTH || s->kind==ACCESSORY || s->kind==HAIR || s->kind==FACE_DETAIL || s->kind==FACE_SKIN){
+    if(s->kind==CLOTH || s->kind==ACCESSORY || s->kind==HAIR || s->kind==FACE_DETAIL ||
+       s->kind==FACE_SKIN || face_line(s->kind)){
         list=e->shaders;
         for(int i=0;list.raw.n && i<4096;i++){
             Value row=unpack(&list.raw);
             if(!matches(row,type,slot,e->standalone?-1:a->slot) || !same(member(row,"MaterialName").raw,material))continue;
             Value name=member(row,"ShaderName");
-            if(name.kind==TEXT)s->shader=shader_kind(name.raw);
+            if(name.kind==TEXT){
+                ShaderKind shader=shader_kind(name.raw);
+                if(!face_line(s->kind) || shader==SHADER_ALPHA || shader==SHADER_BASE)
+                    s->shader=shader;
+            }
         }
         if(s->kind==FACE_SKIN && s->shader!=SHADER_BASE && s->shader!=SHADER_OPAQUE)
             s->kind=FACE_DETAIL;
@@ -258,6 +264,9 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
             if(map==&s->tex)s->edited=true;
         }
     }
+    // A painted alpha decal replaces the built-in line mask. Its RGB is
+    // the artwork and should not inherit the procedural nose-line tint.
+    if(s->kind==NOSE && s->edited && !color_set && blended(s))s->colors[0]=ONE;
     // The game composites the skin color into a generated main texture.
     // A replacement for that output is already painted. Preserve explicit
     // tint edits, but do not apply the character's skin color a second time.

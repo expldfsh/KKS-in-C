@@ -80,8 +80,16 @@ static void copy_rules(void){
     Surface skin={.kind=FACE,.opacity=1},extra={.kind=FACE_DETAIL,.opacity=1};
     assert(editor_apply(&e,&a,&skin,source,4,0) && skin.opacity==1);
     assert(editor_apply(&e,&a,&extra,source,4,0) && extra.opacity==1);
+    Surface liner={.kind=EYELINE,.opacity=1};
+    assert(editor_apply(&e,&a,&liner,source,4,0) && liner.opacity==1);
     extra.shader=SHADER_ALPHA;
     assert(editor_apply(&e,&a,&extra,source,4,0) && extra.opacity==0 && a.float_edits==1);
+    const uint8_t shader[]="\x91\x85\xaa" "ObjectType" "\x04\xa4" "Slot" "\x00\xaf" "CoordinateIndex"
+        "\x00\xac" "MaterialName" "\xa1x\xaa" "ShaderName" "\xb7" "Shader Forge/main_alpha";
+    Bytes shader_data={shader,sizeof(shader)-1};
+    e.shaders=unpack(&shader_data);
+    assert(editor_apply(&e,&a,&liner,source,4,0) && blended(&liner) && liner.opacity==0);
+    e.shaders=(Value){0};
     for(int i=0;i<3;i++){
         Surface painted={.kind=i==0?BODY:i==1?FACE:FACE_SKIN,.opacity=1,.edited=true};
         assert(editor_apply(&e,&a,&painted,source,4,0) && len(sub(painted.colors[0],ONE))==0);
