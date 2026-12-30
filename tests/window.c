@@ -226,6 +226,24 @@ int main(int argc,char **argv){
     assert(v.motion.current==NEUTRAL_STAND && !v.motion.automatic && !v.motion.tracking);
     menu_test(&v);
     benchmark(&v);
+    if(argc==4 && !strcmp(argv[3],"wear")){
+        int actions[]={WEAR_HALF,WEAR_OFF,WEAR_LAYER,WEAR_FULL};
+        int original=v.active->actor.nv;
+        for(int i=0;i<4;i++){
+            open_menu(&v,20,20);menu_choose(&v,LOOKS);menu_choose(&v,WEAR_PAGE);
+            menu_choose(&v,actions[i]);
+            Uint64 start=SDL_GetTicks();
+            while(busy(&v.loader)){swap(&v);assert(SDL_GetTicks()-start<30000);SDL_Delay(2);}
+            Actor *model=&v.active->actor;
+            assert(!v.failed_card && v.motion.current==NEUTRAL_STAND);
+            if(!i)assert(model->partial&1);
+            if(i==1)assert(!model->garments && !model->body_masks);
+            if(i==2)assert(model->garments==1);
+            if(i==3)assert(model->nv==original && !model->wear.off && !model->wear.half);
+        }
+        puts("clothing menu: half / off / individual / full roundtrip OK");
+        shutdown_viewer(&v);return 0;
+    }
     char *last=recent_selection(&v,false,NULL);
     assert(last && !strcmp(last,argv[2]));SDL_free(last);
     SDL_Event key={.type=SDL_EVENT_KEY_DOWN};

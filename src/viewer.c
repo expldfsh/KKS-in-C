@@ -56,7 +56,8 @@ static void hint(Viewer *v){
             a->slot+1,a->slots,v->active->source.outfit?UI(v,"临时试穿","Try-on"):v->motion.paused?UI(v,"静态姿势","Paused"):
             v->motion.external?"VMD":v->motion.current==NEUTRAL_STAND?UI(v,"自然站立","Relaxed stance"):
             v->motion.current<NATIVE_CLIPS && v->active->clips[v->motion.current].tracks?(v->motion.automatic?UI(v,"自然待机","Auto idle"):UI(v,"原生动作","Animation")):UI(v,"备用待机","Idle"),
-            a->legacy?UI(v,"旧卡兼容预览","Legacy card"):UI(v,"本地模型","Local model"));
+            a->legacy?UI(v,"旧卡兼容预览","Legacy card"):a->wear.off==ALL_LAYERS?UI(v,"全脱","Undressed"):
+            a->partial?UI(v,"半穿","Half dressed"):a->wear.off?UI(v,"自选穿着","Custom clothing"):UI(v,"原装","As saved"));
         status(v,s);
     }
 }
@@ -431,7 +432,7 @@ static bool gallery_event(Viewer *v,SDL_Event *e){
 }
 enum { FOLDER=1,OPEN_CARD,OPEN_OUTFIT,UNDO,PAUSE,BLINK,GAZE,PHYSICS,POSE,RESET_POSE,RESET_CAMERA,
     BACKGROUND,BRIGHTER,DIMMER,WIDER,NARROWER,KEEP,REPORT,RETRY,QUIT_APP,NATURAL,SLOW,REGULAR,FAST,STEP,CARDS,OUTFITS,FAILED,RELOAD,PHOTO,ALPHA_PHOTO,POSE_OPEN,POSE_WRITE,POSE_UNDO,TIMELINE,VMD_OPEN,DESK_TOGGLE,DESK_TOP,DESK_PASS,OUTLINE,RESET_LIGHT,LANGUAGE,VMD_TRAVEL,MARK_IN,MARK_OUT,MARK_CLEAR,PREVIOUS_FRAME,
-    EYE_MODE,UNLOCK=EYE_MODE+EYES_COUNT,CLIP=UNLOCK+5,STYLE=CLIP+NATIVE_CLIPS+1,SLOT=STYLE+IDLE_STYLES,
+    WEAR_FULL,WEAR_HALF,WEAR_OFF,WEAR_LAYER,EYE_MODE=WEAR_LAYER+LAYER_COUNT,UNLOCK=EYE_MODE+EYES_COUNT,CLIP=UNLOCK+5,STYLE=CLIP+NATIVE_CLIPS+1,SLOT=STYLE+IDLE_STYLES,
     FAILED_SLOT=SLOT+1100,ITEM=FAILED_SLOT+1100 };
 static void toggle_desktop(Viewer *v){
     if(v->desktop.hwnd){desktop_close(&v->desktop,&v->render);hint(v);}
@@ -439,7 +440,7 @@ static void toggle_desktop(Viewer *v){
         status(v,desktop_open(&v->desktop,false)?UI(v,"左键拖动小窗   ·   主窗口 F8 关闭","Drag the companion to move it"):UI(v,"无法建立透明小窗","Could not open desktop companion"));
     }
 }
-enum { HOME=-20,LOOKS,PROPS,MOTIONS,STANDS,PACE,PLAYBACK,EYE_POSES,JOINTS,CAMERA,PHOTOS,DESK,OTHER_SLOTS };
+enum { HOME=-20,LOOKS,WEAR_PAGE,PROPS,MOTIONS,STANDS,PACE,PLAYBACK,EYE_POSES,JOINTS,CAMERA,PHOTOS,DESK,OTHER_SLOTS };
 static void show_page(Viewer *v,int page){
     Menu *p=&v->menu;
     Motion *m=&v->motion;
@@ -485,11 +486,33 @@ static void show_page(Viewer *v,int page){
             menu_add(p,(retry?FAILED_SLOT:SLOT)+i,s,current,false);
         }
         if(retry)break;
+        LINK(WEAR_PAGE,"穿着状态","Clothing state");
         ROW(OUTFITS,"服装库","Outfit library",false);
         ROW(OPEN_OUTFIT,"试穿服装卡…","Try outfit card…",false);
         if(v->active->source.outfit)ROW(UNDO,"恢复原装","Restore outfit",false);
         for(int i=0;i<a->ns;i++)if(a->surfaces[i].kind==ACCESSORY){
             LINK(PROPS,"饰品","Accessories");break;
+        }
+        break;
+    }
+    case WEAR_PAGE:{
+        PAGE(LOOKS,"穿着状态","Clothing state");
+        Wear w=a->wear;
+        ROW(WEAR_FULL,"全穿","Fully dressed",!w.half && !w.off);
+        ROW(WEAR_HALF,"半穿","Half dressed",w.half==ALL_LAYERS);
+        ROW(WEAR_OFF,"全脱","Remove all clothing",w.off==ALL_LAYERS);
+        static const wchar_t *names[][2]={
+            {L"上装",L"Top"},{L"下装",L"Bottom"},{L"内衣",L"Inner top"},{L"内裤",L"Inner bottom"},
+            {L"手套",L"Gloves"},{L"连裤袜",L"Tights"},{L"袜子",L"Socks"},{NULL,NULL},{L"鞋",L"Shoes"}
+        };
+        for(int i=0;i<LAYER_COUNT;i++){
+            unsigned bit=1u<<i;
+            if(!(ALL_LAYERS&bit))continue;
+            const wchar_t *state=w.off&bit?(en?L"Off":L"脱下"):
+                a->partial&bit?(en?L"Half":L"半穿"):
+                a->garments&bit?(en?L"On":L"穿上"):(en?L"Auto":L"自动");
+            wchar_t label[48];swprintf(label,48,L"%ls   ·   %ls",names[i][en],state);
+            menu_add(p,WEAR_LAYER+i,label,false,false);
         }
         break;
     }
@@ -619,11 +642,29 @@ static void open_menu(Viewer *v,float x,float y){
     v->menu.anchor_x=(int)x;v->menu.anchor_y=(int)y;
     show_page(v,HOME);
 }
+static void change_wear(Viewer *v,int id){
+    Request *q=&v->active->source;
+    Wear w=q->wear;
+    if(id==WEAR_FULL)w=(Wear){0};
+    else if(id==WEAR_HALF)w=(Wear){ALL_LAYERS,0};
+    else if(id==WEAR_OFF)w=(Wear){0,ALL_LAYERS};
+    else if(id!=RETRY){
+        int i=id-WEAR_LAYER;
+        unsigned bit=1u<<i;
+        if(w.off&bit)w.off&=~bit;
+        else if(i<=3 && !(w.half&bit))w.half|=bit;
+        else{w.half&=~bit;w.off|=bit;}
+    }
+    if(request_wear(&v->loader,q->root,q->card,q->slot,q->outfit,w))
+        status(v,UI(v,"正在加载…","Loading…"));
+    else status(v,UI(v,"无法开始加载","Could not start loading"));
+}
 static void command(Viewer *v,int id){
     Motion *m=&v->motion;
     Camera *c=&v->camera;
     if(id==LANGUAGE)switch_language(v);
     else if(id==VMD_TRAVEL){v->vmd.travel=!v->vmd.travel;reset_dynamics(&v->active->actor);}
+    else if(id>=WEAR_FULL && id<EYE_MODE)change_wear(v,id);
     else if(id>=ITEM)toggle_accessory(&v->active->actor,id-ITEM);
     else if(id>=FAILED_SLOT)enqueue(v,v->failed_card,id-FAILED_SLOT,NULL);
     else if(id>=SLOT)dress(v,id-SLOT);
@@ -640,7 +681,7 @@ static void command(Viewer *v,int id){
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING,UI(v,"上次加载失败","Load details"),details,v->window);break;
     }
     case RELOAD:enqueue(v,v->failed_card,v->failed_slot,v->failed_outfit);break;
-    case RETRY:enqueue(v,v->active->source.card,v->active->actor.slot,v->active->source.outfit);break;
+    case RETRY:change_wear(v,RETRY);break;
     case UNDO:enqueue(v,v->active->source.card,v->active->actor.slot,NULL);break;
     case NATURAL:idle_style(m,0,17);hint(v);break;
     case SLOW:case REGULAR:case FAST:m->speed=id==SLOW?.5f:id==FAST?1.5f:1;break;
