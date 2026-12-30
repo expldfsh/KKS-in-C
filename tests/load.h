@@ -28,6 +28,13 @@ static int load_test(const char *root,const char *path,int cycles){
     }
     printf("sampled native standing clips=%d/%d\n",total,STAND_COUNT);
     Motion motion=motion_start(&active->actor);
+    assert(!motion.automatic && !motion.tracking && motion.current==STUDIO_DEFAULT);
+    play(&active->actor,&motion,active->clips,0,false);
+    V3 initial=position(&active->actor,motion.grip[0].end);
+    for(int i=0;i<20;i++)play(&active->actor,&motion,active->clips,.05f,false);
+    assert(len(sub(initial,position(&active->actor,motion.grip[0].end)))<.0001f);
+    printf("studio reference bindings=%d, fixed wrist OK\n",active->clips[STUDIO_DEFAULT].matched);
+    idle_style(&motion,0,17);motion.transition=0;
     motion.time=12*active->clips[0].duration+.01f;
     play(&active->actor,&motion,active->clips,.01f,true);
     assert(motion.current==0);

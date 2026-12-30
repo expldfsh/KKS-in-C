@@ -84,6 +84,16 @@ int stand_index(int number){
 }
 void load_stands(Clip *clips,const Actor *a,const char *root,SDL_AtomicInt *serial,int expected){
     Unity u;
+    if(open_resource(&u,root,"studio/anime/00.unity3d")){
+        const char *names[]={"tpose","Idle_00_00"};
+        for(int i=0;i<2;i++){
+            if(serial && SDL_GetAtomicInt(serial)!=expected)break;
+            Object *obj=find_object(&u,74,names[i]);
+            Clip *clip=clips+STUDIO_DEFAULT+i;
+            if(obj && obj->size<(2u<<20) && !unpack_clip(clip,a,fields(&u,obj)))clip_free(clip);
+        }
+        unity_close(&u);
+    }
     if(!open_resource(&u,root,"custom/custompose.unity3d"))return;
     size_t budget=16u<<20;
     for(int i=0;i<STAND_COUNT;i++){

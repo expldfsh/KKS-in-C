@@ -43,7 +43,7 @@ static void status(Viewer *v,const char *text){
 }
 static float duration(Viewer *v){
     if(v->motion.external)return v->motion.external->duration;
-    if(!v->active || v->motion.current>=NATIVE_CLIPS)return 0;
+    if(!v->active || v->motion.current==STUDIO_DEFAULT || v->motion.current>=NATIVE_CLIPS)return 0;
     return v->active->clips[v->motion.current].duration;
 }
 static void hint(Viewer *v){
@@ -57,7 +57,8 @@ static void hint(Viewer *v){
         char s[256];
         snprintf(s,sizeof(s),UI(v,"装扮 %d / %d   ·   %s   ·   %s","Outfit %d / %d   ·   %s   ·   %s"),
             a->slot+1,a->slots,v->active->source.outfit?UI(v,"临时试穿","Try-on"):v->motion.paused?UI(v,"静态姿势","Paused"):
-            v->motion.external?"VMD":v->motion.current<NATIVE_CLIPS && v->active->clips[v->motion.current].tracks?(v->motion.automatic?UI(v,"自然待机","Auto idle"):UI(v,"原生动作","Animation")):UI(v,"备用待机","Idle"),
+            v->motion.external?"VMD":v->motion.current==STUDIO_DEFAULT?UI(v,"初始姿势","Initial pose"):
+            v->motion.current<NATIVE_CLIPS && v->active->clips[v->motion.current].tracks?(v->motion.automatic?UI(v,"自然待机","Auto idle"):UI(v,"原生动作","Animation")):UI(v,"备用待机","Idle"),
             v->active->alternate?UI(v,"默认装扮不可用，已自动换装","Default unavailable, outfit auto-selected"):
             a->legacy?UI(v,"旧卡兼容预览","Legacy card"):a->missing?UI(v,"部分部件缺失","Some parts missing"):UI(v,"近似还原","Local model"));
         status(v,s);
@@ -226,6 +227,7 @@ static void swap(Viewer *v){
         vmd_free(&v->vmd);
         v->can_undo=v->timeline=v->seeking=false;
         v->motion=motion_start(&c->actor);
+        play(&c->actor,&v->motion,c->clips,0,false);
         if(!v->keep)camera_fit(&v->camera,&c->actor,v->w,v->h);
         v->drag=-1;v->orbit=false;v->pan=false;
     }
@@ -519,6 +521,9 @@ static void show_page(Viewer *v,int page){
         PAGE(HOME,"动作与表情","Motion & expressions");
         const wchar_t *zh[]={NULL,L"日常 00",L"日常长循环"};
         const wchar_t *eng[]={NULL,L"Everyday 00",L"Everyday loop"};
+        ROW(CLIP+STUDIO_DEFAULT,"初始姿势","Initial pose",!m->external && m->current==STUDIO_DEFAULT);
+        if(v->active->clips[STUDIO_POSE].tracks)
+            ROW(CLIP+STUDIO_POSE,"工作室姿势 1","Studio pose 1",!m->external && m->current==STUDIO_POSE);
         ROW(NATURAL,"自然待机","Auto idle",m->automatic);
         if(v->active->clips[0].tracks && v->active->clips[3].tracks)LINK(PACE,"待机节奏与视线","Idle style & gaze");
         for(int n=0;n<STAND_COUNT;n++)if(v->active->clips[stand_index(n)].tracks){

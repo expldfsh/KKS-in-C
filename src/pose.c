@@ -103,6 +103,7 @@ bool studio_apply(Actor *a,const Clip *clips,Motion *m,const V3 targets[13]){
         Grip g=next.grip[i];
         if(g.top<0 || g.mid<0 || g.end<0)return false;
     }
+    next.current=0;
     sample(a,clips,0);
     for(int i=0;i<4;i++){
         Grip *g=next.grip+i;
