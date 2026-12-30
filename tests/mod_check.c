@@ -4,7 +4,31 @@
 #undef NDEBUG
 #include <assert.h>
 
+static void asset_names(void){
+    // Two scene objects with equal names. The bundle path selects the root.
+    uint8_t bytes[]={1,0,0,0,12,0,0,0,'a','/','H','a','t','.','p','r','e','f','a','b',
+                     0,0,0,0,3,0,0,0,0,0,0,0,3,0,0,0,'h','a','t',3,0,0,0,'h','a','t'};
+    Node nodes[7]={{.end=nodes+7},{.name="m_Container",.array=true,.size=-1,.end=nodes+7},
+                   {.size=4,.end=nodes+3},{.size=28,.end=nodes+7},
+                   {.name="first",.size=16,.end=nodes+5},{.name="second",.size=12,.end=nodes+7},
+                   {.name="asset",.size=12,.end=nodes+7}};
+    Node game[2]={{.end=game+2},{.name="m_Name",.size=7,.end=game+2}};
+    Type ab={142,nodes},go={1,game};
+    Object objects[]={{1,0,32,&ab},{2,32,7,&go},{3,39,7,&go}};
+    Entry entry={.size=sizeof(bytes)};
+    Block block={.size=sizeof(bytes)};
+    Unity file={.pack={.file={bytes,sizeof(bytes)},.count=1,.blocks=&block,.files=1,.entries=&entry},
+                .count=3,.objects=objects};
+    assert(find_asset(&file,1,"hat")==objects+2);
+    assert(!find_asset(&file,28,"hat") && !find_asset(&file,1,"ha"));
+    bytes[20]=1; // an external file ID cannot refer to a local object
+    assert(!find_asset(&file,1,"HAT"));
+    bytes[43]='c';
+    assert(find_asset(&file,1,"HAT")==objects+1);
+}
+
 int main(int argc,char **argv) {
+    asset_names();
     const uint8_t pixels[]={1,2,3,4,5,6,7,8};
     uint8_t converted[8];
     unpack_rgba(converted,pixels,5,2);

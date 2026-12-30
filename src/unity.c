@@ -1,4 +1,5 @@
 #include "unity.h"
+#include <SDL3/SDL_stdinc.h>
 
 static bool parse_type(Bytes *b,Type *t,int version) {
     t->id=u32(b);
@@ -218,6 +219,54 @@ int64_t pointer(Field f) {
 }
 Bytes object_name(Unity *u,Object *o) {
     return string(field(fields(u,o),"m_Name"));
+}
+// Unity's asset table identifies a prefab root even if a child happens to
+// have the same name. Only use a unique, local, correctly typed match.
+static Object *container_asset(Unity *u,int type,const char *name){
+    Object *match=NULL;
+    size_t length=strlen(name);
+    if(!length)return NULL;
+    for(int i=0;i<u->count;i++){
+        Object *o=u->objects+i;
+        if(o->type->id!=142)continue;
+        Array list=array(field(fields(u,o),"m_Container"));
+        if(list.n>65536)return NULL;
+        while(list.n){
+            Field entry=next_field(&list);
+            if(!entry.node)return NULL;
+            Bytes path=string(field(entry,"first"));
+            if(!path.n || memchr(path.p,0,path.n))continue;
+            size_t start=path.n,end=path.n;
+            while(start && path.p[start-1]!='/' && path.p[start-1]!='\\'){
+                start--;
+                if(end==path.n && path.p[start]=='.')end=start;
+            }
+            if(end-start!=length || SDL_strncasecmp((const char *)path.p+start,name,length))continue;
+            Object *candidate=object(u,pointer(field(field(entry,"second"),"asset")));
+            if(!candidate || candidate->type->id!=type)continue;
+            if(match && candidate!=match)return NULL;
+            match=candidate;
+        }
+    }
+    return match;
+}
+Object *find_asset(Unity *u,int type,const char *name){
+    Object *root=container_asset(u,type,name);
+    if(root)return root;
+    Object *folded=NULL;
+    bool ambiguous=false;
+    size_t length=strlen(name);
+    for(int i=0;i<u->count;i++){
+        Object *o=u->objects+i;
+        if(o->type->id!=type)continue;
+        Bytes key=object_name(u,o);
+        if(eq(key,name))return o;
+        if(key.n && key.n==length && !SDL_strncasecmp((const char*)key.p,name,length)){
+            if(folded)ambiguous=true;
+            folded=o;
+        }
+    }
+    return ambiguous?NULL:folded;
 }
 Object *find_object(Unity *u,int type,const char *name) {
     for(int i=0;i<u->count;i++){

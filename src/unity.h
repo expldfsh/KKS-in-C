@@ -38,4 +38,5 @@ int number(Field f);
 int64_t pointer(Field f);
 float real(Field f);
 Bytes object_name(Unity *u,Object *o);
+Object *find_asset(Unity *u,int type,const char *name);
 Object *find_object(Unity *u,int type,const char *name);

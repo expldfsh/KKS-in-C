@@ -141,7 +141,7 @@ static void material(Build *ctx,Unity *u,Surface *s,Unity *owner,Object *mat,Val
             Mounted m;
             bool packed=mount_part(&m,&ctx->index,ref);
             if(mounted_png(&m,&s->tex,m.part.ab,m.part.name))ctx->a->loose++;
-            else if(packed)texture_read(&s->tex,&m.unity,find_object(&m.unity,28,m.part.name));
+            else if(packed)texture_read(&s->tex,&m.unity,find_asset(&m.unity,28,m.part.name));
             if(m.matches>1)ctx->a->conflicts++;
             if(!s->tex.pixels)missing(ctx->a,cat,ref->slot,ref->guid,m.issue);
             unmount_part(&m);
@@ -152,7 +152,7 @@ static void material(Build *ctx,Unity *u,Surface *s,Unity *owner,Object *mat,Val
         const Part *map=lookup(ctx->db,cat,id);
         Unity source;
         if(map && open_resource(&source,ctx->root,map->ab)){
-            texture_read(&s->tex,&source,find_object(&source,28,map->name));
+            texture_read(&s->tex,&source,find_asset(&source,28,map->name));
             unity_close(&source);
         }
     }else if(s->kind==CLOTH || s->kind==FACE){

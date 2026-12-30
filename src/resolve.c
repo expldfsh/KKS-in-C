@@ -211,12 +211,12 @@ bool named_texture(Image *img,Unity *u,Mounted *m,const char *root,const Part *p
         Unity other;
         void *allocation;
         if(bundle_resource(&other,&allocation,m,root,ab)){
-            bool ok=texture_read(img,&other,find_object(&other,28,name));
+            bool ok=texture_read(img,&other,find_asset(&other,28,name));
             unity_close(&other);mz_free(allocation);
             if(ok){(*cross)++;return true;}
         }
     }
-    return texture_read(img,u,find_object(u,28,name));
+    return texture_read(img,u,find_asset(u,28,name));
 }
 
 static bool owns_entry(Unity *u,Bytes name){

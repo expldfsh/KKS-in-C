@@ -18,7 +18,7 @@ static void garment_probe(const char *root,const Catalog *db,const ModIndex *mod
     printf("part=%d/%d mod=%d dummy=%d coord=%d bundle=%d",cat,id,!!ref,p && !strcmp(p->name,"p_dummy"),p?p->coordinate:-1,ok);
     if(ref)printf(" sourceID=%d",ref->slot);
     if(ok && cat>=400){
-        Object *tex=find_object(&m.unity,28,p->name);
+        Object *tex=find_asset(&m.unity,28,p->name);
         Field f=fields(&m.unity,tex);
         printf(" texture=%d fmt=%d\n",!!tex,number(field(f,"m_TextureFormat")));
         unmount_part(&m);return;

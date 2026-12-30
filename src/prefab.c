@@ -61,7 +61,7 @@ static bool visit(Prefab *p,Object *t,int parent,int depth) {
 }
 bool prefab_read(Prefab *p,Unity *u,const char *name) {
     *p=(Prefab){.u=u};
-    Object *go=find_object(u,1,name);
+    Object *go=find_asset(u,1,name);
     if(!go)return false;
     Array components=array(field(fields(u,go),"m_Component"));
     Object *root=object(u,pointer(element(components,0)));
