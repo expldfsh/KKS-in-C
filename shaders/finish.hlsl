@@ -4,12 +4,12 @@ Texture2D guide:register(t1,space2);
 SamplerState guideSampler:register(s1,space2);
 cbuffer Frame : register(b0,space3) {
     float4 screen; // inverse size, focal length in pixels, contour mode
-    float4 background;
+    float4 background,depthOrigin;
 };
 float2 depthAt(float2 uv,float level){
     float2 edge=min(.5,.5*exp2(level)*screen.xy);
     float2 g=guide.SampleLevel(guideSampler,clamp(uv,edge,1-edge),level).rg;
-    return float2(g.x/max(g.y,.0001),g.y);
+    return float2(depthOrigin.x+g.x/max(g.y,.0001),g.y);
 }
 // At a discontinuity, ink the nearer side only. Use coverage, not the
 // background color, so the edge is identical in straight-alpha exports.

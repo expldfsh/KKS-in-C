@@ -477,7 +477,8 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
             v4(s->specular,s->specular_power),s->shade,s->shade_color[0],s->shade_color[1],
             {s->rim_power,s->normal_scale2,split_alpha(s)?(translucent?-1.f:1.f):0,s->emission},s->gradient,s->glint_offset,
             v4(xyz(s->glint_color[0]),images[MAP_GLINT_UP]?s->glint_color[0].w:0),
-            v4(xyz(s->glint_color[1]),images[MAP_GLINT_DOWN]?s->glint_color[1].w:0)};
+            v4(xyz(s->glint_color[1]),images[MAP_GLINT_DOWN]?s->glint_color[1].w:0),
+            {cam.distance,0,0,0}};
         SDL_PushGPUFragmentUniformData(cmd,0,settings,sizeof(settings));
         SDL_DrawGPUIndexedPrimitives(pass,s->mesh.ni,1,order[j].ii,order[j].vi,0);
     }
@@ -526,7 +527,7 @@ static void finish_scene(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPUTexture *tar
     SDL_BindGPUFragmentSamplers(pass,0,maps,2);
     float rect[]={-1,1,2,-2};
     float params[]={1.f/r->w,1.f/r->h,r->h/(2*tanf(cam.fov*PI/360)),
-        cam.channel!=BEAUTY?0:cam.outline?2.f:1.f,bg.r,bg.g,bg.b,bg.a};
+        cam.channel!=BEAUTY?0:cam.outline?2.f:1.f,bg.r,bg.g,bg.b,bg.a,cam.distance,0,0,0};
     SDL_PushGPUVertexUniformData(cmd,0,rect,sizeof(rect));
     SDL_PushGPUFragmentUniformData(cmd,0,params,sizeof(params));
     SDL_DrawGPUPrimitives(pass,4,1,0,0);

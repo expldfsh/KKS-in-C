@@ -24,6 +24,7 @@ cbuffer Material : register(b0,space3) {
     float4 channels,normalST,normal2ST,detailST,rampST,shadowTint,lineTint,irisControl,skinAndView;
     float4 specular,steps,shade1,shade2,finish;
     float4 gradient,glintOffset,upperTint,lowerTint;
+    float4 depthOrigin;
 };
 // Card exports can contain RGB tangent normals or an AG pair with a
 // replicated green channel. Only RGB passes through the export gamma curve.
@@ -273,6 +274,9 @@ Shaded main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
     }else if(finish.z<0 && o.color.a>=.999)discard;
     // Match alpha blending and MSAA coverage of the color attachment.
     // PS position.w is reciprocal clip W, giving view-space distance.
-    o.guide=float4(rcp(position.w),1,0,o.color.a);
+    // Store the signed distance from the focal plane. Absolute camera
+    // distances lose millimeters in half floats, producing contour rings
+    // on smooth faces when the screen-space sample step is smaller.
+    o.guide=float4(rcp(position.w)-depthOrigin.x,1,0,o.color.a);
     return o;
 }
