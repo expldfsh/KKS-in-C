@@ -28,6 +28,14 @@ static int load_test(const char *root,const char *path,int cycles){
     assert(saved==motion.time && motion.clock>1);
     choose_clip(&motion,1,false);
     assert(!motion.automatic && !motion.paused && motion.current==1);
+    motion.loop_start=.15f;motion.loop_end=.5f;
+    seek_motion(&active->actor,&motion,.49f);
+    assert(motion.paused && !motion.automatic && !motion.transition);
+    motion.paused=false;
+    play(&active->actor,&motion,active->clips,.04f,false);
+    assert(fabsf(motion.time-.18f)<1e-5f);
+    choose_clip(&motion,0,true);
+    assert(!motion.loop_start && !motion.loop_end);
     for(int n=0;n<cycles;n++){
         assert(request(&l,root,path,1,NULL));
         assert(request(&l,root,path,2,NULL));

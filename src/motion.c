@@ -167,7 +167,14 @@ static void relaxed(Actor *a,Motion *m) {
 static void tick(Actor *a,Motion *m,const Clip *clip,const Clip *prior,float dt) {
     dt=clampf(dt,0,.1f);
     m->clock+=dt;
-    if(!m->paused)m->time+=dt*m->speed;
+    if(!m->paused){
+        m->time+=dt*m->speed;
+        if(m->loop_end>m->loop_start && (m->time>=m->loop_end || m->time<m->loop_start)){
+            m->time=m->loop_start+fmodf(fmaxf(0,m->time-m->loop_start),m->loop_end-m->loop_start);
+            for(int i=0;i<a->nb;i++)a->bones[i].swing=a->bones[i].velocity=ZERO;
+            m->step=0;
+        }
+    }
     if(m->transition>0){
         if(!m->paused)m->previous_time+=dt*m->speed;
         sample(a,prior,m->previous_time);
@@ -217,7 +224,13 @@ static void tick(Actor *a,Motion *m,const Clip *clip,const Clip *prior,float dt)
 void motion_update(Actor *a,Motion *m,const Clip *clip,float dt){
     tick(a,m,clip,NULL,dt);
 }
+void seek_motion(Actor *a,Motion *m,float time){
+    m->time=fmaxf(0,time);m->paused=true;m->automatic=false;
+    m->transition=m->step=0;
+    for(int i=0;i<a->nb;i++)a->bones[i].swing=a->bones[i].velocity=ZERO;
+}
 void choose_clip(Motion *m,int next,bool automatic){
+    m->loop_start=m->loop_end=0;
     m->automatic=automatic;
     m->paused=false;
     if(m->current==next)return;
@@ -228,7 +241,7 @@ void choose_clip(Motion *m,int next,bool automatic){
     m->time=0;
 }
 void play(Actor *a,Motion *m,const Clip clips[NATIVE_CLIPS],float dt,bool switching){
-    bool ready=m->automatic && !switching && !m->paused && !m->pose && !m->transition &&
+    bool ready=m->automatic && m->strand<0 && !m->loop_end && !switching && !m->paused && !m->pose && !m->transition &&
         m->time>=m->idle_interval && clips[0].tracks && clips[3].tracks && clips[0].loop && clips[3].loop;
     for(int i=0;i<5;i++)if(m->grip[i].held || m->grip[i].locked || m->grip[i].mix>.001f)ready=false;
     if(ready && (m->current==0 || m->current==3) && fmodf(m->time,clips[m->current].duration)<.12f)

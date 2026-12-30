@@ -36,6 +36,7 @@ bool pose_read(Bytes bytes,const Actor *a,const Clip *clips,Motion *m){
        p.clip>NATIVE_CLIPS || (p.clip<NATIVE_CLIPS && !clips[p.clip].tracks) ||
        !(p.time>=0 && p.time<604800) || p.blink>1)return false;
     Motion next=*m;
+    next.loop_start=next.loop_end=0;
     next.paused=next.pose=true;next.automatic=false;next.transition=0;
     next.time=p.time;next.current=p.clip;next.blink=p.blink!=0;
     next.gaze=next.look=next.pull=ZERO;next.strand=-1;
