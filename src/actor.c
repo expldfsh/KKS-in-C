@@ -165,7 +165,7 @@ static void face_texture(Build *ctx,Image *out,int cat,int id){
     }
 }
 static void material(Build *ctx,Unity *u,Surface *s,Unity *owner,Object *mat,Value spec,const Part *part){
-    if(ctx->a->texture_bytes>(192u<<20))return;
+    if(ctx->a->texture_bytes>=ctx->a->texture_limit*7/8)return;
     int cat=0,id=0;
     if(s->kind==IRIS){
         cat=408;
@@ -234,7 +234,7 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
     strcpy(s->name,j->name);
     Unity *owner;
     Object *mat=linked_object(ctx->mount,u,reference,&owner);
-    if(secondary && kind==CLOTH && a->texture_bytes<=(192u<<20)){
+    if(secondary && kind==CLOTH && a->texture_bytes<a->texture_limit*7/8){
         linked_map(ctx,u,owner,mat,&s->tex,"_MainTex");
         linked_map(ctx,u,owner,mat,&s->mask,"_ColorMask");
     }
@@ -496,6 +496,10 @@ bool assemble_job(Actor *a,const char *root,const Catalog *db,Card *card,int slo
     *a=(Actor){.wear=wear,.slot=slot,.slots=card->count,.legacy=card->legacy,.failure=BAD_SLOT};
     if(slot<0 || slot>=card->count || integer(member(card->parameter,"sex"),-1)!=1)return false;
     Build ctx={.root=root,.db=db,.card=card,.a=a,.accessory=-1,.override=override!=NULL,.serial=serial,.expected=expected};
+    // Bound decoded memory per actor. A pending outfit coexists with the
+    // active model, upload staging buffers and the GPU copies.
+    int ram=SDL_GetSystemRAM();
+    a->texture_limit=(size_t)(ram>=15360?768:ram>=7680?512:256)<<20;
     ctx.editor=editor_read(card->plugins,slot);
     a->failure=BAD_RESOLVER;
     bool ok=redirects_read(&ctx.redirects,card->resolver);

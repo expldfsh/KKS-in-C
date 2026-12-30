@@ -26,7 +26,7 @@ static void shared_maps(void){
     void *png=tdefl_write_image_to_png_file_in_memory(pixels,2,1,4,&n);
     assert(png);
     Bytes data={png,n};
-    Actor a={.surfaces=calloc(2,sizeof(Surface)),.ns=2};
+    Actor a={.surfaces=calloc(2,sizeof(Surface)),.ns=2,.texture_limit=64};
     Image *x=&a.surfaces[0].tex,*y=&a.surfaces[1].tex;
     assert(install_map(&a,x,data,false) && install_map(&a,y,data,false));
     assert(x->pixels==y->pixels && x->ref->users==2 && a.texture_bytes==8);
@@ -37,6 +37,8 @@ static void shared_maps(void){
     assert(a.texture_bytes==8 && !memcmp(x->pixels,pixels,8));
     release_map(&a,x);
     assert(!a.texture_bytes);
+    a.texture_limit=8;
+    assert(!install_map(&a,x,data,false) && !a.texture_bytes);
     actor_free(&a);mz_free(png);
 }
 static bool count_pose(const char *path,uint64_t bytes,uint64_t stamp,void *data){

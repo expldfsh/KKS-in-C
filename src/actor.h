@@ -50,7 +50,7 @@ typedef enum {
 typedef struct {
     Bone *bones;
     Surface *surfaces;
-    size_t texture_bytes;
+    size_t texture_bytes,texture_limit;
     int nb,base,ns,slots,slot,missing,custom,conflicts,modifiers,ignored,shape_rows,edited,overlays,body_masks,cloth_maps,loose,cross_maps,nv,ni;
     int spring_roots,spring_edits,uv_edits,float_edits,reduced,reused,retries;
     V3 skin;

@@ -77,7 +77,7 @@ void release_map(Actor *a,Image *map){
     }
     *map=(Image){0};
 }
-bool install_map(Actor *a,Image *dst,Bytes data,bool mask){
+static bool install_layer(Actor *a,Image *dst,Bytes data,bool mask,bool portrait){
     for(int i=0;i<a->ns;i++)for(int k=0;k<MAP_COUNT;k++){
         Image *prior=surface_map(a->surfaces+i,k);
         ImageRef *ref=prior->ref;
@@ -90,7 +90,9 @@ bool install_map(Actor *a,Image *dst,Bytes data,bool mask){
         }
         return true;
     }
-    const size_t limit=192u<<20;
+    // Leave space for skin and eye overlays, which arrive after the outfit.
+    size_t limit=a->texture_limit;
+    if(!portrait)limit-=limit/8;
     size_t replaced=dst->ref && dst->ref->users>1?0:dst->size;
     if(replaced>a->texture_bytes)return false;
     size_t used=a->texture_bytes-replaced;
@@ -99,8 +101,8 @@ bool install_map(Actor *a,Image *dst,Bytes data,bool mask){
     if(!image_png(&img,data,true))return false;
     size_t original=img.size,budget=limit-used;
     if(original>budget && budget<(64u<<10)){free(img.pixels);return false;}
-    if(used>=(128u<<20) && budget>(4u<<20))budget=4u<<20;
-    else if(used>=(64u<<20) && budget>(16u<<20))budget=16u<<20;
+    if(!portrait && budget<limit/4)budget=SDL_min(budget,16u<<20);
+    if(!portrait && limit-used<limit/16)budget=SDL_min(budget,4u<<20);
     int w=img.w,h=img.h;
     if(!fit_rgba(&img,budget,mask) || !(img.ref=malloc(sizeof(*img.ref)))){
         free(img.pixels);return false;
@@ -110,6 +112,9 @@ bool install_map(Actor *a,Image *dst,Bytes data,bool mask){
     release_map(a,dst);
     a->texture_bytes+=img.size;
     *dst=img;return true;
+}
+bool install_map(Actor *a,Image *dst,Bytes data,bool mask){
+    return install_layer(a,dst,data,mask,false);
 }
 bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,int slot){
     bool color_set=false;
@@ -174,13 +179,13 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
 
 static void layer(Actor *a,Surface *s,Value store,Value map,int key,bool over){
     int id=integer(map_index(map,key),-1);
-    if(id<0 || a->texture_bytes>192u<<20)return;
+    if(id<0)return;
     char field_name[64];
     snprintf(field_name,sizeof(field_name),"_TextureID_%d",id);
     Value data=member(store,field_name);
     Image *image=over?&s->over:&s->under;
     if(!image->pixels && data.kind==BIN){
-        if(install_map(a,image,data.raw,false))a->overlays++;
+        if(install_layer(a,image,data.raw,false,true))a->overlays++;
         else a->ignored++;
     }
 }
