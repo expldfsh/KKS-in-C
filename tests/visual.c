@@ -1,7 +1,7 @@
 #include "render.h"
 #include "menu.h"
 #include "clip.h"
-#include "motion.h"
+#include "loader.h"
 #include <miniz.h>
 #include "batch.h"
 #include <SDL3/SDL_main.h>
@@ -42,6 +42,48 @@ static bool visible_frame(void *state,Actor *a){
     }
     free(pixels);return ok;
 }
+// Follow the same asynchronous initial request as a drop, including legacy cards.
+static int open_batch(const char *root,const char *dir,int limit,Render *r){
+    Gallery files={0};
+    Loader loader={0};
+    if(limit<1 || !gallery_batch(&files,dir))return 2;
+    int opened=0,blocked=0,failed=0,legacy=0,old_opened=0,total=0,alternate=0;
+    mz_ulong crc=0;
+    for(int i=0;i<files.count && total<limit;i++){
+        Source file=source_open(files.paths[i]);
+        Card card={0};
+        bool eligible=card_read(&card,file.bytes)==CHARACTER && integer(member(card.parameter,"sex"),-1)==1;
+        int initial=card.initial;
+        bool old=card.legacy;
+        if(eligible)crc=mz_crc32(crc,file.bytes.p,file.bytes.n);
+        card_free(&card);source_close(&file);
+        if(!eligible)continue;
+        total++;legacy+=old;
+        Candidate *c=NULL;
+        Uint64 start=SDL_GetTicks();
+        if(request(&loader,root,files.paths[i],-1,NULL)){
+            while(!(c=poll_result(&loader)) && busy(&loader) && SDL_GetTicks()-start<180000)SDL_Delay(2);
+        }
+        if(!c){failed++;break;}
+        bool visible=false;
+        if(c->error)blocked++;
+        else{
+            Motion m=motion_start(&c->actor);
+            play(&c->actor,&m,c->clips,1.f/60,false);
+            visible=visible_frame(r,&c->actor);
+            if(visible){opened++;old_opened+=old;alternate+=c->source.slot!=initial;}
+            else failed++;
+        }
+        printf("open=%d legacy=%d initial=%d slot=%d visible=%d missing=%d issue=%s\n",
+            i,old,initial,c->source.slot,visible,c->actor.missing,c->error?c->error:"-");
+        fflush(stdout);
+        candidate_free(c);
+    }
+    loader_cancel(&loader,true);gallery_free(&files);
+    printf("total=%d visible=%d blocked=%d failed=%d legacy=%d legacyVisible=%d alternate=%d sample=%08lx\n",
+        total,opened,blocked,failed,legacy,old_opened,alternate,crc);
+    return opened && !failed?0:1;
+}
 int main(int argc,char **argv){
     if(argc<5 && !(argc==2 && !strcmp(argv[1],"blocks")))return 2;
     Render r={0};
@@ -55,7 +97,8 @@ int main(int argc,char **argv){
     printf("driver: %s samples=%d\n",SDL_GetGPUDeviceDriver(r.gpu),1<<r.samples);
     if(argc==2){result=block_rows(&r)?0:1;goto done;}
     if(!strcmp(argv[1],"batch")){
-        result=batch(argv[2],argv[3],atoi(argv[4]),true,visible_frame,&r);
+        if(argc==6 && !strcmp(argv[5],"open"))result=open_batch(argv[2],argv[3],atoi(argv[4]),&r);
+        else result=batch(argv[2],argv[3],atoi(argv[4]),true,visible_frame,&r);
         goto done;
     }
     if(!strcmp(argv[2],"menu")){
@@ -127,7 +170,7 @@ int main(int argc,char **argv){
     }
     SDL_DestroySurface(s);
 done:
-    if(result)fprintf(stderr,"GPU check failed: %s %s\n",SDL_GetError(),a.report);
+    if(result && strcmp(argv[1],"batch"))fprintf(stderr,"GPU check failed: %s %s\n",SDL_GetError(),a.report);
     render_close(&r);SDL_Quit();
     clip_free(&c);actor_free(&a);catalog_free(&db);card_free(&card);source_close(&src);
     return result;
