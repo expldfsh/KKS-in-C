@@ -74,6 +74,33 @@ bool texture_read(Image *img,Unity *u,Object *obj) {
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
 
+// Downsample in place, including odd edges. Straight-alpha colours need
+// coverage weighting. For mask maps all four channels are independent.
+bool fit_rgba(Image *img,size_t bytes,bool mask){
+    if(!img->pixels || img->format!=4 || img->w<=0 || img->h<=0 || img->w>8192 || img->h>8192 ||
+       img->size!=(size_t)img->w*img->h*4 || bytes<4)return false;
+    if(img->size<=bytes)return true;
+    while(img->size>bytes){
+        int w=(img->w+1)/2,h=(img->h+1)/2;
+        for(int y=0;y<h;y++)for(int x=0;x<w;x++){
+            unsigned sum[3]={0},alpha=0,n=0,weight=0;
+            for(int j=2*y;j<2*y+2 && j<img->h;j++)for(int i=2*x;i<2*x+2 && i<img->w;i++){
+                const uint8_t *p=img->pixels+(j*img->w+i)*4;
+                unsigned k=mask?1:p[3];
+                for(int c=0;c<3;c++)sum[c]+=p[c]*k;
+                weight+=k;alpha+=p[3];n++;
+            }
+            uint8_t *d=img->pixels+(y*w+x)*4;
+            for(int c=0;c<3;c++)d[c]=(uint8_t)(weight?(sum[c]+weight/2)/weight:0);
+            d[3]=(uint8_t)((alpha+n/2)/n);
+        }
+        img->w=w;img->h=h;img->size=(size_t)w*h*4;
+    }
+    uint8_t *small=realloc(img->pixels,img->size);
+    if(!small)return false;
+    img->pixels=small;return true;
+}
+
 bool image_png(Image *img,Bytes png,bool flip){
     int w,h,n;
     if(!png.p || png.n>32u<<20 || png.n<24 || memcmp(png.p,"\211PNG\r\n\032\n",8))return false;

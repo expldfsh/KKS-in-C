@@ -1,6 +1,7 @@
 #pragma once
 #include "unity.h"
 typedef struct {int w,h,format;size_t size;uint8_t *pixels;} Image;
+bool fit_rgba(Image *img,size_t bytes,bool mask);
 bool image_png(Image *img,Bytes png,bool flip);
 void unpack_rgba(uint8_t *dst,const uint8_t *src,int format,size_t count);
 bool texture_read(Image *img,Unity *u,Object *obj);

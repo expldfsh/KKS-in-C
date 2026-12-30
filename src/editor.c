@@ -66,6 +66,23 @@ static bool property(Surface *s,Bytes key,Value value){
     else return false;
     return true;
 }
+// Preserve space for later layers on cards with many large overrides.
+static bool install_map(Actor *a,Image *dst,Bytes data,bool mask){
+    const size_t limit=192u<<20;
+    if(dst->size>a->texture_bytes)return false;
+    size_t used=a->texture_bytes-dst->size;
+    if(used>=limit)return false;
+    Image img={0};
+    if(!image_png(&img,data,true))return false;
+    size_t original=img.size,budget=limit-used;
+    if(original>budget && budget<(64u<<10)){free(img.pixels);return false;}
+    if(used>=(128u<<20) && budget>(4u<<20))budget=4u<<20;
+    else if(used>=(64u<<20) && budget>(16u<<20))budget=16u<<20;
+    if(!fit_rgba(&img,budget,mask)){free(img.pixels);return false;}
+    if(img.size<original)a->reduced++;
+    a->texture_bytes=used+img.size;
+    free(dst->pixels);*dst=img;return true;
+}
 bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,int slot){
     if(type==2 && integer(member(map_index(e->hair,slot),"ColorMatch"),0)){
         for(int i=0;i<a->ns-1;i++)if(a->surfaces[i].kind==HAIR){
@@ -111,14 +128,10 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
             if(scale || offset){a->uv_edits++;a->edited++;}
         }
         if(type<=3 && eq(key,"AlphaMask"))map=&s->under;
-        if(!map || id<0 || a->texture_bytes>192u<<20)continue;
+        if(!map || id<0)continue;
         Value encoded=map_index(e->images,id);
-        Image decoded={0};
-        if(encoded.kind==BIN && image_png(&decoded,encoded.raw,true)){
-            if(a->texture_bytes+decoded.size-map->size>192u<<20){free(decoded.pixels);a->ignored++;continue;}
-            a->texture_bytes=a->texture_bytes-map->size+decoded.size;
-            free(map->pixels);
-            *map=decoded;
+        if(encoded.kind==BIN){
+            if(!install_map(a,map,encoded.raw,map!=&s->tex)){a->ignored++;continue;}
             a->edited++;
             if(map==&s->tex)s->edited=true;
         }
@@ -133,9 +146,9 @@ static void layer(Actor *a,Surface *s,Value store,Value map,int key,bool over){
     snprintf(field_name,sizeof(field_name),"_TextureID_%d",id);
     Value data=member(store,field_name);
     Image *image=over?&s->over:&s->under;
-    if(!image->pixels && data.kind==BIN && image_png(image,data.raw,true)){
-        a->texture_bytes+=image->size;
-        a->overlays++;
+    if(!image->pixels && data.kind==BIN){
+        if(install_map(a,image,data.raw,false))a->overlays++;
+        else a->ignored++;
     }
 }
 void apply_overlays(Actor *a,Value plugins){
@@ -187,13 +200,7 @@ void clothes_overlays(Actor *a,Value plugins,int outfit){
         Value data=item(record,0);
         if(data.kind!=BIN || !data.raw.n)continue;
         Image *dest=s->kind==BODY?&s->mask:&s->over;
-        Image decoded={0};
-        if(a->texture_bytes>=192u<<20 || !image_png(&decoded,data.raw,true) ||
-           a->texture_bytes+decoded.size-dest->size>192u<<20){
-            free(decoded.pixels);a->ignored++;continue;
-        }
-        a->texture_bytes=a->texture_bytes-dest->size+decoded.size;
-        free(dest->pixels);*dest=decoded;
+        if(!install_map(a,dest,data.raw,s->kind==BODY)){a->ignored++;continue;}
         s->clothes_map=true;
         s->replace=s->kind==CLOTH && integer(item(record,1),0)==1;
         if(s->kind==BODY)a->body_masks++;

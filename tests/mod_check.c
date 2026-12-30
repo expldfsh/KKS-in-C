@@ -35,6 +35,14 @@ int main(int argc,char **argv) {
     assert(!memcmp(converted,(uint8_t[]){2,3,4,1,6,7,8,5},8));
     unpack_rgba(converted,pixels,14,2);
     assert(!memcmp(converted,(uint8_t[]){3,2,1,4,7,6,5,8},8));
+    for(int mask=0;mask<2;mask++){
+        Image odd={3,1,4,12,malloc(12)};
+        memcpy(odd.pixels,(uint8_t[]){255,0,0,255,0,0,255,0,5,6,7,255},12);
+        assert(fit_rgba(&odd,8,mask) && odd.w==2 && odd.h==1 && odd.size==8);
+        assert(odd.pixels[0]==(mask?128:255) && odd.pixels[2]==(mask?128:0) && odd.pixels[3]==128);
+        assert(odd.pixels[4]==5 && odd.pixels[7]==255 && !fit_rgba(&odd,0,mask));
+        free(odd.pixels);
+    }
     Package packs[]={
         {.guid="unit.test",.version="v1.11",.rank=1},
         {.guid="UNIT.test",.version="v1.2",.rank=3},

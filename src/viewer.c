@@ -661,17 +661,17 @@ static void command(Viewer *v,int id){
             "Mod 部件 %d，独立图 %d，跨包图 %d，重复 GUID %d\n"
             "体型映射 %d，ABMX %d，忽略 %d\n"
             "材质编辑 %d，皮肤叠图 %d，身体遮罩 %d，服装贴图 %d\n"
-            "动态链 %d，动态骨骼编辑 %d\n"
+            "动态链 %d，动态骨骼编辑 %d，缩小纹理 %d\n"
             "缺失或不支持 %d%s",
             "Outfit %d / %d, meshes %d, joints %d\n"
             "Mod parts %d, standalone maps %d, external maps %d, duplicate GUIDs %d\n"
             "Shape rows %d, ABMX %d, skipped %d\n"
             "Material edits %d, skin layers %d, body masks %d, clothing maps %d\n"
-            "Spring chains %d, dynamic edits %d\n"
+            "Spring chains %d, dynamic edits %d, reduced textures %d\n"
             "Missing or unsupported %d%s");
         snprintf(info,sizeof(info),format,a->slot+1,a->slots,a->ns,a->nb,a->custom,a->loose,a->cross_maps,
             a->conflicts,a->shape_rows,a->modifiers,a->ignored,a->edited,a->overlays,a->body_masks,
-            a->cloth_maps,a->spring_roots,a->spring_edits,a->missing,details);
+            a->cloth_maps,a->spring_roots,a->spring_edits,a->reduced,a->missing,details);
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION,UI(v,"部件信息","Part details"),info,v->window);
         break;
     }
