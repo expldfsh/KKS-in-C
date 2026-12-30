@@ -13,6 +13,7 @@ typedef struct {
     int failed_slot,failed_count;
     char failure[896];
     Motion motion,undo;
+    Vmd vmd;
     bool can_undo;
     Camera camera;
     char *root,*waiting,*settings;
@@ -33,6 +34,7 @@ static void status(Viewer *v,const char *text){
     if(!v->active && !v->gallery.dir)welcome(&v->render,v->root!=NULL,text,v->preview);
 }
 static float duration(Viewer *v){
+    if(v->motion.external)return v->motion.external->duration;
     if(!v->active || v->motion.current>=NATIVE_CLIPS)return 0;
     return v->active->clips[v->motion.current].duration;
 }
@@ -45,7 +47,7 @@ static void hint(Viewer *v){
         char s[256];
         snprintf(s,sizeof(s),"装扮 %d / %d   ·   %s   ·   %s   ·   右键菜单",
             a->slot+1,a->slots,v->active->source.outfit?"临时试穿":v->motion.paused?"静态姿势":
-            v->motion.current<NATIVE_CLIPS && v->active->clips[v->motion.current].tracks?(v->motion.automatic?"自然待机":"原生动作"):"备用待机",
+            v->motion.external?"VMD 上身预览":v->motion.current<NATIVE_CLIPS && v->active->clips[v->motion.current].tracks?(v->motion.automatic?"自然待机":"原生动作"):"备用待机",
             a->missing?"部分部件缺失":"近似还原");
         status(v,s);
     }
@@ -96,6 +98,20 @@ static void drop(Viewer *v,const char *path){
     SDL_PathInfo info;
     if(SDL_GetPathInfo(path,&info) && info.type==SDL_PATHTYPE_DIRECTORY){select_root(v,path,true);return;}
     size_t n=strlen(path);
+    if(n>=4 && !SDL_strcasecmp(path+n-4,".vmd")){
+        if(!v->active){status(v,"请先打开角色卡，再载入 VMD");return;}
+        Source src=source_open(path);
+        if(vmd_load(&v->vmd,&v->active->actor,src.bytes)){
+            v->can_undo=false;
+            Motion *m=&v->motion;
+            choose_clip(m,0,false);
+            seek_motion(&v->active->actor,m,0);
+            m->external=&v->vmd;m->paused=false;
+            status(v,"VMD 上身旋转预览   ·   T 时间轴   ·   未应用下肢、相机和表情");
+        }else status(v,"VMD 格式有误或没有可映射的上身轨道，已保留原动作");
+        source_close(&src);
+        return;
+    }
     if(n>=7 && !SDL_strcasecmp(path+n-7,".kkpose")){
         if(!v->active){status(v,"请先打开角色卡，再载入姿势");return;}
         Source src=source_open(path);
@@ -146,6 +162,7 @@ static void swap(Viewer *v){
     bool same=v->active && !strcmp(c->source.card,v->active->source.card) &&
         !strcmp(c->source.root,v->active->source.root);
     if(!same){
+        vmd_free(&v->vmd);
         v->can_undo=v->timeline=v->seeking=false;
         v->motion=motion_start(&c->actor);
         if(!v->keep)camera_fit(&v->camera,&c->actor,v->w,v->h);
@@ -324,7 +341,7 @@ static bool gallery_event(Viewer *v,SDL_Event *e){
     return true;
 }
 enum { FOLDER=1,OPEN_CARD,OPEN_OUTFIT,UNDO,PAUSE,BLINK,GAZE,PHYSICS,POSE,RESET_POSE,RESET_CAMERA,
-    BACKGROUND,BRIGHTER,DIMMER,WIDER,NARROWER,KEEP,REPORT,RETRY,QUIT_APP,NATURAL,SLOW,REGULAR,FAST,STEP,CARDS,OUTFITS,FAILED,RELOAD,PHOTO,ALPHA_PHOTO,POSE_OPEN,POSE_WRITE,POSE_UNDO,TIMELINE,UNLOCK=44,CLIP=50,SLOT=100,FAILED_SLOT=1200 };
+    BACKGROUND,BRIGHTER,DIMMER,WIDER,NARROWER,KEEP,REPORT,RETRY,QUIT_APP,NATURAL,SLOW,REGULAR,FAST,STEP,CARDS,OUTFITS,FAILED,RELOAD,PHOTO,ALPHA_PHOTO,POSE_OPEN,POSE_WRITE,POSE_UNDO,TIMELINE,VMD_OPEN,UNLOCK=44,CLIP=50,SLOT=100,FAILED_SLOT=1200 };
 static void option(HMENU menu,int id,const wchar_t *label,bool checked){
     AppendMenuW(menu,MF_STRING|(checked?MF_CHECKED:0),id,label);
 }
@@ -361,11 +378,12 @@ static void menu(Viewer *v){
         const wchar_t *names[]={L"站姿 01",L"日常 00",L"日常长循环",L"站姿 02",L"程序待机"};
         option(clips,NATURAL,L"自然待机",m->automatic);
         for(int i=0;i<=NATIVE_CLIPS;i++)if(i==NATIVE_CLIPS || v->active->clips[i].tracks)
-            option(clips,CLIP+i,names[i],!m->automatic && m->current==i);
+            option(clips,CLIP+i,names[i],!m->automatic && !m->external && m->current==i);
         AppendMenuW(clips,MF_SEPARATOR,0,NULL);
         option(clips,SLOW,L"半速",m->speed==.5f);
         option(clips,REGULAR,L"原速",m->speed==1);
         option(clips,FAST,L"加速 1.5×",m->speed==1.5f);
+        option(clips,VMD_OPEN,L"打开 VMD 上身动作…",m->external!=NULL);
         if(duration(v)>0)option(clips,TIMELINE,L"时间轴与区间循环     T",v->timeline);
         option(clips,STEP,L"下一帧     →",false);
         option(clips,PAUSE,L"静态姿势     空格",m->paused);
@@ -380,7 +398,7 @@ static void menu(Viewer *v){
         option(pose,RESET_POSE,L"释放所有关节",false);
         if(v->can_undo)option(pose,POSE_UNDO,L"撤销摆姿     Ctrl+Z",false);
         AppendMenuW(pose,MF_SEPARATOR,0,NULL);
-        option(pose,POSE_WRITE,L"保存姿势…",false);
+        if(!m->external)option(pose,POSE_WRITE,L"保存姿势…",false);
         option(pose,POSE_OPEN,L"载入姿势…",false);
         AppendMenuW(menu,MF_POPUP,(UINT_PTR)pose,L"互动与摆姿");
         option(camera,RESET_CAMERA,L"恢复构图",false);
@@ -419,6 +437,11 @@ static void menu(Viewer *v){
     case UNDO:dress(v,v->active->actor.slot);break;
     case NATURAL:choose_clip(m,0,true);hint(v);break;
     case SLOW:case REGULAR:case FAST:m->speed=id==SLOW?.5f:id==FAST?1.5f:1;break;
+    case VMD_OPEN:{
+        static const SDL_DialogFileFilter filter={"VMD","vmd"};
+        SDL_ShowOpenFileDialog(chosen,NULL,v->window,&filter,1,NULL,false);
+        break;
+    }
     case TIMELINE:v->timeline=!v->timeline;hint(v);break;
     case STEP:seek_motion(&v->active->actor,m,m->time+1.f/30);hint(v);break;
     case PAUSE:m->paused=!m->paused;hint(v);break;
@@ -565,6 +588,7 @@ static bool frame(Viewer *v,float dt){
 }
 static void shutdown_viewer(Viewer *v){
     loader_cancel(&v->loader,true);
+    vmd_free(&v->vmd);
     gallery_free(&v->gallery);
     candidate_free(v->active);
     clear_failure(v);

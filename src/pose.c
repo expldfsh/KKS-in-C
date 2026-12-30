@@ -14,6 +14,7 @@ typedef struct {
 _Static_assert(sizeof(StoredPose)==164,"Unexpected pose layout");
 
 bool pose_save(const char *path,const Actor *a,const Motion *m){
+    if(m->external)return false;
     StoredPose p={"KKSCPS1",m->current,m->time,m->blink};
     V3 root=position(a,0);
     for(int i=0;i<5;i++){
@@ -36,7 +37,7 @@ bool pose_read(Bytes bytes,const Actor *a,const Clip *clips,Motion *m){
        p.clip>NATIVE_CLIPS || (p.clip<NATIVE_CLIPS && !clips[p.clip].tracks) ||
        !(p.time>=0 && p.time<604800) || p.blink>1)return false;
     Motion next=*m;
-    next.loop_start=next.loop_end=0;
+    next.external=NULL;next.loop_start=next.loop_end=0;
     next.paused=next.pose=true;next.automatic=false;next.transition=0;
     next.time=p.time;next.current=p.clip;next.blink=p.blink!=0;
     next.gaze=next.look=next.pull=ZERO;next.strand=-1;

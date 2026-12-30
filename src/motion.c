@@ -180,8 +180,9 @@ static void tick(Actor *a,Motion *m,const Clip *clip,const Clip *prior,float dt)
         sample(a,prior,m->previous_time);
         for(int i=0;i<a->base;i++)a->bones[i].previous=a->bones[i].pose;
     }
-    sample(a,clip,m->time);
+    sample(a,clip,m->external?0:m->time);
     if(!clip || !clip->tracks)relaxed(a,m);
+    if(m->external)vmd_apply(m->external,a,m->time);
     if(m->transition>0){
         if(!m->paused)m->transition=fmaxf(0,m->transition-dt/.75f);
         float x=m->transition*m->transition*(3-2*m->transition);
@@ -231,6 +232,7 @@ void seek_motion(Actor *a,Motion *m,float time){
 }
 void choose_clip(Motion *m,int next,bool automatic){
     m->loop_start=m->loop_end=0;
+    if(m->external){m->external=NULL;m->current=NATIVE_CLIPS;m->time=0;}
     m->automatic=automatic;
     m->paused=false;
     if(m->current==next)return;

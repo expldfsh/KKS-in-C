@@ -1,5 +1,6 @@
 #pragma once
 #include "clip.h"
+#include "vmd.h"
 
 typedef struct {
     int top,mid,end;
@@ -9,6 +10,7 @@ typedef struct {
 } Grip;
 typedef struct {
     Grip grip[5];
+    const Vmd *external;
     V3 gaze,look,pull;
     int strand;
     int head,neck;

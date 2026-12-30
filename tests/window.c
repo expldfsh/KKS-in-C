@@ -118,6 +118,19 @@ int main(int argc,char **argv){
         assert(!pose_read((Bytes){(void*)"bad",3},a,v.active->clips,&v.motion));
         SDL_free(path);puts("pose five locks, restore and undo OK");
     }
+    if(argc>9){
+        push_file(argv[8]);wait_load(&v);
+        assert(v.motion.external && duration(&v)>0);
+        float seconds=duration(&v);
+        push_file(argv[9]);wait_load(&v);
+        assert(v.motion.external && duration(&v)==seconds);
+        for(int i=0;i<60;i++)assert(frame(&v,1.f/60));
+        char *capture=NULL;SDL_asprintf(&capture,"%s-vmd.png",argv[7]);
+        assert(photograph(&v.render,a,v.camera,420,450,false,capture));
+        SDL_free(capture);
+        choose_clip(&v.motion,0,true);assert(!v.motion.external);
+        puts("VMD drop, reject camera, return to idle OK");
+    }
     key.key.key=SDLK_T;event(&v,&key);
     assert(v.timeline);
     SDL_Event down={.type=SDL_EVENT_MOUSE_BUTTON_DOWN};down.button.button=SDL_BUTTON_LEFT;
