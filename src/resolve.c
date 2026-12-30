@@ -123,6 +123,13 @@ bool csv_match(Bytes csv,int cat,int id,Part *out) {
 done:
     free(text);return ok;
 }
+// An explicit pair of zero tokens in a matched optional map row means
+// no texture. Empty fields on an unresolved package are still errors.
+bool empty_face_map(const Part *p){
+    int cat=p->category;
+    return (cat==404 || cat==407 || (cat>=409 && cat<=411) || cat==414) &&
+           !strcmp(p->ab,"0") && !strcmp(p->name,"0");
+}
 bool mounted_png(Mounted *m,Image *image,const char *bundle,const char *name){
     // Loose texture overrides are stored in a directory named after the bundle stem.
     if(!m->archive.file.file || image->pixels || !safe_path(bundle) || !safe_path(name))return false;
@@ -169,7 +176,7 @@ bool mount_part(Mounted *m,const ModIndex *index,const Reference *ref){
         if(found)break;
     }
     m->issue="未匹配列表行";
-    if(!found)return false;
+    if(!found || empty_face_map(&m->part))return false;
     m->issue="包内无此资源";
     char path[256];
     snprintf(path,sizeof(path),"abdata/%s",m->part.ab);

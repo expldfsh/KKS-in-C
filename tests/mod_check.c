@@ -82,6 +82,11 @@ int main(int argc,char **argv) {
     const char gradient[]="409\n0\nx\nID,MainAB,ColorMaskAB,ColorMaskTex\n1,0,iris.unity3d,gradient\n";
     assert(csv_match((Bytes){(void*)gradient,sizeof(gradient)-1},409,1,&part));
     assert(!strcmp(part.ab,"iris.unity3d") && !strcmp(part.name,"gradient"));
+    assert(!empty_face_map(&part) && !empty_face_map(&(Part){0}));
+    const char blank[]="409\n0\nx\nID,ColorMaskTexAB,ColorMaskTex\n2,0,0\n3,0,missing\n";
+    assert(csv_match((Bytes){(void*)blank,sizeof(blank)-1},409,2,&part) && empty_face_map(&part));
+    assert(csv_match((Bytes){(void*)blank,sizeof(blank)-1},409,3,&part) && !empty_face_map(&part));
+    assert(!empty_face_map(&(Part){.category=408,.ab="0",.name="0"}));
     Unity other={0};
     void *allocation=NULL;
     assert(!bundle_resource(&other,&allocation,NULL,".", "a/../foo.unity3d"));

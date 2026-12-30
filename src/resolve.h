@@ -13,6 +13,7 @@ typedef struct {
 bool redirects_read(Redirects *r,Value info);
 const Reference *redirect(const Redirects *r,int cat,int id,int outfit,int accessory);
 bool csv_match(Bytes csv,int cat,int id,Part *out);
+bool empty_face_map(const Part *p);
 typedef struct {
     Unity unity;
     void *data;

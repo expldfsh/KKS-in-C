@@ -148,6 +148,7 @@ static void face_texture(Build *ctx,Image *out,int cat,int id,bool shadow){
     if(ref){
         Mounted m;
         bool packed=mount_part(&m,&ctx->index,ref);
+        if(empty_face_map(&m.part)){unmount_part(&m);return;}
         const char *name=shadow?m.part.eye_shadow:m.part.name;
         if(*name && strcmp(name,"0")){
             if(mounted_png(&m,out,m.part.ab,name))ctx->a->loose++;
