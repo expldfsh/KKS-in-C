@@ -21,6 +21,9 @@ cbuffer Material : register(b0,space3) {
 };
 // Card exports can contain RGB tangent normals or an AG pair with a
 // replicated green channel. Only RGB passes through the export gamma curve.
+float3 linearColor(float3 encoded){
+    return lerp(encoded/12.92,pow((encoded+.055)/1.055,2.4),step(.04045,encoded));
+}
 float2 slopes(float4 p,float encoding){
     if(encoding==2)return float2(p.a,p.g)*2-1;
     if(encoding==3)return float2(p.a,pow(abs(p.g),2.2))*2-1;
@@ -56,6 +59,10 @@ float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
     if(kind!=6 && any(texST!=float4(1,1,0,0)))baseUV=frac(baseUV);
     if(any(maskST!=float4(1,1,0,0)))maskUV=frac(maskUV);
     float4 t=baseMap.Sample(tex,baseUV);
+    // Replacement color atlases arrive as sRGB PNG. Do not transfer
+    // alpha, UV controls, normal channels or the numeric dye masks.
+    if(style.w>0 && (kind==2 || kind==3 || kind==4 || kind==7 || kind==8))
+        t.rgb=linearColor(t.rgb);
     float4 m=maskMap.Sample(maskSampler,maskUV);
     bool blendAlpha=style.x==2 || style.x==3;
     bool opaque=style.x==4;
@@ -98,15 +105,16 @@ float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
         albedo*=lerp(1,float3(.5,.31,.32),crease*lips);
         if(trim.w>0)albedo=lerp(albedo,trim.rgb,m.a);
         tone=lerp(float3(.93,.83,.85),1,smoothstep(-.65,-.05,light));
-    }else if(kind==2){
-        if(trim.w>0)clip(m.a-.38);
-        albedo=lerp(color.rgb,secondary.rgb,.46);
+    }else if(kind==2 || style.x==1){
+        if(kind==2 && trim.w>0)clip(m.a-.38);
+        albedo=kind==2 && !style.w?lerp(color.rgb,secondary.rgb,.46):color.rgb;
         if(secondary.w>0){
             if(!blendAlpha && !opaque)clip(t.a-properties.x);
             albedo*=t.rgb;
         }
         tone=lerp(float3(.69,.64,.72),1,shade);
-        albedo+=.12*pow(saturate(dot(n,normalize(float3(0,.36,.93)))),16);
+        float glossBand=dot(n,normalize(float3(.12,.38,.92)));
+        albedo+=lerp(.11,.045,style.w)*pow(saturate(glossBand),24);
     }else if(kind==3 || kind==8){
         if(kind==3 && layers.y<0){
             clip(over.a-properties.x);
@@ -121,7 +129,7 @@ float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
         tone=1;
     }else if(kind==4 || kind==7){
         clip(t.a-.42);
-        albedo*=max(t.rgb,.3);
+        albedo*=max(t.rgb,.08);
         tone=1;
     }else if(kind==6){
         float2 q=baseUV-.5;
