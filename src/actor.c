@@ -119,7 +119,7 @@ typedef struct {
     Mounted *mount;
     const char *part_guid;
     Redirects redirects,trial;
-    int accessory,clothing,hair;
+    int accessory,clothing,hair,filtered;
     Editor editor,trial_editor;
     bool override;
     SDL_AtomicInt *serial;
@@ -263,12 +263,13 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
     s->lens=kind==ACCESSORY && SDL_strcasestr(j->name,"glasses_lends");
     bool decal=kind==ACCESSORY && !s->edited && !s->lens &&
         !s->tex.pixels && (m.ni<=12 || !SDL_strcasecmp(s->name,"O_nosetama"));
+    if(!show || s->opacity<=0)ctx->filtered++;
     if(!show || decal || s->opacity<=0 || (style==NOSE && !s->tex.pixels)){
         a->texture_bytes-=s->tex.size+s->mask.size+s->under.size;
         free(s->under.pixels);
         free(s->tex.pixels);free(s->mask.pixels);
         mesh_free(&s->mesh);a->ns--;
-        if(decal)missing(a,part?part->category:0,part?part->id:0,ctx->part_guid,"缺失贴花纹理");
+        if(decal && show && s->opacity>0)missing(a,part?part->category:0,part?part->id:0,ctx->part_guid,"缺失贴花纹理");
         return true;
     }
     mark_weights(a,&m);
@@ -376,7 +377,7 @@ static bool piece(Build *ctx,int cat,int id,int style,int parent,Value spec) {
     if(cancelled(ctx))return false;
     bool trial=ctx->override && (style==CLOTH || style==ACCESSORY);
     const Reference *ref=redirect(trial?&ctx->trial:&ctx->redirects,cat,id,trial?-1:ctx->a->slot,ctx->accessory);
-    int previous_missing=ctx->a->missing;
+    int previous_missing=ctx->a->missing,filtered=ctx->filtered;
     if(ref){
         Mounted m;
         bool ok=mount_part(&m,&ctx->index,ref);
@@ -385,7 +386,7 @@ static bool piece(Build *ctx,int cat,int id,int style,int parent,Value spec) {
         ctx->mount=&m;ctx->part_guid=ref->guid;
         int count=ok?attach(ctx,&m.unity,m.part.name,style,parent,spec,&m.part):0;
         ctx->mount=NULL;ctx->part_guid=NULL;
-        if(!count && previous_missing==ctx->a->missing)missing(ctx->a,cat,ref->slot,ref->guid,m.issue);
+        if(!count && ctx->filtered==filtered && previous_missing==ctx->a->missing)missing(ctx->a,cat,ref->slot,ref->guid,m.issue);
         unmount_part(&m);
         if(count){ctx->a->custom++;return true;}
         return false;
@@ -405,7 +406,7 @@ static bool piece(Build *ctx,int cat,int id,int style,int parent,Value spec) {
         if(count)return true;
         if(ctx->a->nb!=joints || ctx->a->missing!=previous_missing)break;
     }
-    if(previous_missing==ctx->a->missing)missing(ctx->a,cat,id,NULL,part?"原版资源或网格不可读":"无原版列表行");
+    if(ctx->filtered==filtered && previous_missing==ctx->a->missing)missing(ctx->a,cat,id,NULL,part?"原版资源或网格不可读":"无原版列表行");
     return false;
 }
 static bool build_actor(Build *job,Outfit *override){
