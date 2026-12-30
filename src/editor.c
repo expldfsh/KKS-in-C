@@ -19,6 +19,7 @@ Editor editor_read(Value plugins,int outfit){
     int version=integer(item(editor,0),-1);
     if(version==0 || version==1){
         e.images=embedded(member(fields,"TextureDictionary"));
+        e.shaders=embedded(member(fields,"MaterialShaderList"));
         e.textures=embedded(member(fields,"MaterialTexturePropertyList"));
         e.floats=embedded(member(fields,"MaterialFloatPropertyList"));
         e.colors=embedded(member(fields,"MaterialColorPropertyList"));
@@ -47,6 +48,14 @@ static bool pair(Value v,float *x,float *y){
     *x=(float)a.number;*y=(float)b.number;
     return true;
 }
+ShaderKind shader_kind(Bytes name){
+    if(!name.p || !name.n)return SHADER_BASE;
+    if(eq(name,"IBL_Shader_alpha"))return SHADER_IBL_ALPHA;
+    if(eq(name,"Shader Forge/main_alpha") || eq(name,"Shader Forge/main_item_studio_alpha"))return SHADER_ALPHA;
+    if(eq(name,"Shader Forge/main_opaque"))return SHADER_OPAQUE;
+    if(eq(name,"Shader Forge/main_hair_front") || eq(name,"Shader Forge/main_hair"))return SHADER_HAIR;
+    return SHADER_OTHER;
+}
 static bool property(Surface *s,Bytes key,Value value){
     float x;
     if(value.kind==NUMBER)x=(float)value.number;
@@ -58,6 +67,8 @@ static bool property(Surface *s,Bytes key,Value value){
     }
     if(!isfinite(x))return false;
     if(eq(key,"Glossiness"))s->gloss=clampf(x,0,1);
+    else if(eq(key,"Metallic"))s->metallic=clampf(x,0,1);
+    else if(eq(key,"NormalScale"))s->normal_scale=clampf(x,0,4);
     else if(eq(key,"rimV"))s->rim=clampf(x*.07f,0,.24f);
     else if(eq(key,"LineWidthS"))s->outline=clampf(x,0,3);
     else if(eq(key,"Cutoff"))s->cutoff=clampf(x,0,1);
@@ -131,6 +142,15 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
             a->edited++;return false;
         }
     }
+    if(s->kind==CLOTH || s->kind==ACCESSORY || s->kind==HAIR){
+        list=e->shaders;
+        for(int i=0;list.raw.n && i<4096;i++){
+            Value row=unpack(&list.raw);
+            if(!matches(row,type,slot,e->standalone?-1:a->slot) || !same(member(row,"MaterialName").raw,material))continue;
+            Value name=member(row,"ShaderName");
+            if(name.kind==TEXT)s->shader=shader_kind(name.raw);
+        }
+    }
     list=e->colors;
     for(int i=0;list.raw.n && i<4096;i++){
         Value row=unpack(&list.raw);
@@ -138,7 +158,11 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
         Bytes key=member(row,"Property").raw;
         int channel=eq(key,"Color")?0:eq(key,"Color2")?1:eq(key,"Color3")?2:-1;
         if(channel>=0){
-            if(channel==0)color_set=true;
+            if(channel==0){
+                color_set=true;
+                Value alpha=item(member(row,"Value"),3);
+                if(blended(s) && alpha.kind==NUMBER)s->opacity=clampf((float)alpha.number,0,1);
+            }
             s->colors[channel]=vector(member(row,"Value"),s->colors[channel]);
             a->edited++;
         }

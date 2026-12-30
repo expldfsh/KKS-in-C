@@ -27,7 +27,7 @@ static int actor_test(const char *root,const char *path,int slot,const char *tri
             if(img->ref)printf("map=%d/%d source=%dx%d actual=%dx%d users=%d\n",
                 i,k,img->ref->w,img->ref->h,img->w,img->h,img->ref->users);
         }
-        printf("%dx%d fmt%d mask%d ",s.tex.w,s.tex.h,s.tex.format,s.mask.format);
+        printf("%dx%d fmt%d mask%d shader=%d ",s.tex.w,s.tex.h,s.tex.format,s.mask.format,s.shader);
         printf("%s [%0.3f %.3f %.3f] [%.3f %.3f %.3f]\n",s.name,low.x,low.y,low.z,high.x,high.y,high.z);
         free(palette);
     }

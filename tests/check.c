@@ -315,6 +315,11 @@ int main(int argc, char **argv) {
     Mat skin[2]={identity(),transform((TRS){ZERO,axis(v(0,0,1),PI/2),ONE})};
     assert(len(sub(deform(&vertex,skin),v(.25f,.75f,0)))<1e-5f);
     data_test();shared_maps();
+    const char *ibl="IBL_Shader_alpha";
+    Surface sheer={.opacity=1,.shader=shader_kind((Bytes){(const uint8_t*)ibl,strlen(ibl)})};
+    assert(sheer.shader==SHADER_IBL_ALPHA && blended(&sheer));
+    sheer.shader=shader_kind((Bytes){(const uint8_t*)ibl,strlen(ibl)-1});
+    assert(sheer.shader==SHADER_OTHER && !blended(&sheer));
     TRS bone = {v(1,2,3), axis(v(0,1,0), PI/2), v(1,2,1)};
     Mat world = transform(bone);
     V3 p = point(world,v(1,1,0));

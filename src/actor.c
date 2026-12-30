@@ -230,7 +230,7 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
     a->surfaces=surfaces;
     Surface *s=surfaces+a->ns++;
     *s=(Surface){.kind=style,.mesh=m,.uv={1,1,0,0},.mask_uv={1,1,0,0},
-        .cutoff=style==HAIR?.4f:.48f,.opacity=1,.rim=.07f,.outline=1,.accessory=ctx->accessory,.category=part?part->category:0};
+        .cutoff=style==HAIR?.4f:.48f,.opacity=1,.normal_scale=1,.rim=.07f,.outline=1,.accessory=ctx->accessory,.category=part?part->category:0};
     strcpy(s->name,j->name);
     Unity *owner;
     Object *mat=linked_object(ctx->mount,u,reference,&owner);
@@ -255,6 +255,8 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
     }
     if(style==IRIS)s->uv=iris_uv(s->tex,spec);
     Bytes material_name=object_name(owner,mat);
+    // The base body material is assigned at runtime in the game.
+    if(style==BODY && !material_name.n)material_name=(Bytes){(const uint8_t*)"cf_m_body",9};
     int type=kind==ACCESSORY?2:kind==CLOTH?1:kind==HAIR?3:4;
     int slot=type==2?ctx->accessory:type==1?ctx->clothing:type==3?ctx->hair:0;
     Editor *active_editor=ctx->override && type<=2?&ctx->trial_editor:&ctx->editor;

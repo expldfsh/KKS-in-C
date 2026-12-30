@@ -8,7 +8,7 @@ Texture2D overMap:register(t3,space2);
 SamplerState overSampler:register(s3,space2);
 cbuffer Material : register(b0,space3) {
     float4 color,secondary,trim;
-    float4 camera,layers,texST,maskST,properties;
+    float4 camera,layers,texST,maskST,properties,style;
 };
 float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOORD1,
             float3 bind:TEXCOORD2,float3 world:TEXCOORD3):SV_Target {
@@ -19,6 +19,13 @@ float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
     if(any(maskST!=float4(1,1,0,0)))maskUV=frac(maskUV);
     float4 t=baseMap.Sample(tex,baseUV);
     float4 m=maskMap.Sample(maskSampler,maskUV);
+    bool blendAlpha=style.x==2 || style.x==3;
+    bool opaque=style.x==4;
+    float alpha=properties.y;
+    if(blendAlpha){
+        alpha*=t.a;
+        clip(alpha-.003);
+    }
     float3 albedo=color.rgb;
     float4 under=underMap.Sample(underSampler,uv);
     float4 over=overMap.Sample(overSampler,uv);
@@ -53,7 +60,10 @@ float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
     }else if(kind==2){
         if(trim.w>0)clip(m.a-.38);
         albedo=lerp(color.rgb,secondary.rgb,.46);
-        if(secondary.w>0){clip(t.a-properties.x);albedo*=t.rgb;}
+        if(secondary.w>0){
+            if(!blendAlpha && !opaque)clip(t.a-properties.x);
+            albedo*=t.rgb;
+        }
         tone=lerp(float3(.69,.64,.72),1,shade);
         albedo+=.12*pow(saturate(dot(n,normalize(float3(0,.36,.93)))),16);
     }else if(kind==3 || kind==8){
@@ -61,7 +71,7 @@ float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
             clip(over.a-properties.x);
             albedo=over.rgb;
         }else{
-            clip(t.a-properties.x);
+            if(!blendAlpha && !opaque)clip(t.a-properties.x);
             if(trim.w>0)albedo=lerp(1,color.rgb,m.r)*lerp(1,secondary.rgb,m.g)*lerp(1,trim.rgb,m.b);
             albedo*=t.rgb;
         }
@@ -84,10 +94,18 @@ float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
     albedo=lerp(albedo,over.rgb,saturate(layers.y)*over.a);
     float rim=properties.w*(1-facing)*(kind<=3);
     float spec=properties.z*pow(saturate(dot(n,normalize(eye+float3(-.45,.65,.66)))),32)*.22;
+    if(style.x==3){
+        // Sheer fabrics reflect more at grazing angles. Use the map's
+        // continuous coverage instead of the opaque garment threshold.
+        float fresnel=pow(1-facing,3);
+        float sheen=pow(saturate(dot(n,normalize(eye+float3(-.45,.65,.66)))),12+properties.z*48);
+        spec+=sheen*properties.z*(.08+.22*style.y);
+        alpha=lerp(alpha,1,fresnel*.45);
+    }
     float3 lit=(albedo*tone+rim+spec)*camera.w;
     if(layers.w>0 && (kind<=3 || kind==8)){
         float edge=1-smoothstep(.015,max(.016,.23*layers.w),facing);
         lit=lerp(lit,float3(.10,.08,.13),.75*edge);
     }
-    return float4(saturate(lit),properties.y);
+    return float4(saturate(lit),alpha);
 }

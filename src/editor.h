@@ -1,7 +1,8 @@
 #pragma once
 #include "actor.h"
 
-typedef struct {Value images,textures,colors,floats,renderers,hair,dynamics;bool standalone;} Editor;
+typedef struct {Value images,textures,shaders,colors,floats,renderers,hair,dynamics;bool standalone;} Editor;
+ShaderKind shader_kind(Bytes name);
 void release_map(Actor *a,Image *map);
 bool install_map(Actor *a,Image *dst,Bytes data,bool mask);
 void clothes_overlays(Actor *a,Value plugins,int outfit);

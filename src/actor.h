@@ -4,6 +4,7 @@
 #include "texture.h"
 #include <SDL3/SDL_atomic.h>
 
+typedef enum { SHADER_BASE, SHADER_HAIR, SHADER_ALPHA, SHADER_IBL_ALPHA, SHADER_OPAQUE, SHADER_OTHER } ShaderKind;
 enum { BODY, FACE, HAIR, CLOTH, EYELINE, WHITE, IRIS, BROW, ACCESSORY, NOSE };
 typedef struct {
     float damping,elasticity,stiffness,inertia,weight,radius;
@@ -30,12 +31,16 @@ typedef struct {
     Mesh mesh;
     V3 colors[3];
     V4 uv,mask_uv;
-    float cutoff,opacity,gloss,rim,outline,crown;
+    ShaderKind shader;
+    float cutoff,opacity,gloss,rim,outline,crown,metallic,normal_scale;
     Image tex,mask,under,over;
     bool edited,lens,hidden,clothes_map,replace;
     int accessory,category;
 } Surface;
 
+static inline bool blended(const Surface *s){
+    return s->lens || s->opacity<1 || s->shader==SHADER_ALPHA || s->shader==SHADER_IBL_ALPHA;
+}
 enum { MAP_MAIN,MAP_MASK,MAP_UNDER,MAP_OVER,MAP_COUNT };
 static inline Image *surface_map(Surface *s,int k){
     Image *maps[]={&s->tex,&s->mask,&s->under,&s->over};
