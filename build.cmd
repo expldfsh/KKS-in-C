@@ -19,6 +19,7 @@ cmake --build build %REBUILD% || exit /b 1
 ctest --test-dir build --output-on-failure || exit /b 1
 if /i "%1"=="dist" (
   cmake --install build --prefix dist || exit /b 1
+  cmake -Droot="%CD%\dist" -P cmake/portable.cmake || exit /b 1
 
 )
 exit /b %errorlevel%
