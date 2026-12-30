@@ -31,7 +31,9 @@ float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
     float shade=smoothstep(-.1,.02,light);
     float3 tone=lerp(float3(.79,.73,.81),float3(1,.99,.98),shade);
     if(kind==0){
-        // Neutral lining under outer garments until all body masks are resolved.
+        // KCOX BodyMask in the dressed state. Keep the neutral lining on
+        // uncovered body fragments even when a card has a partial mask.
+        if(trim.w>0)clip(m.r-.5);
         if(bind.y>-.243 && bind.y<.235 && abs(bind.x)<.155)albedo=float3(.18,.19,.23);
     }else if(kind==1){
         albedo*=lerp(1,t.rgb,.65);
@@ -50,9 +52,14 @@ float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
         tone=lerp(float3(.69,.64,.72),1,shade);
         albedo+=.12*pow(saturate(dot(n,normalize(float3(0,.36,.93)))),16);
     }else if(kind==3 || kind==8){
+        if(kind==3 && layers.y<0){
+            clip(over.a-.48);
+            albedo=over.rgb;
+        }else{
         clip(t.a-.48);
         if(trim.w>0)albedo=lerp(1,color.rgb,m.r)*lerp(1,secondary.rgb,m.g)*lerp(1,trim.rgb,m.b);
         albedo*=t.rgb;
+        }
     }else if(kind==4 || kind==7){
         clip(t.a-.42);
         albedo*=max(t.rgb,.3);
@@ -67,7 +74,7 @@ float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
         tone=1;
     }else if(kind==5)tone=1;
     if(kind!=0 || bind.y<-.243 || bind.y>.235 || abs(bind.x)>.155)
-        albedo=lerp(albedo,over.rgb,layers.y*over.a);
+        albedo=lerp(albedo,over.rgb,saturate(layers.y)*over.a);
     float rim=.07*(1-facing)*(kind<=3);
     float3 lit=(albedo*tone+rim)*camera.w;
     if(layers.w>0 && (kind<=3 || kind==8)){

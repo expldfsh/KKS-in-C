@@ -349,6 +349,7 @@ static bool build_actor(Build *job,Outfit *override){
         ctx.accessory=(int)i;
         piece(&ctx,cat,integer(member(spec,"id"),-1),ACCESSORY,parent,spec);
     }
+    clothes_overlays(a,override?override->plugins:card->plugins,override?-1:a->slot);
     apply_overlays(a,card->plugins);
     abmx(a,card->plugins);
     customize_pose(a);

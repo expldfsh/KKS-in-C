@@ -3,8 +3,8 @@
 // Keep traces comparable without logging file names, package GUIDs or card text.
 static void trace_outfit(int index,int group,int slot,const Card *card,const Actor *a,bool ok){
     Value clothes=card->slots[slot].clothes;
-    printf("case=%d/%d/%d ids=%d/%d ok=%d warnings=%d surfaces=%d cross=%d kcox=%d",index,group,slot,
-           piece_id(clothes,0),piece_id(clothes,1),ok,a->missing,a->ns,a->cross_maps,member(card->plugins,"KCOX").kind!=EMPTY);
+    printf("case=%d/%d/%d ids=%d/%d ok=%d warnings=%d surfaces=%d cross=%d kcox=%d maps=%d/%d",index,group,slot,
+           piece_id(clothes,0),piece_id(clothes,1),ok,a->missing,a->ns,a->cross_maps,member(card->plugins,"KCOX").kind!=EMPTY,a->body_masks,a->cloth_maps);
     for(const char *p=strchr(a->report,'\n');p;p=strchr(p+1,'\n')){
         const char *issue=strstr(p,"  ");
         if(!issue)continue;

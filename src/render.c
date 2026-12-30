@@ -311,7 +311,7 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
         scene.options.x=(float)s->kind;
         SDL_PushGPUVertexUniformData(cmd,0,&scene,sizeof(scene));
         V4 settings[]={v4(s->colors[0],(float)s->kind),v4(s->colors[1],images[0]!=NULL),v4(s->colors[2],images[1]!=NULL),v4(eye,cam.light),
-            {(float)(images[2]!=NULL),(float)(images[3]!=NULL),(float)lenses,(float)cam.outline}};
+            {(float)(images[2]!=NULL),s->replace?-1.f:(float)(images[3]!=NULL),(float)lenses,(float)cam.outline}};
         SDL_PushGPUFragmentUniformData(cmd,0,settings,sizeof(settings));
         SDL_DrawGPUIndexedPrimitives(pass,s->mesh.ni,1,ii,vi,0);
         vi+=s->mesh.nv;ii+=s->mesh.ni;

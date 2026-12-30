@@ -115,3 +115,43 @@ void apply_overlays(Actor *a,Value plugins){
         }
     }
 }
+
+static const char *cloth_key(int category){
+    static const char *parts[]={"ct_top_parts_A","ct_top_parts_B","ct_top_parts_C"};
+    static const char *names[]={"ct_clothesTop","ct_clothesBot",NULL,NULL,"ct_gloves",
+                                "ct_panst","ct_socks","ct_shoes_outer"};
+    if(category>=200 && category<=202)return parts[category-200];
+    if(category>=210 && category<=212)return parts[category-210];
+    return category>=105 && category<=112?names[category-105]:NULL;
+}
+void clothes_overlays(Actor *a,Value plugins,int outfit){
+    Value plugin=member(plugins,"KCOX");
+    int version=integer(item(plugin,0),-1);
+    if(version!=1 && version!=2)return;
+    Value store=embedded(member(item(plugin,1),"Overlays"));
+    Value row=map_index(store,outfit<0?0:outfit);
+    // Standalone coordinate cards may omit the outer coordinate map.
+    if(outfit<0 && !row.kind)row=store;
+    if(row.kind!=MAP)return;
+    for(int i=0;i<a->ns;i++){
+        Surface *s=a->surfaces+i;
+        const char *key=s->kind==BODY?"BodyMask":s->kind==CLOTH?cloth_key(s->category):NULL;
+        if(!key)continue;
+        Value record=member(row,key);
+        if(!record.kind && s->kind==CLOTH && s->category>=200)record=member(row,"ct_clothesTop");
+        Value data=item(record,0);
+        if(data.kind!=BIN || !data.raw.n)continue;
+        Image *dest=s->kind==BODY?&s->mask:&s->over;
+        Image decoded={0};
+        if(a->texture_bytes>=192u<<20 || !image_png(&decoded,data.raw,true) ||
+           a->texture_bytes+decoded.size-dest->size>192u<<20){
+            free(decoded.pixels);a->ignored++;continue;
+        }
+        a->texture_bytes=a->texture_bytes-dest->size+decoded.size;
+        free(dest->pixels);*dest=decoded;
+        s->clothes_map=true;
+        s->replace=s->kind==CLOTH && integer(item(record,1),0)==1;
+        if(s->kind==BODY)a->body_masks++;
+        else a->cloth_maps++;
+    }
+}

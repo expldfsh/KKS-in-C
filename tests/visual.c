@@ -56,7 +56,31 @@ int main(int argc,char **argv){
     if(argc>7)cam.yaw=(float)atof(argv[7]);
     if(argc>8){cam.target=add(column(a.bones[bone(&a,"cf_j_head")].world,3),v(0,.087f,0));cam.distance=.85f;}
     SDL_Surface *s=SDL_CreateSurface(640,880,SDL_PIXELFORMAT_RGBA32);
-    if(s && render_frame(&r,&a,cam,s->pixels,640,880) && SDL_SaveBMP(s,argv[4]))result=0;
+    if(s && render_frame(&r,&a,cam,s->pixels,640,880)){
+        if(!strcmp(argv[4],"maps")){
+            // Compare identical poses with and without each class of KCOX
+            // data. Keep both renders in memory and report pixel counts only.
+            SDL_Surface *plain=SDL_CreateSurface(640,880,SDL_PIXELFORMAT_RGBA32);
+            int changed[2]={0};
+            SDL_GPUTexture *saved[512]={0};
+            for(int pass=0;plain && pass<2;pass++){
+                for(int i=0;i<a.ns;i++){
+                    Surface *part=a.surfaces+i;
+                    if(!part->clothes_map || (part->kind==BODY)!=(pass==0))continue;
+                    int slot=4*i+(pass?3:1);
+                    saved[i]=r.model.images[slot];r.model.images[slot]=NULL;
+                    part->replace=false;
+                }
+                if(!render_frame(&r,&a,cam,plain->pixels,640,880))break;
+                for(int i=0;i<640*880;i++)changed[pass]+=((Uint32*)s->pixels)[i]!=((Uint32*)plain->pixels)[i];
+                SDL_Surface *swap=plain;plain=s;s=swap;
+                if(pass==1 && (a.body_masks || a.cloth_maps))result=0;
+            }
+            for(int i=0;i<a.ns;i++)if(saved[i])r.model.images[4*i+(a.surfaces[i].kind==BODY?1:3)]=saved[i];
+            printf("KCOX masks=%d cloth=%d bodyPixels=%d clothPixels=%d\n",a.body_masks,a.cloth_maps,changed[0],changed[1]);
+            SDL_DestroySurface(plain);
+        }else if(SDL_SaveBMP(s,argv[4]))result=0;
+    }
     SDL_DestroySurface(s);
 done:
     if(result)fprintf(stderr,"GPU check failed: %s %s\n",SDL_GetError(),a.report);

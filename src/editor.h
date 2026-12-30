@@ -2,6 +2,7 @@
 #include "actor.h"
 
 typedef struct {Value images,textures,colors,renderers,hair;bool standalone;} Editor;
+void clothes_overlays(Actor *a,Value plugins,int outfit);
 void apply_overlays(Actor *a,Value plugins);
 Editor editor_read(Value plugins,int outfit);
 bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,int slot);
