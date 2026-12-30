@@ -137,8 +137,16 @@ int main(int argc,char **argv){
          assemble(&a,argv[1],&db,&card,atoi(argv[3]),NULL)) ||
        !render_model(&r,&a))goto done;
     const char *name=argc>5 && !a.basic?argv[5]:"ks_f_tachi_00";
-    if(!clip_load(&c,&a,argv[1],!strncmp(name,"Stand",5)?"custom/custompose.unity3d":"action/animator/00.unity3d",name))goto done;
-    sample(&a,&c,argc>6?(float)atof(argv[6]):0);
+    float stamp=argc>6?(float)atof(argv[6]):0;
+    if(!strcmp(name,"rest"))sample(&a,NULL,0);
+    else{
+        bool studio=!strncmp(name,"studio/",7);
+        const char *bundle=studio?"studio/anime/00.unity3d":
+            !strncmp(name,"Stand",5)?"custom/custompose.unity3d":"action/animator/00.unity3d";
+        if(!clip_load(&c,&a,argv[1],bundle,studio?name+7:name))goto done;
+        printf("pose bindings=%d/%d duration=%.3f frames=%d\n",c.matched,c.ntracks,c.duration,c.frames);
+        sample(&a,&c,stamp);
+    }
     Camera cam=camera_default();
     camera_fit(&cam,&a,640,880);
     if(argc>7)cam.yaw=(float)atof(argv[7]);
