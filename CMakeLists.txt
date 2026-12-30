@@ -4,7 +4,9 @@ project(KKS-in-C VERSION 0.1.0 LANGUAGES C)
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-add_compile_options(/utf-8)
+# SDL GPU assertions must never embed the developer's source directory.
+file(TO_NATIVE_PATH "${CMAKE_SOURCE_DIR}" build_root)
+add_compile_options(/utf-8 /experimental:deterministic "/pathmap:${build_root}=.")
 add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
 # Localized cl output may be decoded twice by CMake.
 if(CMAKE_CL_SHOWINCLUDES_PREFIX MATCHES "^娉")
