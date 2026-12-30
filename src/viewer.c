@@ -50,7 +50,8 @@ static void enqueue(Viewer *v,const char *card,int slot,const char *outfit){
         SDL_free(v->waiting);v->waiting=copy;
         status(v,"已记住卡片，请先选择 KKS 文件夹");return;
     }
-    if(request(&v->loader,v->root,card,slot,outfit))status(v,"正在查找装扮资源…   ·   Esc 取消");
+    if(request(&v->loader,v->root,card,slot,outfit))status(v,SDL_GetAtomicInt(&v->loader.indexing)?
+        "后台索引和装扮准备中…   ·   Esc 取消加载":"正在查找装扮资源…   ·   Esc 取消");
     else status(v,"无法开始加载");
 }
 static void clear_failure(Viewer *v){
@@ -62,6 +63,7 @@ static void select_root(Viewer *v,const char *path,bool save){
     loader_cancel(&v->loader,false);
     clear_failure(v);
     SDL_free(v->root);v->root=SDL_strdup(path);
+    if(v->root)prepare_index(&v->loader,v->root);
     hint(v);
     if(save && v->settings && v->root){
         char *tmp=NULL;

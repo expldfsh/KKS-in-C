@@ -35,6 +35,7 @@ int main(int argc,char **argv){
     push_file(argv[2]);wait_load(&v);assert(v.waiting);
     SDL_asprintf(&v.settings,"%swindow-test.local.ini",SDL_GetBasePath());
     select_root(&v,argv[1],true);
+    assert(v.loader.warming || !SDL_GetAtomicInt(&v.loader.indexing));
     char *remembered=SDL_LoadFile(v.settings,NULL);
     assert(remembered && !strcmp(remembered,argv[1]) && valid_root(remembered));
     SDL_free(remembered);
@@ -163,6 +164,8 @@ int main(int argc,char **argv){
         SDL_WaitForGPUIdle(v.render.gpu);
         printf("idle gpuLocalMiB=%lld, jobs=0\n",local_budget());
     }
+    prepare_index(&v.loader,argv[1]);
     shutdown_viewer(&v);
+    assert(!v.loader.warming && !SDL_GetAtomicInt(&v.loader.indexing));
     return 0;
 }

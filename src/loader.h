@@ -14,12 +14,16 @@ typedef struct {
 } Candidate;
 
 typedef struct {
-    SDL_Thread *thread;
+    SDL_Thread *thread,*warming;
+    SDL_AtomicInt indexing,stop_index;
+    char *index_root;
     SDL_AtomicInt serial,done;
     Request pending;
     Candidate *result;
 } Loader;
 
+void prepare_index(Loader *l,const char *root);
+void finish_index(Loader *l,bool cancel);
 bool valid_root(const char *root);
 void candidate_free(Candidate *c);
 bool request(Loader *l,const char *root,const char *path,int slot,const char *outfit);

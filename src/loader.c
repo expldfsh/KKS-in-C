@@ -1,4 +1,33 @@
 #include "loader.h"
+#include "mods.h"
+
+static int SDLCALL warm(void *data){
+    Loader *l=data;
+    ModIndex index={0};
+    bool ok=mod_cached(&index,l->index_root,&l->stop_index,0);
+    mod_free(&index);
+    SDL_SetAtomicInt(&l->indexing,0);
+    return ok?0:1;
+}
+void finish_index(Loader *l,bool cancel){
+    if(!l->warming)return;
+    if(cancel)SDL_SetAtomicInt(&l->stop_index,1);
+    else if(SDL_GetAtomicInt(&l->indexing))return;
+    SDL_WaitThread(l->warming,NULL);
+    l->warming=NULL;SDL_free(l->index_root);l->index_root=NULL;
+}
+void prepare_index(Loader *l,const char *root){
+    finish_index(l,true);
+    l->index_root=SDL_strdup(root);
+    if(!l->index_root)return;
+    SDL_SetAtomicInt(&l->stop_index,0);
+    SDL_SetAtomicInt(&l->indexing,1);
+    l->warming=SDL_CreateThread(warm,"mod-index",l);
+    if(!l->warming){
+        SDL_SetAtomicInt(&l->indexing,0);
+        SDL_free(l->index_root);l->index_root=NULL;
+    }
+}
 
 bool valid_root(const char *root){
     if(!root || !*root)return false;
@@ -42,6 +71,11 @@ static int SDLCALL load(void *data) {
     }
     c->error="无法读取原版资源列表，请重新选择 KKS 文件夹";
     if(q.serial!=SDL_GetAtomicInt(&l->serial) || !catalog_load(&db,q.root))goto done;
+    // Stock cards can commit immediately, even during a cold library scan.
+    while(card.resolver.count && SDL_GetAtomicInt(&l->indexing)){
+        if(q.serial!=SDL_GetAtomicInt(&l->serial))goto done;
+        SDL_Delay(8);
+    }
     c->error="头模或外衣不完整，未切换角色或装扮";
     if(q.serial!=SDL_GetAtomicInt(&l->serial) ||
        !assemble_job(&c->actor,q.root,&db,&card,c->source.slot,costume.slots,&l->serial,q.serial))goto done;
@@ -80,6 +114,7 @@ bool request(Loader *l,const char *root,const char *path,int slot,const char *ou
 }
 bool busy(Loader *l){return l->result || l->pending.card;}
 Candidate *poll_result(Loader *l){
+    finish_index(l,false);
     if(!l->result || !SDL_GetAtomicInt(&l->done))return NULL;
     if(l->thread)SDL_WaitThread(l->thread,NULL);
     l->thread=NULL;
@@ -92,6 +127,7 @@ Candidate *poll_result(Loader *l){
 void loader_cancel(Loader *l,bool wait){
     SDL_AddAtomicInt(&l->serial,1);
     request_free(&l->pending);
+    if(wait)finish_index(l,true);
     if(wait && l->result){
         if(l->thread)SDL_WaitThread(l->thread,NULL);
         l->thread=NULL;candidate_free(l->result);l->result=NULL;
