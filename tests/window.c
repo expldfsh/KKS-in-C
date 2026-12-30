@@ -47,6 +47,12 @@ static void click_ui(Viewer *v,int button,float x,float y){
     e.button.button=button;e.button.x=x;e.button.y=y;event(v,&e);
     e.type=SDL_EVENT_MOUSE_BUTTON_UP;event(v,&e);
 }
+static void click_panel(Viewer *v,bool gallery,int x,int y){
+    int w,h;
+    assert(SDL_GetWindowSizeInPixels(v->window,&w,&h) && w && h);
+    float scale=panel_scale(gallery,w,h);
+    click_ui(v,SDL_BUTTON_LEFT,v->w*(.5f+(x-560)*scale/w),v->h*(.5f+(y-410)*scale/h));
+}
 static void menu_choose(Viewer *v,int action){
     Menu *p=&v->menu;
     for(int i=0;i<p->count;i++)if(p->rows[i].command==action){
@@ -108,7 +114,7 @@ int main(int argc,char **argv){
     assert(welcome_hit(false,false,1000,52)==START_LANGUAGE);
     assert(welcome_hit(true,false,1000,52)==START_LANGUAGE);
     SDL_asprintf(&v.settings,"%swindow-test.local.ini",SDL_GetBasePath());
-    switch_language(&v);assert(v.render.english && frame(&v,0));
+    click_panel(&v,false,1000,52);assert(v.render.english && frame(&v,0));
     v.render.english=false;restore_language(&v);assert(v.render.english);
     switch_language(&v);assert(!v.render.english);
     SDL_free(v.settings);v.settings=NULL;
@@ -117,6 +123,12 @@ int main(int argc,char **argv){
     SDL_asprintf(&v.settings,"%skks-window.exe/invalid.ini",SDL_GetBasePath());
     select_root(&v,argv[1],true);
     assert(v.root && strstr(v.message,"未能保存"));
+    click_panel(&v,false,1000,52);assert(v.render.english);
+    click_panel(&v,false,1000,52);assert(!v.render.english);
+    click_panel(&v,false,560,470);assert(v.menu.page==HOME);
+    click_ui(&v,SDL_BUTTON_LEFT,0,0);assert(!v.menu.page);
+    click_panel(&v,false,360,470);assert(v.gallery.dir);
+    click_panel(&v,true,990,45);assert(!v.gallery.dir);
     SDL_free(v.settings);v.settings=NULL;SDL_free(v.root);v.root=NULL;
     if(argc>5){
         select_root(&v,argv[1],false);
@@ -146,17 +158,22 @@ int main(int argc,char **argv){
     open_gallery(&v,false,false);
     assert(v.gallery.folders && gallery_folder(&v.gallery,0));
     char *parent=SDL_strdup(v.gallery.dir);
-    char *child=SDL_strdup(gallery_path(&v.gallery,0));
-    gallery_select(&v,0);
-    assert(!strcmp(v.gallery.dir,child));
-    for(int i=0;i<v.gallery.count;i++){
-        char *path=v.gallery.paths[i];
-        assert(!strncmp(path,child,strlen(child)) && strrchr(path,'\\')==path+strlen(child));
+    int cells=SDL_min(v.gallery.folders,PAGE_SIZE);
+    for(int cell=0;cell<cells;cell++){
+        char *child=SDL_strdup(gallery_path(&v.gallery,cell));
+        click_panel(&v,true,160+264*(cell%4),260+282*(cell/4));
+        assert(!strcmp(v.gallery.dir,child));
+        for(int i=0;i<v.gallery.count;i++){
+            char *path=v.gallery.paths[i];
+            assert(!strncmp(path,child,strlen(child)) && strrchr(path,'\\')==path+strlen(child));
+        }
+        SDL_free(child);
+        if(cell==0){key.key.key=SDLK_BACKSPACE;event(&v,&key);}
+        else click_panel(&v,true,92,45);
+        assert(!strcmp(parent,v.gallery.dir));
     }
-    key.key.key=SDLK_BACKSPACE;event(&v,&key);
-    assert(!strcmp(parent,v.gallery.dir));
     printf("library folders=%d, direct entries and parent verified\n",v.gallery.folders);
-    SDL_free(parent);SDL_free(child);
+    SDL_free(parent);
     open_gallery(&v,false,true);
     assert(v.gallery.found>8 && v.render.panel && v.render.gallery);
     float distance=v.camera.distance;
