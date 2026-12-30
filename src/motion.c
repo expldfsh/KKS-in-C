@@ -423,6 +423,47 @@ static void relaxed(Actor *a,Motion *m) {
     int spine=bone(a,"cf_j_spine03");
     if(spine>=0)a->bones[spine].pose.r=qmul(angles(.015f*wave,0,.013f*wave),a->bones[spine].pose.r);
 }
+// Keep the blink generator independent of idle selection and of animation
+// time. Seeking or changing clothing must not restart an in-flight blink.
+static float blink_random(Blink *b){
+    b->seed=1664525u*b->seed+1013904223u;
+    return (b->seed>>8)*(1.f/16777216.f);
+}
+static float blink_rate(const Actor *a,Motion *m,float dt){
+    enum { START, WAITING, CLOSING, OPENING };
+    Blink *b=&m->lids;
+    if(!m->blink || m->eyes!=EYES_MOTION || (m->external && m->external->eye_keys)){
+        b->stage=START;
+        return 1;
+    }
+    // The controller chooses a delay in units of 0.2 s and varies the
+    // opening and closing speeds independently. Hold is counted in frames.
+    float speed=a->blink_speed>0?a->blink_speed:.15f;
+    if(b->stage==START){
+        int frequency=a->blink_frequency>0?a->blink_frequency:30;
+        b->remaining=.2f*(int)(frequency*blink_random(b));
+        b->stage=WAITING;
+    }
+    b->remaining=fmaxf(0,b->remaining-dt);
+    if(b->stage==WAITING){
+        if(!b->remaining && dt>0){
+            b->stage=CLOSING;
+            b->remaining=b->duration=speed+.05f*blink_random(b);
+            b->hold=1+(int)(3*blink_random(b));
+        }
+        return 1;
+    }
+    float fraction=b->remaining/b->duration;
+    if(b->stage==CLOSING){
+        if(!b->remaining && dt>0 && --b->hold<=0){
+            b->stage=OPENING;
+            b->remaining=b->duration=speed+.05f*blink_random(b);
+        }
+        return fraction;
+    }
+    if(!b->remaining)b->stage=START;
+    return 1-fraction;
+}
 static void tick(Actor *a,Motion *m,const Clip *clip,const Clip *prior,float dt) {
     dt=clampf(dt,0,.1f);
     m->clock+=dt;
@@ -470,8 +511,8 @@ static void tick(Actor *a,Motion *m,const Clip *clip,const Clip *prior,float dt)
             b->pose.r=qmul(angles(weight*clampf(angle.y,-.42f,.42f),weight*clampf(angle.x,-.8f,.8f),0),b->pose.r);
         }
     }
-    float blink=m->blink?clampf(1-fabsf(fmodf(m->clock,4.9f)-3.6f)*9,0,1):0;
-    a->brow=1-face_open(1-a->rest_brow,1-blink);
+    float rate=blink_rate(a,m,dt);
+    a->brow=1-face_open(1-a->rest_brow,a->independent_brow?1:rate);
     V3 correct=a->lid_correction;
     float maximum=1-a->rest_lids;
     float pitch=m->look.y;
@@ -479,7 +520,7 @@ static void tick(Actor *a,Motion *m,const Clip *clip,const Clip *prior,float dt)
     lift-=correct.z*sqrtf(fabsf(m->look.x));
     lift=clampf(lift,-fmaxf(correct.y,correct.z),correct.x);
     float open=fminf(maximum,1-correct.x)+maximum*lift;
-    blink=1-face_open(open,1-blink);
+    float blink=1-face_open(open,rate);
     float eyelids[2]={blink,blink};
     if(m->eyes!=EYES_MOTION){
         eyelids[0]=m->eyes==EYES_HALF?.5f:(m->eyes==EYES_CLOSED || m->eyes==EYES_LEFT);

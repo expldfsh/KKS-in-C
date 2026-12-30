@@ -224,6 +224,7 @@ static void swap(Viewer *v){
         vmd_free(&v->vmd);
         v->can_undo=v->timeline=v->seeking=false;
         v->motion=motion_start(&c->actor);
+        v->motion.lids.seed=SDL_rand_bits();
         play(&c->actor,&v->motion,c->clips,0,false);
         if(!v->keep)camera_fit(&v->camera,&c->actor,v->w,v->h);
         v->drag=-1;v->orbit=false;v->pan=false;

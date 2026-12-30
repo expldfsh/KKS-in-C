@@ -58,6 +58,7 @@ static Motion settle_stand(Actor *a,Clip c){
     Clip clips[NATIVE_CLIPS]={0};
     clips[stand_index(5)]=c;
     Motion motion=motion_start(a);
+    motion.blink=false; // Compare the same expression while settling physics.
     for(int i=0;i<120;i++)play(a,&motion,clips,1.f/60,false);
     return motion;
 }

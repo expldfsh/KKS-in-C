@@ -88,7 +88,9 @@ typedef struct {
     bool legacy;
     int blink_meshes,hair_pivots;
     float eyelids[2],rest_lids,brow,rest_brow;
-    bool hide_eye_glint,no_blink;
+    bool hide_eye_glint,no_blink,independent_brow;
+    int blink_frequency;
+    float blink_speed;
     V3 eye_look,lid_correction;
     Wear wear;
     unsigned garments,partial,has_half,configured;

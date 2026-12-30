@@ -239,6 +239,28 @@ int main(int argc, char **argv) {
     assert(fabsf(face_open(.92f,1)-.92f)<1e-6f && face_open(1,1)==1);
     assert(fabsf(face_open(.83f,.5f)-.41f)<1e-6f && face_open(.92f,0)==0);
     {
+        Actor a={.blink_frequency=1,.blink_speed=.15f,.rest_lids=.08f};
+        Motion m=motion_start(&a);
+        motion_update(&a,&m,NULL,.01f);
+        float close=m.lids.duration;
+        assert(close>=.15f && close<=.2f && m.lids.hold>=1 && m.lids.hold<=3);
+        motion_update(&a,&m,NULL,close*.5f);
+        assert(fabsf(a.eyelids[0]-.54f)<.001f && fabsf(a.brow-.5f)<.001f);
+        a.independent_brow=true;
+        motion_update(&a,&m,NULL,close*.5f);
+        assert(a.eyelids[1]==1 && a.brow==0);
+        for(int k=0;k<3 && m.lids.hold>0;k++)motion_update(&a,&m,NULL,.01f);
+        assert(!m.lids.hold && m.lids.duration>=.15f && m.lids.duration<=.2f);
+        motion_update(&a,&m,NULL,m.lids.duration*.5f);
+        assert(fabsf(a.eyelids[1]-.54f)<.001f && a.brow==0);
+        m.eyes=EYES_LEFT;
+        motion_update(&a,&m,NULL,.02f);
+        assert(a.eyelids[0]==1 && !a.eyelids[1]);
+        m.eyes=EYES_MOTION;m.blink=false;
+        motion_update(&a,&m,NULL,.1f);
+        assert(fabsf(a.eyelids[0]-.08f)<1e-5f && a.brow==0);
+    }
+    {
         V4 st={1.5f,1,-.25f,0},control={.25f,.25f,.01f,0};
         V4 at=eye_offset(control,st,ZERO);
         assert(fabsf(at.x-.075f)<1e-6f && fabsf(at.y+.025f)<1e-6f && at.z==control.z);

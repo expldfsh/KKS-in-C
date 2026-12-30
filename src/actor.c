@@ -462,8 +462,16 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
         }
     }
     Field controller=kind==FACE?face_controller(&p):(Field){0};
-    if(controller.node)a->lid_correction=v(clampf(real(field(controller,"EyeLookUpCorrect")),0,1),
-        clampf(real(field(controller,"EyeLookDownCorrect")),0,1),clampf(real(field(controller,"EyeLookSideCorrect")),0,1));
+    if(controller.node){
+        a->lid_correction=v(clampf(real(field(controller,"EyeLookUpCorrect")),0,1),
+            clampf(real(field(controller,"EyeLookDownCorrect")),0,1),clampf(real(field(controller,"EyeLookSideCorrect")),0,1));
+        Field blink=field(controller,"BlinkCtrl"),sync=field(field(controller,"EyebrowCtrl"),"SyncBlink");
+        int frequency=number(field(blink,"BlinkFrequency"));
+        float speed=real(field(blink,"BaseSpeed"));
+        if(frequency>0 && frequency<=10000)a->blink_frequency=frequency;
+        if(speed>0 && speed<=10)a->blink_speed=speed;
+        a->independent_brow=sync.node && !number(sync);
+    }
     if(kind==BODY)shape_read(a,u,ctx->root,"cf_anmShapeBody",member(spec,"shapeValueBody"),false);
     if(kind==FACE){
         char curve[160];
