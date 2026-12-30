@@ -85,28 +85,41 @@ void read_dynamics(Actor *a,Prefab *p,int *map,Value edits,int outfit,int access
             a->spring_roots++;count++;
         }
     }
+    edit_dynamics(a,p,map,edits,outfit,accessory);
+}
+// Editor records refer to component roots in one accessory. Never
+// synthesize a new simulation on an arbitrary same-named transform.
+void edit_dynamics(Actor *a,const Prefab *p,const int *map,Value edits,int outfit,int accessory){
     if(accessory<0 || edits.kind!=LIST)return;
     for(int i=0;i<4096 && edits.raw.n;i++){
         Value row=unpack(&edits.raw);
         if(integer(member(row,"Slot"),-1)!=accessory ||
            (outfit>=0 && integer(member(row,"CoordinateIndex"),-1)!=outfit))continue;
         Bytes name=member(row,"BoneName").raw;
-        int root=-1;
-        for(int j=0;j<p->count;j++)if(eq(name,p->j[j].name)){
-            if(root>=0){root=-1;break;}
-            root=j;
+        bool matched=false;
+        for(int root=0;root<p->count;root++){
+            Spring param=a->bones[map[root]].spring;
+            if(map[root]<a->base || !param.authored || !param.root ||
+               param.chain!=map[root] || !eq(name,p->j[root].name))continue;
+            param.damping=edited_value(row,"Damping",param.damping);
+            param.elasticity=edited_value(row,"Elasticity",param.elasticity);
+            param.stiffness=edited_value(row,"Stiffness",param.stiffness);
+            param.inertia=edited_value(row,"Inertia",param.inertia);
+            param.weight=edited_value(row,"Weight",param.weight);
+            param.radius=edited_value(row,"Radius",param.radius);
+            param.axis=integer(member(row,"FreezeAxis"),param.axis);
+            int end=end_of_chain(p,root);
+            for(int k=root;k<end;k++){
+                Bone *b=a->bones+map[k];
+                // Preserve the component's exclusions and nested chains.
+                if(!b->spring.authored || b->spring.chain!=param.chain)continue;
+                b->spring=param;
+                b->spring.root=k==root;
+                b->dynamic=param.weight>0;
+            }
+            matched=true;
+            a->spring_edits++;
         }
-        if(root<0){a->ignored++;continue;}
-        Spring param=a->bones[map[root]].spring;
-        if(!param.authored)param=(Spring){.authored=true,.rate=60,.owner=map[0],.damping=.2f,.elasticity=.1f,.stiffness=.1f,.weight=1};
-        param.damping=edited_value(row,"Damping",param.damping);
-        param.elasticity=edited_value(row,"Elasticity",param.elasticity);
-        param.stiffness=edited_value(row,"Stiffness",param.stiffness);
-        param.inertia=edited_value(row,"Inertia",param.inertia);
-        param.weight=edited_value(row,"Weight",param.weight);
-        param.radius=edited_value(row,"Radius",param.radius);
-        param.axis=integer(member(row,"FreezeAxis"),param.axis);
-        assign_chain(a,p,map,root,param,(Array){0});
-        a->spring_edits++;
+        if(!matched)a->ignored++;
     }
 }

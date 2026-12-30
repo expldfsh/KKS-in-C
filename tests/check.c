@@ -20,6 +20,29 @@
 #include "pose.h"
 #include "editor.h"
 
+static void component_edits(void){
+    const uint8_t packed[]="\x91\x84\xa4" "Slot" "\x02\xaf" "CoordinateIndex" "\x01"
+        "\xa8" "BoneName" "\xa1" "A" "\xaa" "FreezeAxis" "\x03";
+    Bytes buf={packed,sizeof(packed)-1};
+    Value edits=unpack(&buf);
+    Joint joints[]={{.name="A"},{.name="A",.depth=1},{.depth=2},{.depth=2},{.name="B",.depth=2}};
+    Prefab p={.j=joints,.count=5};
+    int map[]={0,1,2,3,4};
+    Bone bones[5]={0};
+    Actor a={.bones=bones,.nb=5};
+    bones[1].spring=(Spring){.authored=true,.root=true,.chain=1,.weight=1};
+    bones[2].spring=(Spring){.authored=true,.chain=1,.weight=1};
+    bones[4].spring=(Spring){.authored=true,.root=true,.chain=4,.weight=1};
+    edit_dynamics(&a,&p,map,edits,0,2);
+    edit_dynamics(&a,&p,map,edits,1,3);
+    assert(!a.spring_edits && !a.ignored);
+    edit_dynamics(&a,&p,map,edits,1,2);
+    assert(a.spring_edits==1 && bones[1].spring.axis==3 && bones[2].spring.axis==3);
+    assert(!bones[0].spring.authored && !bones[3].spring.authored && !bones[4].spring.axis);
+    joints[1].name[0]='C';
+    edit_dynamics(&a,&p,map,edits,1,2);
+    assert(a.ignored==1 && !bones[0].spring.authored);
+}
 static void hair_slots(void){
     // Card data is indexed by outfit, standalone data directly by slot.
     const uint8_t packed[]="\x81\xd9\x2f" "com.deathweasel.bepinex.hairaccessorycustomizer"
@@ -408,7 +431,7 @@ int main(int argc, char **argv) {
     Vertex vertex={.pos={1,0,0},.weights={0.25f,0.75f},.joints={0,1}};
     Mat skin[2]={identity(),transform((TRS){ZERO,axis(v(0,0,1),PI/2),ONE})};
     assert(len(sub(deform(&vertex,skin),v(.25f,.75f,0)))<1e-5f);
-    data_test();shared_maps();copy_rules();hair_slots();
+    data_test();shared_maps();copy_rules();hair_slots();component_edits();
     V3 anchor=v(.2f,.3f,0),crossing=v(.02f,.3f,0);
     V3 safe=limit_swing(anchor,crossing,ZERO,v(0,1,0),.08f);
     assert(fabsf(safe.x-.08f)<1e-5f && safe.y==anchor.y);
