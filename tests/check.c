@@ -175,6 +175,12 @@ int main(int argc, char **argv) {
     skin_test.weights[0]=-.02f;assert(!normalize_weights(&skin_test,2));
     skin_test.weights[0]=NAN;assert(!normalize_weights(&skin_test,2));
     skin_test.weights[0]=.5f;skin_test.joints[0]=3;assert(!normalize_weights(&skin_test,2));
+    Vertex exported={.weights={.75f,.29f,-.04f,0},.joints={0,1,9,0}};
+    assert(legacy_residuals(&exported) && normalize_weights(&exported,2));
+    assert(exported.weights[2]==0 && fabsf(exported.weights[0]+exported.weights[1]-1)<1e-6f);
+    exported.weights[2]=-.04f;assert(!legacy_residuals(&exported));
+    exported.weights[0]=.9f;exported.weights[1]=.2f;exported.weights[2]=-.1f;
+    assert(!legacy_residuals(&exported));
     Vertex vertex={.pos={1,0,0},.weights={0.25f,0.75f},.joints={0,1}};
     Mat skin[2]={identity(),transform((TRS){ZERO,axis(v(0,0,1),PI/2),ONE})};
     assert(len(sub(deform(&vertex,skin),v(.25f,.75f,0)))<1e-5f);
