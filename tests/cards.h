@@ -27,7 +27,8 @@ static int inspect(const char *path) {
     Source s=source_open(path);
     Card c;
     CardType t=card_read(&c,s.bytes);
-    printf("type=%d slots=%d hair=%zu plugins=%zu resolver=%zu\n",t,c.count,c.hair.count,c.plugins.count,c.resolver.count);
+    printf("type=%d slots=%d hair=%zu plugins=%zu resolver=%zu initial=%d legacy=%d\n",
+           t,c.count,c.hair.count,c.plugins.count,c.resolver.count,c.initial,c.legacy);
     if(t<=CLOTHES)for(int i=0;i<c.count;i++) {
         Outfit o=c.slots[i];
         printf("slot %d accessories=%zu clothes",i,o.accessories.count);
