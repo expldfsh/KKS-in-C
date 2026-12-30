@@ -4,7 +4,7 @@ static int batch(const char *root,const char *dir,int per_group,bool all){
     Gallery files={0}; Catalog db={0};
     if(per_group<1 || !gallery_scan(&files,dir,false,false,NULL) || !files.count ||
        !catalog_load(&db,root))return 2;
-    struct Stats {int total,cards,slots,assembled,motion,complete,incomplete,head,other;} groups[10]={0};
+    struct Stats {int total,cards,slots,assembled,motion,complete,incomplete,head,other,both,top,bottom;} groups[10]={0};
     int excluded=0,max_acc=0,total=0;
     Uint64 start=SDL_GetTicks();
     for(int i=0;i<files.count;i++){
@@ -34,7 +34,14 @@ static int batch(const char *root,const char *dir,int per_group,bool all){
                     if(m.grip[0].end>=0 && len(wrist)>.1f && len(wrist)<5)stats->motion++;
                 }
                 clip_free(&c);
-            }else if(strstr(a.report,"无可用"))stats->incomplete++;
+            }else if(strstr(a.report,"无可用") || strstr(a.report,"未设置外层上装")){
+                stats->incomplete++;
+                int top=piece_id(card.slots[slot].clothes,0);
+                int bottom=piece_id(card.slots[slot].clothes,1);
+                if(top==0 && bottom==0)stats->both++;
+                else if(top==0)stats->top++;
+                else if(bottom==0)stats->bottom++;
+            }
             else if(strstr(a.report,"\n100/"))stats->head++;
             else stats->other++;
             actor_free(&a);
@@ -44,8 +51,9 @@ done:
     }
     for(int i=0;i<10;i++){
         struct Stats g=groups[i];
-        if(g.total)printf("group=%d eligible=%d selected=%d slots=%d assembled=%d sampled=%d noWarnings=%d blockedOutfit=%d head=%d other=%d\n",
-            i,g.total,g.cards,g.slots,g.assembled,g.motion,g.complete,g.incomplete,g.head,g.other);
+        if(g.total)printf("group=%d eligible=%d selected=%d slots=%d assembled=%d sampled=%d noWarnings=%d blockedOutfit=%d head=%d other=%d blockedIDs(bothZero/topZero/bottomZero/bothSet)=%d/%d/%d/%d\n",
+            i,g.total,g.cards,g.slots,g.assembled,g.motion,g.complete,g.incomplete,g.head,g.other,
+            g.both,g.top,g.bottom,g.incomplete-g.both-g.top-g.bottom);
     }
     printf("totalPNG=%d excluded=%d maxAccessories=%d ms=%llu\n",files.count,excluded,max_acc,SDL_GetTicks()-start);
     catalog_free(&db);gallery_free(&files);

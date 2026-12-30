@@ -337,6 +337,17 @@ bool assemble_job(Actor *a,const char *root,const Catalog *db,Card *card,int slo
         ok=redirects_read(&ctx.trial,override->resolver);
         ctx.trial_editor=editor_read(override->plugins,-1);
     }
+    if(ok){
+        Outfit *selected=override?override:card->slots+slot;
+        int top=piece_id(selected->clothes,0);
+        const Part *stock=lookup(db,105,top);
+        // Entries 1 and 2 also use p_dummy but expand to composite garment lists.
+        if(top==0 && stock && !strcmp(stock->name,"p_dummy") &&
+           !redirect(override?&ctx.trial:&ctx.redirects,105,top,override?-1:slot,-1)){
+            missing(a,105,top,NULL,"卡片此槽未设置外层上装");
+            ok=false;
+        }
+    }
     if(ok && (ctx.redirects.count || ctx.trial.count))ok=mod_cached(&ctx.index,root,serial,expected);
     if(ok)ok=build_actor(&ctx,override);
     free(ctx.trial.refs);free(ctx.redirects.refs);mod_free(&ctx.index);
