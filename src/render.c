@@ -11,11 +11,14 @@
 #include "finish.dxil.h"
 
 Camera camera_default(void) {
-    return (Camera){.target={0,.88f,0},.distance=3.6f,.fov=31,.light=1};
+    return (Camera){.target={0,.88f,0},.distance=4.9f,.fov=23,.pitch=6*PI/180,.light=1};
 }
 void camera_fit(Camera *c,const Actor *a,int width,int height) {
     float aspect=fmaxf(.2f,(float)width/fmaxf(1,(float)height));
-    float slope=tanf(31*PI/360);
+    Camera lens=camera_default();
+    c->fov=lens.fov;c->yaw=0;c->pitch=lens.pitch;
+    float sy=sinf(c->pitch),cy=cosf(c->pitch);
+    float slope=tanf(c->fov*PI/360);
     float top=0,bottom=0,reach=0;
     for(int i=0;i<a->ns;i++){
         if(a->surfaces[i].hidden)continue;
@@ -28,18 +31,17 @@ void camera_fit(Camera *c,const Actor *a,int width,int height) {
         for(int j=0;j<m->ni;j++){
             V3 p=deform(m->vertices+m->indices[j],palette);
             if(!(len(p)<4))continue;
-            float margin=fmaxf(0,p.z)*slope;
-            top=fmaxf(top,p.y+margin);
-            bottom=fminf(bottom,p.y-margin);
+            float y=p.y*cy-p.z*sy;
+            float margin=(p.z*cy+p.y*sy)*slope;
+            top=fmaxf(top,y+margin);
+            bottom=fminf(bottom,y-margin);
             reach=fmaxf(reach,fabsf(p.x)/aspect+margin);
         }
         free(palette);
     }
     float extent=clampf(top-bottom,.75f,3.f);
-    c->yaw=c->pitch=0;
-    c->fov=31;
-    c->target=v(0,bottom+extent*.5f,0);
-    c->distance=fminf(12,fmaxf(extent*.55f,reach*1.08f)/slope);
+    c->target=v(0,(bottom+extent*.5f)/cy,0);
+    c->distance=clampf(fmaxf(extent*.55f,reach*1.08f)/slope-c->target.y*sy,.32f,12);
 }
 Mat view(Camera cam,int w,int h,V3 *eye){
     float y=cam.yaw,p=cam.pitch;

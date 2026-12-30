@@ -41,7 +41,7 @@ static bool visible_frame(void *state,Actor *a){
     if(SDL_getenv("KKS_TEST_PORTRAIT")){
         int head=bone(a,"cf_j_head");
         if(head<0){free(pixels);return false;}
-        camera.target=add(position(a,head),v(0,.09f,0));camera.distance=.93f;
+        camera.target=add(position(a,head),v(0,.09f,0));camera.distance=.93f;camera.fov=31;camera.pitch=0;
     }
     bool ok=true;
     for(int angle=0;angle<2 && ok;angle++){
@@ -172,7 +172,9 @@ int main(int argc,char **argv){
     if(channel && !strcmp(channel,"normals"))cam.channel=NORMALS;
     if(channel && !strcmp(channel,"mask"))cam.channel=COLOR_MASK;
     if(argc>7)cam.yaw=(float)atof(argv[7]);
-    if(argc>8){cam.target=add(column(a.bones[bone(&a,"cf_j_head")].world,3),v(0,.087f,0));cam.distance=.85f;}
+    if(argc>8){cam.target=add(column(a.bones[bone(&a,"cf_j_head")].world,3),v(0,.087f,0));cam.distance=.85f;cam.fov=31;cam.pitch=0;}
+    const char *pitch=SDL_getenv("KKS_TEST_PITCH");
+    if(pitch)cam.pitch=clampf((float)atof(pitch),-1.4f,1.4f);
     int scale=SDL_getenv("KKS_TEST_LARGE") && strcmp(argv[4],"channels") && strcmp(argv[4],"maps")?2:1;
     SDL_Surface *s=SDL_CreateSurface(640*scale,880*scale,SDL_PIXELFORMAT_RGBA32);
     if(s && render_frame(&r,&a,cam,s->pixels,s->w,s->h)){
