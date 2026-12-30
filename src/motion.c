@@ -432,7 +432,7 @@ static float blink_random(Blink *b){
 static float blink_rate(const Actor *a,Motion *m,float dt){
     enum { START, WAITING, CLOSING, OPENING };
     Blink *b=&m->lids;
-    if(!m->blink || m->eyes!=EYES_MOTION || (m->external && m->external->eye_keys)){
+    if(!m->blink || m->eyes!=EYES_MOTION){
         b->stage=START;
         return 1;
     }
@@ -481,9 +481,8 @@ static void tick(Actor *a,Motion *m,const Clip *clip,const Clip *prior,float dt)
         for(int i=0;i<a->base;i++)a->bones[i].previous=a->bones[i].pose;
     }
     // Hold a relaxed native frame while keeping blink and secondary motion live.
-    sample(a,clip,m->external || m->current==NEUTRAL_STAND?0:m->time);
-    if(m->current==NATIVE_CLIPS && !m->external)relaxed(a,m);
-    if(m->external)vmd_apply(m->external,a,m->time);
+    sample(a,clip,m->current==NEUTRAL_STAND?0:m->time);
+    if(m->current==NATIVE_CLIPS)relaxed(a,m);
     if(m->transition>0){
         if(!m->paused)m->transition=fmaxf(0,m->transition-dt/.75f);
         float x=m->transition*m->transition*(3-2*m->transition);
@@ -516,12 +515,11 @@ static void tick(Actor *a,Motion *m,const Clip *clip,const Clip *prior,float dt)
     world_pose(a);
     update_gaze(a,m->look,rate);
     float eyelids[2]={a->eyelids[0],a->eyelids[1]};
-    a->fixed_lids=m->eyes!=EYES_MOTION || (m->external && m->external->eye_keys);
+    a->fixed_lids=m->eyes!=EYES_MOTION;
     if(m->eyes!=EYES_MOTION){
         eyelids[0]=m->eyes==EYES_HALF?.5f:(m->eyes==EYES_CLOSED || m->eyes==EYES_LEFT);
         eyelids[1]=m->eyes==EYES_HALF?.5f:(m->eyes==EYES_CLOSED || m->eyes==EYES_RIGHT);
-    }else if(m->external && m->external->eye_keys)
-        for(int side=0;side<2;side++)eyelids[side]=vmd_eye(m->external,m->time,side!=0);
+    }
     a->eyelids[0]=eyelids[0];a->eyelids[1]=eyelids[1];
     if(m->physics)dynamics(a,m,dt);
 }
@@ -536,7 +534,6 @@ void seek_motion(Actor *a,Motion *m,float time){
 }
 void choose_clip(Motion *m,int next,bool automatic){
     m->loop_start=m->loop_end=0;
-    if(m->external){m->external=NULL;m->current=NATIVE_CLIPS;m->time=0;}
     m->automatic=automatic;
     m->paused=false;
     if(m->current==next)return;

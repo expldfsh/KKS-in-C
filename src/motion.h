@@ -1,6 +1,5 @@
 #pragma once
 #include "clip.h"
-#include "vmd.h"
 
 typedef struct {
     int top,mid,end;
@@ -16,7 +15,6 @@ typedef struct {
 enum { EYES_MOTION,EYES_HALF,EYES_CLOSED,EYES_LEFT,EYES_RIGHT,EYES_COUNT };
 typedef struct {
     Grip grip[5];
-    const Vmd *external;
     V3 gaze,look,pull;
     int strand;
     int head,neck,hips,chest;

@@ -1,5 +1,5 @@
 #include "loader.h"
-#include "pose.h"
+#include "motion.h"
 #include "render.h"
 #include "menu.h"
 #include "language.h"
@@ -16,7 +16,6 @@ typedef struct {
     int failed_slot,failed_count;
     char failure[896];
     Motion motion,undo;
-    Vmd vmd;
     bool can_undo;
     Camera camera;
     char *root,*waiting,*settings;
@@ -39,7 +38,6 @@ static void status(Viewer *v,const char *text){
     if(!v->active && !v->gallery.dir)welcome(&v->render,v->root!=NULL,text,v->preview);
 }
 static float duration(Viewer *v){
-    if(v->motion.external)return v->motion.external->duration;
     if(!v->active || v->motion.current==NEUTRAL_STAND || v->motion.current>=NATIVE_CLIPS)return 0;
     return v->active->clips[v->motion.current].duration;
 }
@@ -52,7 +50,7 @@ static void hint(Viewer *v){
         char s[256];
         snprintf(s,sizeof(s),UI(v,"装扮 %d / %d   ·   %s   ·   %s","Outfit %d / %d   ·   %s   ·   %s"),
             a->slot+1,a->slots,v->active->source.outfit?UI(v,"临时试穿","Try-on"):v->motion.paused?UI(v,"静态姿势","Paused"):
-            v->motion.external?"VMD":v->motion.current==NEUTRAL_STAND?UI(v,"自然站立","Relaxed stance"):
+            v->motion.current==NEUTRAL_STAND?UI(v,"自然站立","Relaxed stance"):
             v->motion.current<NATIVE_CLIPS && v->active->clips[v->motion.current].tracks?(v->motion.automatic?UI(v,"自然待机","Auto idle"):UI(v,"原生动作","Animation")):UI(v,"备用待机","Idle"),
             a->legacy?UI(v,"旧卡兼容预览","Legacy card"):a->wear.off==ALL_LAYERS?UI(v,"全脱","Undressed"):
             a->partial?UI(v,"半穿","Half dressed"):a->wear.off?UI(v,"自选穿着","Custom clothing"):UI(v,"原装","As saved"));
@@ -138,44 +136,7 @@ static void drop(Viewer *v,const char *path){
     SDL_PathInfo info;
     if(SDL_GetPathInfo(path,&info) && info.type==SDL_PATHTYPE_DIRECTORY){select_root(v,path,true);return;}
     size_t n=strlen(path);
-    if(n>=4 && !SDL_strcasecmp(path+n-4,".dat")){
-        if(!v->active){status(v,UI(v,"请先打开角色卡，再载入姿势","Open a character before loading a pose"));return;}
-        Source src=source_open(path);
-        V3 points[13];
-        StudioType type=studio_targets(src.bytes,points);
-        source_close(&src);
-        Motion next=v->motion;
-        if(type==STUDIO_STANDING && studio_apply(&v->active->actor,v->active->clips,&next,points)){
-            snapshot_pose(v);v->motion=next;v->drag=-1;
-            status(v,UI(v,"Studio 站姿预览   ·   仅四肢 IK   ·   Ctrl+Z 撤销","Studio pose · Limb IK only"));
-        }else if(type==STUDIO_IK_OFF)status(v,UI(v,"此姿势未开启 IK，暂不支持 Studio FK","IK disabled. Studio FK is unsupported"));
-        else status(v,UI(v,"不支持此姿势，仅支持 Studio 101 部分站姿 IK","Only selected Studio 101 standing poses work"));
-        return;
-    }
-    if(n>=4 && !SDL_strcasecmp(path+n-4,".vmd")){
-        if(!v->active){status(v,UI(v,"请先打开角色卡，再载入 VMD","Open a character before loading VMD"));return;}
-        Source src=source_open(path);
-        if(vmd_load(&v->vmd,&v->active->actor,src.bytes)){
-            v->can_undo=false;
-            Motion *m=&v->motion;
-            choose_clip(m,0,false);
-            seek_motion(&v->active->actor,m,0);
-            m->external=&v->vmd;m->paused=false;
-            status(v,UI(v,"VMD   ·   身体与手指旋转","VMD · Body and fingers"));
-        }else status(v,UI(v,"VMD 格式有误或没有可映射的骨骼轨道","Invalid VMD or no matching bone tracks"));
-        source_close(&src);
-        return;
-    }
-    if(n>=7 && !SDL_strcasecmp(path+n-7,".kkpose")){
-        if(!v->active){status(v,UI(v,"请先打开角色卡，再载入姿势","Open a character before loading a pose"));return;}
-        Source src=source_open(path);
-        Motion next=v->motion;
-        if(pose_read(src.bytes,&v->active->actor,v->active->clips,&next)){
-            snapshot_pose(v);v->motion=next;v->drag=-1;hint(v);
-        }else status(v,UI(v,"姿势文件损坏，或当前角色缺少对应关节或动作","Invalid pose, missing joint or missing clip"));
-        source_close(&src);
-        return;
-    }
+    if(n<4 || SDL_strcasecmp(path+n-4,".png"))return;
     {
         Source src=source_open(path);
         Bytes png;
@@ -219,7 +180,6 @@ static void swap(Viewer *v){
     bool same=v->active && !strcmp(c->source.card,v->active->source.card) &&
         !strcmp(c->source.root,v->active->source.root);
     if(!same){
-        vmd_free(&v->vmd);
         v->can_undo=v->timeline=v->seeking=false;
         v->motion=motion_start(&c->actor);
         v->motion.lids.seed=SDL_rand_bits();
@@ -257,7 +217,7 @@ static void SDLCALL chosen(void *which,const char *const *files,int filter){
     e.user.data1=SDL_strdup(files[0]);
     if(!SDL_PushEvent(&e))SDL_free(e.user.data1);
 }
-enum { PICK_ROOT=1, SAVE_POSE };
+enum { PICK_ROOT=1 };
 static void browse(Viewer *v,bool folder,bool outfit){
     if(folder || !v->root){SDL_ShowOpenFolderDialog(chosen,(void*)1,v->window,v->root,false);return;}
     static const SDL_DialogFileFilter filters[]={{"PNG","png"}};
@@ -436,7 +396,7 @@ static bool gallery_event(Viewer *v,SDL_Event *e){
     return true;
 }
 enum { FOLDER=1,OPEN_CARD,OPEN_OUTFIT,UNDO,PAUSE,BLINK,GAZE,PHYSICS,POSE,RESET_POSE,RESET_CAMERA,
-    BACKGROUND,BRIGHTER,DIMMER,WIDER,NARROWER,KEEP,REPORT,RETRY,QUIT_APP,NATURAL,SLOW,REGULAR,FAST,STEP,CARDS,OUTFITS,FAILED,RELOAD,POSE_OPEN,POSE_WRITE,POSE_UNDO,TIMELINE,VMD_OPEN,OUTLINE,RESET_LIGHT,LANGUAGE,VMD_TRAVEL,MARK_IN,MARK_OUT,MARK_CLEAR,PREVIOUS_FRAME,
+    BACKGROUND,BRIGHTER,DIMMER,WIDER,NARROWER,KEEP,REPORT,RETRY,QUIT_APP,NATURAL,SLOW,REGULAR,FAST,STEP,CARDS,OUTFITS,FAILED,RELOAD,POSE_UNDO,TIMELINE,OUTLINE,RESET_LIGHT,LANGUAGE,MARK_IN,MARK_OUT,MARK_CLEAR,PREVIOUS_FRAME,
     WEAR_FULL,WEAR_HALF,WEAR_OFF,WEAR_LAYER,EYE_MODE=WEAR_LAYER+LAYER_COUNT,UNLOCK=EYE_MODE+EYES_COUNT,CLIP=UNLOCK+5,STYLE=CLIP+NATIVE_CLIPS+1,SLOT=STYLE+IDLE_STYLES,
     FAILED_SLOT=SLOT+1100,ITEM=FAILED_SLOT+1100 };
 enum { HOME=-20,LOOKS,WEAR_PAGE,PROPS,MOTIONS,STANDS,PACE,PLAYBACK,EYE_POSES,JOINTS,CAMERA,OTHER_SLOTS };
@@ -530,22 +490,20 @@ static void show_page(Viewer *v,int page){
         PAGE(HOME,"动作与表情","Motion & expressions");
         const wchar_t *zh[]={NULL,L"日常 00",L"日常长循环"};
         const wchar_t *eng[]={NULL,L"Everyday 00",L"Everyday loop"};
-        ROW(CLIP+NEUTRAL_STAND,"自然站立","Relaxed stance",!m->external && m->current==NEUTRAL_STAND);
+        ROW(CLIP+NEUTRAL_STAND,"自然站立","Relaxed stance",m->current==NEUTRAL_STAND);
         if(v->active->clips[STUDIO_POSE].tracks)
-            ROW(CLIP+STUDIO_POSE,"工作室姿势 1","Studio pose 1",!m->external && m->current==STUDIO_POSE);
+            ROW(CLIP+STUDIO_POSE,"工作室姿势 1","Studio pose 1",m->current==STUDIO_POSE);
         ROW(NATURAL,"自然待机","Auto idle",m->automatic);
         if(v->active->clips[0].tracks && v->active->clips[3].tracks)LINK(PACE,"待机节奏与视线","Idle style & gaze");
         for(int n=0;n<STAND_COUNT;n++)if(v->active->clips[stand_index(n)].tracks){
             LINK(STANDS,"站姿库","Standing poses");break;
         }
         for(int i=1;i<=2;i++)if(v->active->clips[i].tracks)
-            menu_add(p,CLIP+i,en?eng[i]:zh[i],!m->automatic && !m->external && m->current==i,false);
-        ROW(CLIP+NATIVE_CLIPS,"程序待机","Procedural idle",!m->external && m->current==NATIVE_CLIPS);
+            menu_add(p,CLIP+i,en?eng[i]:zh[i],!m->automatic && m->current==i,false);
+        ROW(CLIP+NATIVE_CLIPS,"程序待机","Procedural idle",m->current==NATIVE_CLIPS);
         ROW(SLOW,"半速","0.5× speed",m->speed==.5f);
         ROW(REGULAR,"原速","Normal speed",m->speed==1);
         ROW(FAST,"加速 1.5×","1.5× speed",m->speed==1.5f);
-        ROW(VMD_OPEN,"打开 VMD 动作…","Open VMD…",m->external!=NULL);
-        if(m->external)ROW(VMD_TRAVEL,"应用 VMD 位移","VMD translation",v->vmd.travel);
         if(duration(v)>0)LINK(PLAYBACK,"时间轴与循环","Timeline & loop");
         ROW(PAUSE,"暂停","Pause",m->paused);
         LINK(EYE_POSES,"眼部表情","Eye expressions");
@@ -579,7 +537,7 @@ static void show_page(Viewer *v,int page){
             if(!c->tracks)continue;
             wchar_t name[64];
             swprintf(name,64,en?L"Stand %02d     %.1f s":L"站姿 %02d     %.1f 秒",n,c->duration);
-            menu_add(p,CLIP+i,name,!m->automatic && !m->external && m->current==i,false);
+            menu_add(p,CLIP+i,name,!m->automatic && m->current==i,false);
         }
         break;
     }
@@ -598,8 +556,6 @@ static void show_page(Viewer *v,int page){
         for(int i=0;i<5;i++)if(m->grip[i].locked)menu_add(p,UNLOCK+i,en?eng[i]:zh[i],false,false);
         ROW(RESET_POSE,"释放所有关节","Free all joints",false);
         if(v->can_undo)ROW(POSE_UNDO,"撤销摆姿","Undo pose",false);
-        if(!m->external)ROW(POSE_WRITE,"保存姿势…","Save pose…",false);
-        ROW(POSE_OPEN,"载入姿势…","Load pose…",false);
         break;
     }
     case CAMERA:
@@ -646,7 +602,6 @@ static void command(Viewer *v,int id){
     Motion *m=&v->motion;
     Camera *c=&v->camera;
     if(id==LANGUAGE)switch_language(v);
-    else if(id==VMD_TRAVEL){v->vmd.travel=!v->vmd.travel;reset_dynamics(&v->active->actor);}
     else if(id>=WEAR_FULL && id<EYE_MODE)change_wear(v,id);
     else if(id>=ITEM)toggle_accessory(&v->active->actor,id-ITEM);
     else if(id>=FAILED_SLOT)enqueue(v,v->failed_card,id-FAILED_SLOT,NULL);
@@ -668,11 +623,6 @@ static void command(Viewer *v,int id){
     case UNDO:enqueue(v,v->active->source.card,v->active->actor.slot,NULL);break;
     case NATURAL:idle_style(m,0,17);hint(v);break;
     case SLOW:case REGULAR:case FAST:m->speed=id==SLOW?.5f:id==FAST?1.5f:1;break;
-    case VMD_OPEN:{
-        static const SDL_DialogFileFilter filter={"VMD","vmd"};
-        SDL_ShowOpenFileDialog(chosen,NULL,v->window,&filter,1,NULL,false);
-        break;
-    }
     case TIMELINE:v->timeline=!v->timeline;hint(v);break;
     case PREVIOUS_FRAME:case STEP:
         seek_motion(&v->active->actor,m,m->time+(id==STEP?1.f:-1.f)/30);hint(v);break;
@@ -694,15 +644,6 @@ static void command(Viewer *v,int id){
     case POSE:snapshot_pose(v);m->pose=!m->pose;motion_release(m,true);break;
     case RESET_POSE:snapshot_pose(v);motion_release(m,true);break;
     case POSE_UNDO:restore_pose(v);break;
-    case POSE_OPEN:case POSE_WRITE:{
-        static const SDL_DialogFileFilter filter={"KKS-in-C","kkpose"};
-        if(id==POSE_WRITE)SDL_ShowSaveFileDialog(chosen,(void*)SAVE_POSE,v->window,&filter,1,NULL);
-        else{
-            static const SDL_DialogFileFilter pose_filters[]={{"KKS-in-C","kkpose"},{"Studio IK","dat"}};
-            SDL_ShowOpenFileDialog(chosen,NULL,v->window,pose_filters,2,NULL,false);
-        }
-        break;
-    }
     case RESET_CAMERA:camera_fit(c,&v->active->actor,v->w,v->h);break;
     case KEEP:v->keep=!v->keep;break;
     case OUTLINE:c->outline=!c->outline;break;
@@ -765,10 +706,6 @@ static void event(Viewer *v,SDL_Event *e) {
     case SDL_EVENT_USER:
         if(e->user.data1){
             if(e->user.code==PICK_ROOT)select_root(v,e->user.data1,true);
-            else if(e->user.code==SAVE_POSE){
-                bool ok=v->active && pose_save(e->user.data1,&v->active->actor,&v->motion);
-                status(v,ok?UI(v,"已保存动作时间和锁定关节","Pose saved"):UI(v,"未保存，请选择新的 .kkpose 文件名","Choose an unused .kkpose name"));
-            }
             else drop(v,e->user.data1);
             SDL_free(e->user.data1);
         }
@@ -871,7 +808,6 @@ static bool frame(Viewer *v,float dt){
 static void shutdown_viewer(Viewer *v){
     menu_close(&v->menu,&v->render);
     loader_cancel(&v->loader,true);
-    vmd_free(&v->vmd);
     gallery_free(&v->gallery);
     candidate_free(v->active);
     clear_failure(v);

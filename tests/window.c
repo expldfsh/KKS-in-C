@@ -339,61 +339,6 @@ int main(int argc,char **argv){
     e.type=SDL_EVENT_WINDOW_FOCUS_LOST;
     event(&v,&e);
     assert(v.drag<0 && !v.motion.grip[0].held);
-    if(argc>7){
-        char *path=NULL;SDL_asprintf(&path,"%s.kkpose",argv[7]);
-        Motion prior=v.motion;
-        for(int i=0;i<5;i++){
-            Grip *g=v.motion.grip+i;g->locked=true;
-            g->target=i==4?(V3){.2f,.1f,0}:add(position(a,g->end),(V3){.02f,.03f,.01f});
-        }
-        char *legacy=NULL;SDL_asprintf(&legacy,"%s-v1.kkpose",argv[7]);
-        assert(pose_save(legacy,a,&v.motion));
-        Motion check=v.motion;check.eyes=EYES_CLOSED;
-        Source original=source_open(legacy);
-        assert(pose_read(original.bytes,a,v.active->clips,&check) && check.eyes==EYES_MOTION);
-        source_close(&original);SDL_free(legacy);
-        v.motion.eyes=EYES_RIGHT;
-        assert(pose_save(path,a,&v.motion) && !pose_save(path,a,&v.motion));
-        v.motion=prior;
-        push_file(path);wait_load(&v);
-        assert(v.motion.pose && v.motion.paused && v.motion.grip[4].locked && v.can_undo);
-        assert(v.motion.eyes==EYES_RIGHT);
-        for(int i=0;i<5;i++)assert(v.motion.grip[i].locked && v.motion.grip[i].mix==1);
-        V3 wrist=position(a,v.motion.grip[0].end);
-        restore_pose(&v);assert(!v.motion.grip[0].locked);
-        push_file(path);wait_load(&v);
-        assert(len(sub(wrist,position(a,v.motion.grip[0].end)))<.00001f);
-        restore_pose(&v);
-        assert(!pose_read((Bytes){(void*)"bad",3},a,v.active->clips,&v.motion));
-        SDL_free(path);puts("pose five locks, restore and undo OK");
-    }
-    if(argc>9){
-        push_file(argv[8]);wait_load(&v);
-        assert(v.motion.external && duration(&v)>0);
-        float seconds=duration(&v);
-        open_menu(&v,25,35);menu_choose(&v,MOTIONS);
-        assert(!v.vmd.travel);menu_choose(&v,VMD_TRAVEL);assert(v.vmd.travel);
-        assert(frame(&v,1.f/60));
-        int root=bone(a,"cf_j_root");
-        assert(root>=0 && len(sub(sub(a->bones[root].pose.t,a->bones[root].rest.t),
-            vmd_offset(&v.vmd,v.motion.time)))<.0001f);
-        push_file(argv[9]);wait_load(&v);
-        assert(v.motion.external && duration(&v)==seconds);
-        for(int i=0;i<60;i++)assert(frame(&v,1.f/60));
-        choose_clip(&v.motion,0,true);assert(!v.motion.external);
-        puts("VMD drop, reject camera, return to idle OK");
-    }
-    if(argc>11){
-        push_file(argv[10]);wait_load(&v);
-        assert(v.motion.pose && v.motion.grip[3].locked && v.motion.paused);
-        V3 end=position(a,v.motion.grip[1].end);
-        assert(len(end)<3);
-        push_file(argv[11]);wait_load(&v);
-        assert(v.motion.grip[3].locked && len(sub(position(a,v.motion.grip[1].end),end))<.001f);
-        restore_pose(&v);
-        assert(!v.motion.pose);
-        puts("Studio IK standing pose, FK rejection and undo OK");
-    }
     if(v.motion.current==NEUTRAL_STAND)choose_clip(&v.motion,0,false);
     open_menu(&v,20,50);menu_choose(&v,MOTIONS);menu_choose(&v,PLAYBACK);
     menu_choose(&v,TIMELINE);assert(v.timeline && !v.menu.page);

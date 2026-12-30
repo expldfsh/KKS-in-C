@@ -16,8 +16,6 @@
 #include "physics.h"
 #include "batch.h"
 #include "garment.h"
-#include "vmd.h"
-#include "pose.h"
 #include "editor.h"
 
 static void component_edits(void){
@@ -118,56 +116,6 @@ static void shared_maps(void){
     assert(!install_map(&a,x,data,false) && !a.texture_bytes);
     actor_free(&a);mz_free(png);
 }
-static bool count_pose(const char *path,uint64_t bytes,uint64_t stamp,void *data){
-    Source src=source_open(path);
-    V3 targets[13];
-    int *counts=data;
-    counts[studio_targets(src.bytes,targets)]++;
-    if(src.bytes.n>500)assert(studio_targets(slice(src.bytes,0,500),targets)!=STUDIO_STANDING);
-    source_close(&src);
-    return true;
-}
-
-static int vmd_test(char **args){
-    Loader l={0};
-    if(!request(&l,args[0],args[1],-1,NULL))return 2;
-    Candidate *c=finish_load(&l);
-    if(!c || c->error){candidate_free(c);return 2;}
-    Actor *a=&c->actor;
-    Source good=source_open(args[2]),bad=source_open(args[3]);
-    Vmd anim={0};
-    assert(vmd_load(&anim,a,good.bytes));
-    assert(!vmd_load(&anim,a,slice(good.bytes,0,80)) && !vmd_load(&anim,a,bad.bytes));
-    int tracks=0,legs=0,fingers=0,hand=bone(a,"cf_j_hand_L");
-    for(int i=0;i<VMD_CHANNELS;i++)if(anim.tracks[i].count){
-        tracks++;legs+=i>=VMD_LEGS && i<VMD_FINGERS;fingers+=i>=VMD_FINGERS && i<VMD_CENTER;
-    }
-    printf("lower body and shoulders=%d fingers=%d\n",legs,fingers);
-    assert(anim.duration>0 && tracks>3);
-    source_close(&good);source_close(&bad);
-    vmd_apply(&anim,a,0);
-    V3 start=position(a,hand);
-    float delta=0,travel=0,blink=0,wink=0;
-    for(int i=0;i<=600;i++){
-        float l=vmd_eye(&anim,anim.duration*i/600,false),r=vmd_eye(&anim,anim.duration*i/600,true);
-        assert(l>=0 && r>=0 && l<=1 && r<=1);
-        blink=fmaxf(blink,fmaxf(l,r));wink=fmaxf(wink,fabsf(l-r));
-    }
-    printf("eye keys=%d blink=%.3f asymmetry=%.3f\n",anim.eye_keys,blink,wink);
-    assert(len(vmd_offset(&anim,0))<1e-6f);
-    for(int i=1;i<=60;i++){
-        travel=fmaxf(travel,len(vmd_offset(&anim,anim.duration*i/60)));
-        vmd_apply(&anim,a,anim.duration*i/60);
-        V3 p=position(a,hand);
-        assert(len(p)<4 && len(position(a,bone(a,"cf_j_leg03_L")))<4 && len(position(a,bone(a,"cf_j_index03_R")))<4);
-        delta=fmaxf(delta,len(sub(start,p)));
-    }
-    printf("VMD tracks=%d keys=%d duration=%.2f wrist range=%.3f\n",tracks,anim.keys,anim.duration,delta);
-    assert(isfinite(travel));
-    printf("relative travel=%.3f\n",travel);
-    vmd_free(&anim);candidate_free(c);
-    return delta>.001f?0:1;
-}
 #include "motion.h"
 #include "actor_test.h"
 #include "catalog.h"
@@ -233,13 +181,6 @@ int main(int argc, char **argv) {
     if(argc==6 && (!strcmp(argv[1],"garment") || !strcmp(argv[1],"parts")))
         return garment_test(argv[2],argv[3],atoi(argv[4]),atoi(argv[5]),!strcmp(argv[1],"parts"));
     if(argc>=5 && !strcmp(argv[1],"batch"))return batch(argv[2],argv[3],atoi(argv[4]),argc==6 && !strcmp(argv[5],"all"),NULL,NULL);
-    if(argc==6 && !strcmp(argv[1],"vmd"))return vmd_test(argv+2);
-    if(argc==3 && !strcmp(argv[1],"studio")){
-        int counts[4]={0};
-        if(!walk_files(argv[2],".dat",count_pose,counts))return 2;
-        printf("invalid=%d unsupported=%d IKoff=%d standing=%d\n",counts[0],counts[1],counts[2],counts[3]);
-        return counts[3]?0:2;
-    }
     card_test();
     {
         // Synthetic body table. A truncated record must leave the entire
@@ -272,7 +213,6 @@ int main(int argc, char **argv) {
         assert(len(sub(joints[2].pose.s,v(1.08f,1.08f,1.08f)))<1e-6f && joints[2].pose.t.y==.123f);
         assert(len(sub(joints[3].pose.s,v(2.13913f,.869565f,.969049f)))<1e-5f);
     }
-    VmdKey wink_keys[]={{.frame=0},{.frame=15,.position={1,0,0}}};
     {
         // A flat leaf stays flat through skinning, without affecting its parent.
         uint8_t records[]={0x91,0x92,0xa9,'c','f','_','J','_','T','e','s','t',
@@ -389,10 +329,6 @@ int main(int argc, char **argv) {
     }
     section_test();
     particle_test();
-    Vmd wink_motion={.eye_keys=2,.duration=1};
-    wink_motion.eyelids[1]=(VmdChannel){.count=2,.keys=wink_keys};
-    assert(fabsf(vmd_eye(&wink_motion,.25f,false)-.5f)<1e-5f && vmd_eye(&wink_motion,.25f,true)==0);
-    assert(vmd_eye(&wink_motion,.5f,false)==1 && vmd_eye(&wink_motion,1,false)==0);
     for(int i=0;i<LAYER_COUNT;i++)if(ALL_LAYERS&(1u<<i))assert(clothing_layer(clothes_category(i))==i);
     assert(clothing_layer(201)==0 && clothing_layer(212)==0 && clothing_layer(126)<0);
     assert(clothing_variant("n_panst_b") && !clothing_variant("n_panst_a"));
