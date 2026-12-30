@@ -168,6 +168,60 @@ static void material(Build *ctx,Unity *u,Surface *s,Unity *owner,Object *mat,Val
     }
     ctx->a->texture_bytes+=s->tex.size+s->mask.size;
 }
+// Takes ownership of m, including hidden or rejected material groups.
+static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value spec,
+                           const Part *part,Mesh m,Field reference,bool secondary){
+    Actor *a=ctx->a;
+    if(m.nv+a->nv>2000000 || m.ni+a->ni>12000000){mesh_free(&m);return false;}
+    Surface *surfaces=realloc(a->surfaces,(a->ns+1)*sizeof(Surface));
+    if(!surfaces){mesh_free(&m);return false;}
+    a->surfaces=surfaces;
+    Surface *s=surfaces+a->ns++;
+    *s=(Surface){.kind=style,.mesh=m,.uv={1,1,0,0},.mask_uv={1,1,0,0},
+        .cutoff=style==HAIR?.4f:.48f,.opacity=1,.rim=.07f,.outline=1,.accessory=ctx->accessory,.category=part?part->category:0};
+    strcpy(s->name,j->name);
+    Unity *owner;
+    Object *mat=linked_object(ctx->mount,u,reference,&owner);
+    if(secondary && kind==CLOTH && a->texture_bytes<=(192u<<20)){
+        linked_map(ctx,u,owner,mat,&s->tex,"_MainTex");
+        linked_map(ctx,u,owner,mat,&s->mask,"_ColorMask");
+    }
+    material(ctx,u,s,owner,mat,spec,part);
+    for(int k=0;k<3;k++){
+        V3 color=a->skin;
+        switch(style){
+            case HAIR:color=vector(member(spec,k==0?"baseColor":k==1?"startColor":"endColor"),v(.2f,.16f,.2f));break;
+            case WHITE:color=ONE;break;
+            case IRIS:color=vector(member(item(member(spec,"pupil"),strstr(s->name,"_R")?1:0),"baseColor"),v(.25f,.3f,.4f));break;
+            case EYELINE:case BROW:color=vector(member(spec,style==BROW?"eyebrowColor":"eyelineColor"),v(.15f,.1f,.1f));break;
+            case CLOTH:color=vector(member(item(member(spec,"colorInfo"),k),"baseColor"),v(.4f,.4f,.5f));break;
+            case ACCESSORY:color=vector(item(member(spec,"color"),k),ONE);break;
+        }
+        s->colors[k]=color;
+    }
+    Bytes material_name=object_name(owner,mat);
+    int type=kind==ACCESSORY?2:kind==CLOTH?1:kind==HAIR?3:4;
+    int slot=type==2?ctx->accessory:type==1?ctx->clothing:type==3?ctx->hair:0;
+    Editor *active_editor=ctx->override && type<=2?&ctx->trial_editor:&ctx->editor;
+    bool show=editor_apply(active_editor,a,s,material_name,type,slot);
+    s->lens=kind==ACCESSORY && SDL_strcasestr(j->name,"glasses_lends");
+    bool decal=kind==ACCESSORY && !s->edited && !s->lens &&
+        !s->tex.pixels && (m.ni<=12 || !SDL_strcasecmp(s->name,"O_nosetama"));
+    if(!show || decal || s->opacity<=0){
+        a->texture_bytes-=s->tex.size+s->mask.size+s->under.size;
+        free(s->under.pixels);
+        free(s->tex.pixels);free(s->mask.pixels);
+        mesh_free(&s->mesh);a->ns--;
+        if(decal)missing(a,part?part->category:0,part?part->id:0,ctx->part_guid,"缺失贴花纹理");
+        return true;
+    }
+    mark_weights(a,&m);
+    a->nv+=m.nv;a->ni+=m.ni;
+    return true;
+}
+static bool same_reference(Field x,Field y){
+    return x.bytes.n==12 && y.bytes.n==12 && !memcmp(x.bytes.p,y.bytes.p,12);
+}
 static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value spec,const Part *part) {
     Prefab p;
     Actor *a=ctx->a;
@@ -223,52 +277,27 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
             missing(a,part?part->category:0,part?part->id:0,ctx->part_guid,"对象或网格不支持");
             continue;
         }
-        if(m.nv+a->nv>2000000 || m.ni+a->ni>12000000){mesh_free(&m);break;}
-        Surface *surfaces=realloc(a->surfaces,(a->ns+1)*sizeof(Surface));
-        if(!surfaces){mesh_free(&m);break;}
-        a->surfaces=surfaces;
-        for(int k=0;k<m.nb;k++){
-            m.bones[k].joint=map[m.bones[k].joint];
-        }
-        Surface *s=surfaces+a->ns++;
-        *s=(Surface){.kind=style,.mesh=m,.uv={1,1,0,0},.mask_uv={1,1,0,0},
-            .cutoff=style==HAIR?.4f:.48f,.opacity=1,.rim=.07f,.outline=1,.accessory=ctx->accessory,.category=part?part->category:0};
-        strcpy(s->name,j->name);
-        Field render=fields(u,j->renderer);
-        Array materials=array(field(render,"m_Materials"));
-        Unity *owner;
-        Object *mat=linked_object(ctx->mount,u,element(materials,0),&owner);
-        material(ctx,u,s,owner,mat,spec,part);
-        for(int k=0;k<3;k++){
-            V3 color=a->skin;
-            switch(style){
-                case HAIR:color=vector(member(spec,k==0?"baseColor":k==1?"startColor":"endColor"),v(.2f,.16f,.2f));break;
-                case WHITE:color=ONE;break;
-                case IRIS:color=vector(member(item(member(spec,"pupil"),strstr(s->name,"_R")?1:0),"baseColor"),v(.25f,.3f,.4f));break;
-                case EYELINE:case BROW:color=vector(member(spec,style==BROW?"eyebrowColor":"eyelineColor"),v(.15f,.1f,.1f));break;
-                case CLOTH:color=vector(member(item(member(spec,"colorInfo"),k),"baseColor"),v(.4f,.4f,.5f));break;
-                case ACCESSORY:color=vector(item(member(spec,"color"),k),ONE);break;
-            }
-            s->colors[k]=color;
-        }
-        Bytes material_name=object_name(owner,mat);
-        int type=kind==ACCESSORY?2:kind==CLOTH?1:kind==HAIR?3:4;
-        int slot=type==2?ctx->accessory:type==1?ctx->clothing:type==3?ctx->hair:0;
-        Editor *active_editor=ctx->override && type<=2?&ctx->trial_editor:&ctx->editor;
-        bool show=editor_apply(active_editor,a,s,material_name,type,slot);
-        s->lens=kind==ACCESSORY && SDL_strcasestr(j->name,"glasses_lends");
-        bool decal=kind==ACCESSORY && !s->edited && !s->lens &&
-            !s->tex.pixels && (m.ni<=12 || !SDL_strcasecmp(s->name,"O_nosetama"));
-        if(!show || decal || s->opacity<=0){
-            a->texture_bytes-=s->tex.size+s->mask.size+s->under.size;
-            free(s->under.pixels);
-            free(s->tex.pixels);free(s->mask.pixels);
-            mesh_free(&s->mesh);a->ns--;
-            if(decal)missing(a,part?part->category:0,part?part->id:0,ctx->part_guid,"缺失贴花纹理");
+        for(int k=0;k<m.nb;k++)m.bones[k].joint=map[m.bones[k].joint];
+        Array materials=array(field(fields(u,j->renderer),"m_Materials"));
+        bool split=(kind==ACCESSORY || kind==CLOTH || kind==HAIR) &&
+            m.submeshes>1 && m.submeshes<=64 && m.submeshes==materials.n && a->ns+materials.n<=512;
+        if(!split){
+            if(!append_surface(ctx,u,j,kind,style,spec,part,m,element(materials,0),false))break;
             continue;
         }
-        mark_weights(a,&m);
-        a->nv+=m.nv;a->ni+=m.ni;
+        for(int first=0,end;first<materials.n;first=end){
+            Field ref=element(materials,first);
+            end=first+1;
+            while(end<materials.n && same_reference(ref,element(materials,end)))end++;
+            if(m.ends[end-1]==(first?m.ends[first-1]:0))continue;
+            Mesh group;
+            if(!mesh_part(&group,&m,first,end)){
+                missing(a,part?part->category:0,part?part->id:0,ctx->part_guid,"对象或网格不支持");
+                break;
+            }
+            if(!append_surface(ctx,u,j,kind,style,spec,part,group,ref,first>0))break;
+        }
+        mesh_free(&m);
     }
 done:
     free(map);prefab_free(&p);
