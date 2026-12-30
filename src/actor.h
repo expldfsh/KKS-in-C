@@ -8,7 +8,8 @@ enum { BODY, FACE, HAIR, CLOTH, EYELINE, WHITE, IRIS, BROW, ACCESSORY };
 typedef struct {
     float damping,elasticity,stiffness,inertia,weight,radius;
     int axis;
-    bool authored;
+    bool authored,root;
+    V3 force;
 } Spring;
 typedef struct {
     char name[128];

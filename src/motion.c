@@ -93,12 +93,15 @@ int pick_limb(const Actor *a,Motion *m,V3 eye,V3 ray){
     if(pick>=0)m->grip[pick]=selected;
     return pick;
 }
+static bool mobile(const Bone *b){
+    return b->dynamic && b->weighted && b->parent>=0 && !b->spring.root && len(b->rest.t)>.0001f;
+}
 int pick_strand(const Actor *a,V3 eye,V3 ray){
     int best=-1;
     float nearest=body_depth(a,eye,ray);
     for(int i=0;i<a->nb;i++){
         const Bone *b=a->bones+i;
-        if(!b->dynamic || !b->weighted || b->parent<0)continue;
+        if(!mobile(b))continue;
         V3 p=position(a,i);
         if(len(sub(p,position(a,b->parent)))<.001f)continue;
         float d=contact(eye,ray,p,.038f);
@@ -112,7 +115,7 @@ void brush(Actor *a,V3 eye,V3 ray,V3 delta) {
     if(nearest>=0)z=fminf(z,dot(sub(position(a,nearest),eye),ray)+.03f);
     for(int i=0;i<a->nb;i++){
         Bone *b=a->bones+i;
-        if(!b->dynamic || !b->weighted)continue;
+        if(!mobile(b))continue;
         V3 p=position(a,i),arm=sub(p,position(a,b->parent));
         float d=contact(eye,ray,p,.052f);
         if(d<z && d<1e5f){
@@ -129,54 +132,73 @@ void reset_dynamics(Actor *a){
         b->anchored=false;
     }
 }
+// Solve around the animated link, with roots anchored to their prefab.
+// Re-evaluate from the sampled pose each frame so branches cannot accumulate
+// length or feed their last simulated position back into their own inertia.
 static void dynamics(Actor *a,Motion *m,float dt) {
     m->step+=dt;
-    while(m->step>=1.f/60){
-        m->step-=1.f/60;
-        for(int i=0;i<a->nb;i++){
-            Bone *b=a->bones+i;
-            if(!b->dynamic || !b->weighted)continue;
-            V3 p=position(a,i);
-            for(int h=0;h<2;h++){
-                V3 to=sub(p,position(a,m->grip[h].end));
-                if(len(to)<.065f+fminf(b->spring.radius,.035f))b->velocity=add(b->velocity,mul(cross(v(0,-1,0),unit(to)),.15f));
+    int steps=(int)(m->step*60.f);
+    m->step-=steps/60.f;
+    for(int i=0;i<a->nb;i++){
+        Bone *b=a->bones+i;
+        if(!mobile(b))continue;
+        Spring s=b->spring;
+        V3 p=position(a,i),link=sub(p,position(a,b->parent));
+        float length=len(link);
+        if(length<.0001f)continue;
+        V3 along=unit(link);
+        float spring=s.authored?2.f+2.8f*s.elasticity+1.4f*s.stiffness:2.8f;
+        float retention=s.authored?.86f-.23f*s.damping:.82f;
+        V3 goal=ZERO;
+        // Collide with the wrist and forearm capsules, not just the hand point.
+        for(int h=0;h<2;h++){
+            Grip *g=m->grip+h;
+            if(g->end<0 || g->mid<0)continue;
+            V3 start=position(a,g->mid),arm=sub(position(a,g->end),start);
+            float t=clampf(dot(arm,sub(p,start))/fmaxf(dot(arm,arm),1e-6f),0,1);
+            V3 to=sub(p,add(start,mul(arm,t)));
+            float gap=.043f+fminf(s.radius,.035f)-len(to);
+            if(gap>0 && len(to)>.0001f)
+                goal=add(goal,mul(cross(along,unit(to)),fminf(.1f,gap/fmaxf(length,.08f))));
+        }
+        if(i==m->strand)goal=mul(cross(along,m->pull),1/fmaxf(.035f,length));
+        if(len(goal)>.22f)goal=mul(unit(goal),.22f);
+        Mat parent=a->bones[b->parent].world;
+        V3 lock=ZERO;
+        if(s.axis>=1 && s.axis<=3)lock=unit(column(parent,s.axis-1));
+        // Measure motion at the unmodified endpoint. Rotation about a stationary
+        // socket and IK edits while paused both contribute to the inertial lag.
+        V3 delta=sub(p,b->anchor),impulse=ZERO;
+        if(steps){
+            if(b->anchored && len(delta)<.09f)
+                impulse=mul(cross(along,delta),-6.f*(1-s.inertia)/(steps*fmaxf(length,.06f)));
+            b->anchor=p;b->anchored=true;
+        }
+        for(int step=0;step<steps;step++){
+            V3 target=goal;
+            if(!m->paused && !m->pose && i!=m->strand){
+                float t=m->clock-m->step-(steps-1-step)/60.f;
+                float air=(.011f*sinf(1.57f*t+p.y*2)+.006f*sinf(2.39f*t+p.x*5))*(1-s.stiffness);
+                target=add(target,cross(along,add(v(air,0,air*.35f),s.force)));
             }
-            V3 goal=ZERO;
-            if(i==m->strand && b->parent>=0){
-                V3 link=sub(p,position(a,b->parent));
-                goal=mul(cross(unit(link),m->pull),1/fmaxf(.055f,len(link)));
-                if(len(goal)>.22f)goal=mul(unit(goal),.22f);
-            }
-            float spring=2.8f,retention=.82f;
-            if(b->spring.authored){
-                Spring s=b->spring;
-                spring=2.f+2.8f*s.elasticity+1.4f*s.stiffness;
-                retention=.86f-.23f*s.damping;
-                // Parent translation drives lag in world space. Ignore
-                // teleports and reset the history on timeline jumps.
-                V3 anchor=position(a,b->parent),delta=sub(anchor,b->anchor);
-                if(b->anchored && !m->paused && len(delta)<.06f){
-                    V3 lag=cross(unit(sub(p,anchor)),delta);
-                    b->velocity=sub(b->velocity,mul(lag,24*(1-s.inertia)));
-                }
-                b->anchor=anchor;b->anchored=true;
-                if(s.axis>=1 && s.axis<=3){
-                    V3 axis=unit(column(a->bones[b->parent].world,s.axis-1));
-                    goal=mul(axis,dot(goal,axis));
-                    b->velocity=mul(axis,dot(b->velocity,axis));
-                }
-            }
-            b->velocity=mul(sub(b->velocity,mul(sub(b->swing,goal),spring)),retention);
+            b->velocity=add(b->velocity,impulse);
+            b->velocity=mul(sub(b->velocity,mul(sub(b->swing,target),spring)),retention);
+            if(s.axis>=1 && s.axis<=3)b->velocity=mul(lock,dot(b->velocity,lock));
+            if(len(b->velocity)>4)b->velocity=mul(unit(b->velocity),4);
             b->swing=add(b->swing,mul(b->velocity,1.f/60));
             if(len(b->swing)>.24f)b->swing=mul(unit(b->swing),.24f);
         }
-    }
-    for(int i=0;i<a->nb;i++){
-        Bone *b=a->bones+i;
-        if(!b->dynamic || !b->weighted || len(b->swing)<.0001f)continue;
-        V3 axis_local=dir(inverse(a->bones[b->parent].world),b->swing);
-        float weight=b->spring.authored?b->spring.weight:1;
-        b->pose.r=qmul(axis(axis_local,len(b->swing)*weight),b->pose.r);
+        if(len(b->swing)<.00001f)continue;
+        float weight=s.authored?s.weight:1;
+        // Move the endpoint itself. A leaf rotated around its own pivot
+        // would leave every vertex near that pivot virtually stationary.
+        V4 q=axis(b->swing,len(b->swing)*weight);
+        V3 moved=dir(transform((TRS){ZERO,q,ONE}),link);
+        V3 local=dir(inverse(parent),moved);
+        if(!(len(local)>.00001f && len(local)<2))continue;
+        V4 change=between(b->pose.t,local);
+        b->pose.t=local;
+        b->pose.r=qnorm(qmul(slerp(IDQ,change,.42f),b->pose.r));
     }
     world_pose(a);
 }
