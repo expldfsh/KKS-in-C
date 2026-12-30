@@ -93,9 +93,10 @@ float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
         return float4(lerp(float3(.70,.82,.91),saturate(color.rgb),.16)+highlight*.24,
                       .065+edge*.22+highlight*.14);
     }
-    float light=dot(n,normalize(float3(-.45,.65,.66)));
+    float3 key=normalize(float3(-.35,.53,.78));
+    float light=dot(n,key);
     float shade=smoothstep(-.1,.02,light);
-    float3 tone=lerp(float3(.79,.73,.81),float3(1,.99,.98),shade);
+    float3 tone=lerp(float3(.72,.65,.83),float3(1,.98,1),shade);
     if(kind==0){
         // Body overlays and skin use the same UVs even without clothing.
         if(trim.w>0)clip((trim.w==2?m.g:m.r)-.5);
@@ -109,7 +110,7 @@ float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
                    (1-smoothstep(.001,.0028,abs(bind.y-.0104)))*step(.083,bind.z);
         albedo*=lerp(1,float3(.5,.31,.32),crease*lips);
         if(trim.w>0)albedo=lerp(albedo,trim.rgb,m.a);
-        tone=lerp(float3(.93,.83,.85),1,smoothstep(-.65,-.05,light));
+        tone=lerp(float3(.93,.80,.85),1,smoothstep(-.6,.12,light));
     }else if(kind==2 || style.x==1){
         if(trim.w>0){
             if(!blendAlpha && !opaque)clip(m.a-.38);
@@ -170,18 +171,45 @@ float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
     if(skinAndView.w==1)return float4(saturate(albedo),alpha);
     if(skinAndView.w==2)return float4(.5+.5*n,alpha);
     if(skinAndView.w==3)return float4(trim.w>0?m.rgb:.2,alpha);
-    float rim=properties.w*(1-facing)*(kind<=3);
-    float spec=properties.z*pow(saturate(dot(n,normalize(eye+float3(-.45,.65,.66)))),32)*.22;
+    // A broad key, cool skylight and grazing fill keep unlit folds and
+    // dark hair readable. Keep outlines and the painted eye layers separate.
+    bool strand=kind==2 || style.x==1;
+    bool fabric=kind==3 || kind==8;
+    float3 rim=0;
+    if(strand || fabric){
+        float wrap=saturate(.45+.55*light);
+        float3 ambient=lerp(float3(.045,.022,.078),float3(.10,.054,.118),wrap);
+        float darkness=smoothstep(.03,.18,max(albedo.r,max(albedo.g,albedo.b)));
+        float luma=dot(albedo,float3(.2126,.7152,.0722));
+        albedo=lerp(luma.xxx,albedo,1.13);
+        // Unpainted stock garments need more shading from the geometry.
+        albedo*=style.w?lerp(.93,1.12,wrap):lerp(.73,1.04,wrap);
+        albedo+=ambient*(1-saturate(luma))*lerp(.3,1,darkness);
+        rim=properties.w*float3(.92,.82,1)*pow(1-facing,2)*(.5+.5*shade);
+    }else if(kind<=1){
+        tone*=float3(1.025,.982,1.014);
+        rim=properties.w*float3(1,.65,.65)*(1-facing);
+    }else if(kind==5 || kind==6){
+        tone*=lerp(float3(.76,.66,.74),float3(.99,.965,.98),smoothstep(-.25,.75,light));
+    }
+    float spec=properties.z*pow(saturate(dot(n,normalize(eye+key))),32)*.22;
     spec+=glint*(kind<=1?.105:.22)*smoothstep(-.15,.45,light)*(.35+.65*facing);
     if(style.x==3){
         // Sheer fabrics reflect more at grazing angles. Use the map's
         // continuous coverage instead of the opaque garment threshold.
         float fresnel=pow(1-facing,3);
-        float sheen=pow(saturate(dot(n,normalize(eye+float3(-.45,.65,.66)))),12+properties.z*48);
+        float sheen=pow(saturate(dot(n,normalize(eye+key))),12+properties.z*48);
+        // Light scattered through a thin layer is tinted by the wearer.
+        float3 transmitted=skinAndView.rgb*float3(1,.46,.48);
+        albedo+=transmitted*(1-saturate(albedo))*properties.z*(.11+.28*facing);
         spec+=sheen*properties.z*(.08+.22*style.y);
         alpha=lerp(alpha,1,fresnel*.45);
     }
     float3 lit=(albedo*tone+rim+spec)*camera.w;
+    if((strand || fabric) && !style.w){
+        float3 highlight=max(0,lit-.82);
+        lit=min(lit,.82)+highlight/(1+highlight*4.2);
+    }
     if(layers.w>0 && (kind<=3 || kind==8)){
         float edge=1-smoothstep(.015,max(.016,.23*layers.w),facing);
         lit=lerp(lit,lineTint.a>0?lineTint.rgb:float3(.10,.08,.13),.75*edge);
