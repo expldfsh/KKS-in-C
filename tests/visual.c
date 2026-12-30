@@ -12,7 +12,7 @@ int main(int argc,char **argv){
     Source src=source_open(argv[2]);
     int result=1;
     if(!SDL_Init(SDL_INIT_VIDEO) || !render_open(&r,NULL))goto done;
-    printf("driver: %s\n",SDL_GetGPUDeviceDriver(r.gpu));
+    printf("driver: %s samples=%d\n",SDL_GetGPUDeviceDriver(r.gpu),1<<r.samples);
     if(!strcmp(argv[2],"empty")){
         welcome(&r,false,"单击选择 KKS 文件夹，或将文件夹拖到这里",(Bytes){0});
         SDL_Surface *blank=SDL_CreateSurface(740,560,SDL_PIXELFORMAT_RGBA32);

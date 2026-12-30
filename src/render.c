@@ -38,6 +38,7 @@ static bool pipeline(Render *r){
         .vertex_shader=vs,.fragment_shader=ps,
         .vertex_input_state={&layout,1,attrs,5},
         .primitive_type=SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
+        .multisample_state={.sample_count=r->samples},
         .rasterizer_state={.enable_depth_clip=true},
         .depth_stencil_state={.compare_op=SDL_GPU_COMPAREOP_LESS_OR_EQUAL,.enable_depth_test=true,.enable_depth_write=true},
         .target_info={.color_target_descriptions=&color,.num_color_targets=1,
@@ -82,6 +83,9 @@ bool render_open(Render *r,SDL_Window *window){
     if(window && !SDL_ClaimWindowForGPUDevice(r->gpu,window))return false;
     r->window=window;
     r->format=window?SDL_GetGPUSwapchainTextureFormat(r->gpu,window):SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    if(SDL_GPUTextureSupportsSampleCount(r->gpu,r->format,SDL_GPU_SAMPLECOUNT_4) &&
+       SDL_GPUTextureSupportsSampleCount(r->gpu,SDL_GPU_TEXTUREFORMAT_D32_FLOAT,SDL_GPU_SAMPLECOUNT_4))
+        r->samples=SDL_GPU_SAMPLECOUNT_4;
     if(!pipeline(r))return false;
     SDL_GPUSamplerCreateInfo si={.min_filter=SDL_GPU_FILTER_LINEAR,.mag_filter=SDL_GPU_FILTER_LINEAR};
     r->sampler=SDL_CreateGPUSampler(r->gpu,&si);
@@ -106,6 +110,7 @@ void render_close(Render *r){
     SDL_WaitForGPUIdle(r->gpu);
     release(r,&r->model);
     if(r->depth)SDL_ReleaseGPUTexture(r->gpu,r->depth);
+    if(r->msaa)SDL_ReleaseGPUTexture(r->gpu,r->msaa);
     if(r->panel)SDL_ReleaseGPUTexture(r->gpu,r->panel);
     if(r->white)SDL_ReleaseGPUTexture(r->gpu,r->white);
     if(r->sampler)SDL_ReleaseGPUSampler(r->gpu,r->sampler);
@@ -244,10 +249,16 @@ bool render_frame(Render *r,const Actor *a,Camera cam,void *capture,int width,in
     }
     if(r->w!=w || r->h!=h || !r->depth){
         if(r->depth)SDL_ReleaseGPUTexture(r->gpu,r->depth);
-        r->depth=texture(r,w,h,SDL_GPU_TEXTUREFORMAT_D32_FLOAT,SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET);
+        if(r->msaa)SDL_ReleaseGPUTexture(r->gpu,r->msaa);
+        SDL_GPUTextureCreateInfo info={.type=SDL_GPU_TEXTURETYPE_2D,
+            .format=SDL_GPU_TEXTUREFORMAT_D32_FLOAT,.usage=SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET,
+            .width=w,.height=h,.layer_count_or_depth=1,.num_levels=1,.sample_count=r->samples};
+        r->depth=SDL_CreateGPUTexture(r->gpu,&info);
+        info.format=r->format;info.usage=SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+        r->msaa=r->samples?SDL_CreateGPUTexture(r->gpu,&info):NULL;
         r->w=w;r->h=h;
     }
-    if(!r->depth || (a && !palette(r,cmd,a))){
+    if(!r->depth || (r->samples && !r->msaa) || (a && !palette(r,cmd,a))){
         SDL_SubmitGPUCommandBuffer(cmd);
         if(capture)SDL_ReleaseGPUTexture(r->gpu,target);
         return false;
@@ -255,6 +266,12 @@ bool render_frame(Render *r,const Actor *a,Camera cam,void *capture,int width,in
     SDL_FColor backgrounds[]={{.85f,.89f,.93f,1},{.14f,.16f,.21f,1},{.99f,.94f,.9f,1},{0,0,0,0}};
     SDL_GPUColorTargetInfo color={.texture=target,.load_op=SDL_GPU_LOADOP_CLEAR,
         .store_op=SDL_GPU_STOREOP_STORE,.clear_color=backgrounds[cam.background&3]};
+    if(r->msaa){
+        color.texture=r->msaa;
+        color.store_op=SDL_GPU_STOREOP_RESOLVE;
+        color.resolve_texture=target;
+        color.cycle=true;
+    }
     SDL_GPUDepthStencilTargetInfo z={.texture=r->depth,.load_op=SDL_GPU_LOADOP_CLEAR,
         .store_op=SDL_GPU_STOREOP_DONT_CARE,.clear_depth=1,.cycle=true};
     SDL_GPURenderPass *pass=SDL_BeginGPURenderPass(cmd,&color,1,&z);

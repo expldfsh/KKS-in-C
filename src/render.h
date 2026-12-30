@@ -19,7 +19,8 @@ typedef struct {
     SDL_GPUTextureFormat format;
     SDL_GPUGraphicsPipeline *pipeline;
     SDL_GPUSampler *sampler;
-    SDL_GPUTexture *depth,*white,*panel;
+    SDL_GPUTexture *depth,*white,*panel,*msaa;
+    SDL_GPUSampleCount samples;
     int w,h;
     Model model;
 } Render;
