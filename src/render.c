@@ -133,7 +133,7 @@ static SDL_GPUTransferBuffer *transfer(Render *r,int size,bool download){
     SDL_GPUTransferBufferCreateInfo info={.size=size,.usage=download?SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD:SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD};
     return SDL_CreateGPUTransferBuffer(r->gpu,&info);
 }
-static SDL_GPUTexture *upload_image(Render *r,SDL_GPUCopyPass *pass,Image img){
+static SDL_GPUTexture *upload_levels(Render *r,SDL_GPUCopyPass *pass,Image img,int levels){
     SDL_GPUTextureFormat fmt=img.format==10?SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM:
         img.format==12?SDL_GPU_TEXTUREFORMAT_BC3_RGBA_UNORM:img.format==25?SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM:
         SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
@@ -146,7 +146,10 @@ static SDL_GPUTexture *upload_image(Render *r,SDL_GPUCopyPass *pass,Image img){
     bool pad=block && !strcmp(SDL_GetGPUDeviceDriver(r->gpu),"direct3d12");
     int pitch=pad?(tight+255)&~255:tight;
     if(img.size!=(size_t)rows*tight)return NULL;
-    SDL_GPUTexture *t=texture(r,img.w,img.h,fmt,SDL_GPU_TEXTUREUSAGE_SAMPLER);
+    SDL_GPUTextureCreateInfo info={.type=SDL_GPU_TEXTURETYPE_2D,.format=fmt,
+        .usage=SDL_GPU_TEXTUREUSAGE_SAMPLER|(levels>1?SDL_GPU_TEXTUREUSAGE_COLOR_TARGET:0),
+        .width=img.w,.height=img.h,.layer_count_or_depth=1,.num_levels=levels};
+    SDL_GPUTexture *t=SDL_CreateGPUTexture(r->gpu,&info);
     if(!t)return NULL;
     SDL_GPUTransferBuffer *buf=transfer(r,pitch*rows,false);
     void *dst=buf?SDL_MapGPUTransferBuffer(r->gpu,buf,false):NULL;
@@ -161,6 +164,9 @@ static SDL_GPUTexture *upload_image(Render *r,SDL_GPUCopyPass *pass,Image img){
     if(buf)SDL_ReleaseGPUTransferBuffer(r->gpu,buf);
     return t;
 }
+static SDL_GPUTexture *upload_image(Render *r,SDL_GPUCopyPass *pass,Image img){
+    return upload_levels(r,pass,img,1);
+}
 bool render_open(Render *r,SDL_Window *window){
     *r=(Render){0};
     r->gpu=SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_DXIL|SDL_GPU_SHADERFORMAT_SPIRV,false,NULL);
@@ -172,7 +178,9 @@ bool render_open(Render *r,SDL_Window *window){
        SDL_GPUTextureSupportsSampleCount(r->gpu,SDL_GPU_TEXTUREFORMAT_D32_FLOAT,SDL_GPU_SAMPLECOUNT_4))
         r->samples=SDL_GPU_SAMPLECOUNT_4;
     if(!pipeline(r))return false;
-    SDL_GPUSamplerCreateInfo si={.min_filter=SDL_GPU_FILTER_LINEAR,.mag_filter=SDL_GPU_FILTER_LINEAR};
+    SDL_GPUSamplerCreateInfo si={.min_filter=SDL_GPU_FILTER_LINEAR,.mag_filter=SDL_GPU_FILTER_LINEAR,
+        .mipmap_mode=SDL_GPU_SAMPLERMIPMAPMODE_LINEAR,.max_lod=12,.mip_lod_bias=-.35f,
+        .enable_anisotropy=true,.max_anisotropy=4};
     r->sampler=SDL_CreateGPUSampler(r->gpu,&si);
     SDL_GPUCommandBuffer *cmd=SDL_AcquireGPUCommandBuffer(r->gpu);
     if(!cmd)return false;
@@ -250,6 +258,7 @@ bool render_model(Render *r,Actor *a){
     SDL_GPUCopyPass *pass=SDL_BeginGPUCopyPass(cmd);
     copy_buffer(pass,temp,0,m.vertices,vs,false);
     copy_buffer(pass,temp,vs,m.indices,is,false);
+    int mip_count=0;
     bool valid=true;
     for(int i=0;i<m.count && valid;i++){
         Image *img=surface_map(a->surfaces+i/MAP_COUNT,i%MAP_COUNT);
@@ -260,12 +269,24 @@ bool render_model(Render *r,Actor *a){
             }
         }
         if(!m.images[i]){
-            m.images[i]=upload_image(r,pass,*img);
-            if(m.images[i])m.owned[m.unique++]=m.images[i];
+            // Keep UI and block-compressed images single-level. Only build
+            // the chain once per RGBA allocation, outside the copy pass.
+            int levels=1;
+            if(img->format==4)
+                for(int side=SDL_min(img->w,img->h);side>=16;side>>=1)levels++;
+            m.images[i]=upload_levels(r,pass,*img,levels);
+            if(m.images[i]){
+                m.owned[m.unique++]=m.images[i];
+                if(levels>1){
+                    m.owned[m.unique-1]=m.owned[mip_count];
+                    m.owned[mip_count++]=m.images[i];
+                }
+            }
             else valid=false;
         }
     }
     SDL_EndGPUCopyPass(pass);
+    for(int i=0;i<mip_count;i++)SDL_GenerateMipmapsForGPUTexture(cmd,m.owned[i]);
     if(!SDL_SubmitGPUCommandBuffer(cmd) || !valid)goto fail;
     SDL_ReleaseGPUTransferBuffer(r->gpu,temp);
     release(r,&r->model);
