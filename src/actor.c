@@ -168,6 +168,30 @@ static void material(Build *ctx,Unity *u,Surface *s,Unity *owner,Object *mat,Val
     }
     ctx->a->texture_bytes+=s->tex.size+s->mask.size;
 }
+// Some custom irises use half-size artwork centered in a transparent
+// canvas. Estimate only centered, compact images. Leave full, off-center
+// or compressed artwork alone and let explicit editor UVs take precedence.
+static V4 iris_uv(Image image,Value face){
+    V4 uv={1,1,0,0};
+    int w=image.w,h=image.h;
+    if(!image.pixels || image.format!=4 || w<32 || h<32)return uv;
+    int step=SDL_max(1,SDL_max(w,h)/512);
+    int l=w,r=-1,t=h,b=-1;
+    for(int y=0;y<h;y+=step)for(int x=0;x<w;x+=step){
+        if(image.pixels[((size_t)y*w+x)*4+3]<115)continue;
+        l=SDL_min(l,x);r=SDL_max(r,x);t=SDL_min(t,y);b=SDL_max(b,y);
+    }
+    float width=(r-l+step)/(float)w,height=(b-t+step)/(float)h;
+    if(width<.11f || height<.15f || width>.28f || height>.42f ||
+       abs(l+r-w)>w/10 || abs(t+b-h)>h/10)return uv;
+    Value x=member(face,"pupilWidth"),y=member(face,"pupilHeight");
+    float sx=x.kind==NUMBER?clampf((float)x.number,0,1):.5f;
+    float sy=y.kind==NUMBER?clampf((float)y.number,0,1):.5f;
+    uv.x=clampf(width/(.24f+.14f*sx),.45f,1);
+    uv.y=clampf(height/(.36f+.22f*sy),.45f,1);
+    uv.z=(1-uv.x)*.5f;uv.w=(1-uv.y)*.5f;
+    return uv;
+}
 // Takes ownership of m, including hidden or rejected material groups.
 static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value spec,
                            const Part *part,Mesh m,Field reference,bool secondary){
@@ -199,6 +223,7 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
         }
         s->colors[k]=color;
     }
+    if(style==IRIS)s->uv=iris_uv(s->tex,spec);
     Bytes material_name=object_name(owner,mat);
     int type=kind==ACCESSORY?2:kind==CLOTH?1:kind==HAIR?3:4;
     int slot=type==2?ctx->accessory:type==1?ctx->clothing:type==3?ctx->hair:0;
