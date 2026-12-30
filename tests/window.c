@@ -118,6 +118,22 @@ int main(int argc,char **argv){
         assert(!pose_read((Bytes){(void*)"bad",3},a,v.active->clips,&v.motion));
         SDL_free(path);puts("pose five locks, restore and undo OK");
     }
+    key.key.key=SDLK_T;event(&v,&key);
+    assert(v.timeline);
+    SDL_Event down={.type=SDL_EVENT_MOUSE_BUTTON_DOWN};down.button.button=SDL_BUTTON_LEFT;
+    down.button.x=.28f*v.w;down.button.y=.95f*v.h;event(&v,&down);
+    assert(v.seeking && v.motion.paused);
+    key.key.key=SDLK_I;event(&v,&key);
+    SDL_Event move={.type=SDL_EVENT_MOUSE_MOTION};move.motion.x=.72f*v.w;event(&v,&move);
+    down.type=SDL_EVENT_MOUSE_BUTTON_UP;event(&v,&down);
+    key.key.key=SDLK_O;event(&v,&key);
+    assert(frame(&v,.016f) && fabsf(v.render.mark_in-.25f)<.001f && fabsf(v.render.mark_out-.75f)<.001f);
+    key.key.key=SDLK_SPACE;event(&v,&key);
+    assert(frame(&v,.016f) && v.render.progress<.3f);
+    key.key.key=SDLK_C;event(&v,&key);
+    key.key.key=SDLK_ESCAPE;event(&v,&key);
+    assert(!v.timeline && !v.motion.loop_end && !v.seeking);
+    puts("timeline 25% to 75% and loop wrap OK");
     float t=v.motion.time;
     v.camera.yaw=.32f;
     int target=argc>3?atoi(argv[3]):2;

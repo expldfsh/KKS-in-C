@@ -110,6 +110,8 @@ bool render_open(Render *r,SDL_Window *window){
     if(!cmd)return false;
     SDL_GPUCopyPass *pass=SDL_BeginGPUCopyPass(cmd);
     uint32_t white=0xffffffff;
+    Uint8 swatches[]={32,45,66,255, 115,134,157,255, 121,214,255,255, 255,193,85,255};
+    r->swatches=upload_image(r,pass,(Image){4,1,4,sizeof(swatches),swatches});
     r->white=upload_image(r,pass,(Image){1,1,4,4,(uint8_t*)&white});
     SDL_EndGPUCopyPass(pass);
     return SDL_SubmitGPUCommandBuffer(cmd) && r->white && r->sampler;
@@ -129,6 +131,7 @@ void render_close(Render *r){
     if(r->depth)SDL_ReleaseGPUTexture(r->gpu,r->depth);
     if(r->msaa)SDL_ReleaseGPUTexture(r->gpu,r->msaa);
     if(r->panel)SDL_ReleaseGPUTexture(r->gpu,r->panel);
+    if(r->swatches)SDL_ReleaseGPUTexture(r->gpu,r->swatches);
     if(r->white)SDL_ReleaseGPUTexture(r->gpu,r->white);
     if(r->sampler)SDL_ReleaseGPUSampler(r->gpu,r->sampler);
     if(r->pipeline)SDL_ReleaseGPUGraphicsPipeline(r->gpu,r->pipeline);
@@ -250,6 +253,14 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
         vi+=s->mesh.nv;ii+=s->mesh.ni;
     }
 }
+static void bar(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPUTexture *target,
+                int color,int x,int y,int w,int h){
+    if(w<=0 || h<=0 || x<0 || y<0 || x+w>r->w || y+h>r->h)return;
+    SDL_GPUBlitInfo b={.source={.texture=r->swatches,.x=color,.w=1,.h=1},
+        .destination={.texture=target,.x=x,.y=y,.w=w,.h=h},
+        .load_op=SDL_GPU_LOADOP_LOAD,.filter=SDL_GPU_FILTER_NEAREST};
+    SDL_BlitGPUTexture(cmd,&b);
+}
 bool render_frame(Render *r,const Actor *a,Camera cam,void *capture,int width,int height){
     SDL_GPUTexture *target=NULL;
     SDL_GPUCommandBuffer *cmd=SDL_AcquireGPUCommandBuffer(r->gpu);
@@ -301,6 +312,17 @@ bool render_frame(Render *r,const Actor *a,Camera cam,void *capture,int width,in
             .destination={.texture=target,.x=(w-pw)/2,.y=(h-ph)/2,.w=pw,.h=ph},
             .load_op=SDL_GPU_LOADOP_LOAD,.filter=SDL_GPU_FILTER_LINEAR};
         SDL_BlitGPUTexture(cmd,&blit);
+    }
+    if(a && r->timeline && r->swatches && !r->gallery && !capture){
+        int x=(int)(w*.06f),y=(int)(h*.95f),n=w-2*x,k=(int)SDL_max(2,h/300);
+        bar(r,cmd,target,0,x-4*k,y-5*k,n+8*k,10*k);
+        bar(r,cmd,target,1,x,y-k,n,2*k);
+        bar(r,cmd,target,2,x,y-k,(int)(n*r->progress),2*k);
+        if(r->mark_out>r->mark_in || r->mark_in>0)
+            bar(r,cmd,target,3,x+(int)(n*r->mark_in)-k,y-3*k,2*k,6*k);
+        if(r->mark_out>r->mark_in)
+            bar(r,cmd,target,3,x+(int)(n*r->mark_out)-k,y-3*k,2*k,6*k);
+        bar(r,cmd,target,2,x+(int)(n*r->progress)-k,y-3*k,2*k,6*k);
     }
     if(!capture)return SDL_SubmitGPUCommandBuffer(cmd);
     SDL_GPUTransferBuffer *buf=transfer(r,w*h*4,true);

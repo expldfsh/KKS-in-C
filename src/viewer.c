@@ -21,7 +21,7 @@ typedef struct {
     V3 start;
     float x,y;
     Uint64 pressed;
-    bool orbit,pan,quit,keep;
+    bool orbit,pan,quit,keep,timeline,seeking;
     char message[384];
     Bytes preview;
     Gallery gallery;
@@ -32,8 +32,14 @@ static void status(Viewer *v,const char *text){
     SDL_SetWindowTitle(v->window,v->message);
     if(!v->active && !v->gallery.dir)welcome(&v->render,v->root!=NULL,text,v->preview);
 }
+static float duration(Viewer *v){
+    if(!v->active || v->motion.current>=NATIVE_CLIPS)return 0;
+    return v->active->clips[v->motion.current].duration;
+}
 static void hint(Viewer *v){
     if(!v->active)status(v,v->root?"拖入角色卡 PNG 或单击打开   ·   右键菜单":"单击选择 KKS 文件夹，或将文件夹拖到这里");
+    else if(v->timeline && duration(v)>0)
+        status(v,"拖动底部时间轴   ·   I 起点   O 终点   C 清除   ·   T 收起");
     else {
         Actor *a=&v->active->actor;
         char s[256];
@@ -140,7 +146,7 @@ static void swap(Viewer *v){
     bool same=v->active && !strcmp(c->source.card,v->active->source.card) &&
         !strcmp(c->source.root,v->active->source.root);
     if(!same){
-        v->can_undo=false;
+        v->can_undo=v->timeline=v->seeking=false;
         v->motion=motion_start(&c->actor);
         if(!v->keep)camera_fit(&v->camera,&c->actor,v->w,v->h);
         v->drag=-1;v->orbit=false;v->pan=false;
@@ -198,10 +204,19 @@ static void release_input(Viewer *v,bool cancel){
     motion_release(&v->motion,false);
     v->motion.gaze=ZERO;
     v->drag=-1;v->orbit=false;v->pan=false;
+    v->seeking=false;
     SDL_CaptureMouse(false);
+}
+static void scrub(Viewer *v,float x){
+    float t=clampf((x/v->w-.06f)/.88f,0,.99999f)*duration(v);
+    seek_motion(&v->active->actor,&v->motion,t);
+    char label[180];
+    snprintf(label,sizeof(label),"%.2f / %.2f 秒   ·   I 起点   O 终点   C 清除   ·   空格播放",t,duration(v));
+    status(v,label);
 }
 static void pointer_move(Viewer *v,SDL_MouseMotionEvent e){
     Camera *c=&v->camera;
+    if(v->seeking && v->active){scrub(v,e.x);return;}
     if(v->pan)c->target=sub(c->target,plane(*c,e.xrel,e.yrel,c->distance,(float)v->h));
     else if(v->orbit){
         c->yaw-=e.xrel*.008f;
@@ -309,7 +324,7 @@ static bool gallery_event(Viewer *v,SDL_Event *e){
     return true;
 }
 enum { FOLDER=1,OPEN_CARD,OPEN_OUTFIT,UNDO,PAUSE,BLINK,GAZE,PHYSICS,POSE,RESET_POSE,RESET_CAMERA,
-    BACKGROUND,BRIGHTER,DIMMER,WIDER,NARROWER,KEEP,REPORT,RETRY,QUIT_APP,NATURAL,SLOW,REGULAR,FAST,STEP,CARDS,OUTFITS,FAILED,RELOAD,PHOTO,ALPHA_PHOTO,POSE_OPEN,POSE_WRITE,POSE_UNDO,UNLOCK=44,CLIP=50,SLOT=100,FAILED_SLOT=1200 };
+    BACKGROUND,BRIGHTER,DIMMER,WIDER,NARROWER,KEEP,REPORT,RETRY,QUIT_APP,NATURAL,SLOW,REGULAR,FAST,STEP,CARDS,OUTFITS,FAILED,RELOAD,PHOTO,ALPHA_PHOTO,POSE_OPEN,POSE_WRITE,POSE_UNDO,TIMELINE,UNLOCK=44,CLIP=50,SLOT=100,FAILED_SLOT=1200 };
 static void option(HMENU menu,int id,const wchar_t *label,bool checked){
     AppendMenuW(menu,MF_STRING|(checked?MF_CHECKED:0),id,label);
 }
@@ -351,6 +366,7 @@ static void menu(Viewer *v){
         option(clips,SLOW,L"半速",m->speed==.5f);
         option(clips,REGULAR,L"原速",m->speed==1);
         option(clips,FAST,L"加速 1.5×",m->speed==1.5f);
+        if(duration(v)>0)option(clips,TIMELINE,L"时间轴与区间循环     T",v->timeline);
         option(clips,STEP,L"下一帧     →",false);
         option(clips,PAUSE,L"静态姿势     空格",m->paused);
         option(clips,BLINK,L"自动眨眼",m->blink);
@@ -403,7 +419,8 @@ static void menu(Viewer *v){
     case UNDO:dress(v,v->active->actor.slot);break;
     case NATURAL:choose_clip(m,0,true);hint(v);break;
     case SLOW:case REGULAR:case FAST:m->speed=id==SLOW?.5f:id==FAST?1.5f:1;break;
-    case STEP:m->paused=true;m->transition=0;m->time+=1.f/30;hint(v);break;
+    case TIMELINE:v->timeline=!v->timeline;hint(v);break;
+    case STEP:seek_motion(&v->active->actor,m,m->time+1.f/30);hint(v);break;
     case PAUSE:m->paused=!m->paused;hint(v);break;
     case BLINK:m->blink=!m->blink;break;
     case GAZE:m->tracking=!m->tracking;break;
@@ -473,6 +490,9 @@ static void event(Viewer *v,SDL_Event *e) {
         if(e->button.button==SDL_BUTTON_MIDDLE)v->pan=true;
         if(e->button.button!=SDL_BUTTON_LEFT)break;
         if(!v->active){browse(v,!v->root,false);break;}
+        if(v->timeline && duration(v)>0 && fabsf(e->button.y/v->h-.95f)<.036f){
+            release_input(v,true);v->seeking=true;SDL_CaptureMouse(true);scrub(v,e->button.x);break;
+        }
         V3 eye,ray=mouse_ray(v,e->button.x,e->button.y,&eye);
         Grip prior[5];memcpy(prior,v->motion.grip,sizeof(prior));
         v->drag=pick_limb(&v->active->actor,&v->motion,eye,ray);
@@ -502,12 +522,21 @@ static void event(Viewer *v,SDL_Event *e) {
     case SDL_EVENT_KEY_DOWN:
         if(e->key.repeat)break;
         if(e->key.key==SDLK_ESCAPE){
-            if(v->drag>=0 || v->motion.strand>=0)release_input(v,true);
+            if(v->drag>=0 || v->motion.strand>=0 || v->seeking)release_input(v,true);
+            else if(v->timeline){v->timeline=false;hint(v);}
             else{loader_cancel(&v->loader,false);hint(v);}
         }else if(e->key.key==SDLK_SPACE){v->motion.paused=!v->motion.paused;hint(v);}
-        else if(e->key.key==SDLK_RIGHT || e->key.key==SDLK_LEFT){
-            v->motion.paused=true;v->motion.transition=0;
-            v->motion.time=fmaxf(0,v->motion.time+(e->key.key==SDLK_RIGHT?1.f:-1.f)/30);
+        else if(e->key.key==SDLK_T && duration(v)>0){v->timeline=!v->timeline;hint(v);}
+        else if(v->timeline && duration(v)>0 && (e->key.key==SDLK_I || e->key.key==SDLK_O || e->key.key==SDLK_C)){
+            Motion *m=&v->motion;
+            float t=fmodf(m->time,duration(v));
+            if(e->key.key==SDLK_C){m->loop_start=m->loop_end=0;hint(v);}
+            else if(e->key.key==SDLK_I){m->loop_start=t;m->loop_end=0;status(v,"已设起点，拖到稍后位置按 O 设置终点");}
+            else if(t>m->loop_start+.03f){m->automatic=false;m->loop_end=t;status(v,"区间循环已启用   ·   C 清除");}
+            else status(v,"终点须在起点之后");
+        }
+        else if(v->active && (e->key.key==SDLK_RIGHT || e->key.key==SDLK_LEFT)){
+            seek_motion(&v->active->actor,&v->motion,v->motion.time+(e->key.key==SDLK_RIGHT?1.f:-1.f)/30);
             hint(v);
         }
         else if(e->key.key>=SDLK_1 && e->key.key<=SDLK_9)dress(v,e->key.key-SDLK_1);
@@ -525,6 +554,13 @@ static bool frame(Viewer *v,float dt){
     if(!v->w || !v->h){SDL_Delay(20);return true;}
     swap(v);
     if(v->active)play(&v->active->actor,&v->motion,v->active->clips,dt,busy(&v->loader));
+    float seconds=duration(v);
+    v->render.timeline=v->timeline && seconds>0;
+    if(v->render.timeline){
+        v->render.progress=fmodf(v->motion.time,seconds)/seconds;
+        v->render.mark_in=v->motion.loop_start/seconds;
+        v->render.mark_out=v->motion.loop_end/seconds;
+    }
     return render_frame(&v->render,v->active?&v->active->actor:NULL,v->camera,NULL,0,0);
 }
 static void shutdown_viewer(Viewer *v){

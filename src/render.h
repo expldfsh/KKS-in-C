@@ -24,7 +24,9 @@ typedef struct {
     SDL_GPUSampleCount samples;
     int w,h;
     Model model;
-    bool gallery;
+    bool gallery,timeline;
+    float progress,mark_in,mark_out;
+    SDL_GPUTexture *swatches;
 } Render;
 
 void render_panel(Render *r,Image panel);
