@@ -1,8 +1,33 @@
 #include "render.h"
 #include "menu.h"
 #include "clip.h"
+#include "motion.h"
+#include <miniz.h>
+#include "batch.h"
 #include <SDL3/SDL_main.h>
 
+// Never save images in batch mode. Verify real GPU uploads and alpha
+// coverage on each successfully assembled slot from two views.
+static bool visible_frame(void *state,Actor *a){
+    Render *r=state;
+    if(!render_model(r,a))return false;
+    enum { W=320,H=440 };
+    uint8_t *pixels=malloc(W*H*4);
+    if(!pixels)return false;
+    Camera camera=camera_default();camera.background=3;
+    camera_fit(&camera,a,W,H);
+    bool ok=true;
+    for(int angle=0;angle<2 && ok;angle++){
+        camera.yaw=angle*1.3f;
+        ok=render_frame(r,a,camera,pixels,W,H);
+        if(!ok)break;
+        int visible=0;
+        for(int i=3;i<W*H*4;i+=4)visible+=pixels[i]>0;
+        if(SDL_getenv("KKS_BATCH_TRACE"))printf("view=%d visible=%d\n",angle,visible);
+        ok=visible>W*H/100 && visible<W*H-W*H/100;
+    }
+    free(pixels);return ok;
+}
 int main(int argc,char **argv){
     if(argc<5)return 2;
     Render r={0};
@@ -10,10 +35,14 @@ int main(int argc,char **argv){
     Card card={0};
     Actor a={0};
     Clip c={0};
-    Source src=source_open(argv[2]);
+    Source src=!strcmp(argv[1],"batch")?(Source){0}:source_open(argv[2]);
     int result=1;
     if(!SDL_Init(SDL_INIT_VIDEO) || !render_open(&r,NULL))goto done;
     printf("driver: %s samples=%d\n",SDL_GetGPUDeviceDriver(r.gpu),1<<r.samples);
+    if(!strcmp(argv[1],"batch")){
+        result=batch(argv[2],argv[3],atoi(argv[4]),true,visible_frame,&r);
+        goto done;
+    }
     if(!strcmp(argv[2],"menu")){
         Menu m={.anchor_x=380,.anchor_y=144};
         menu_page(&m,1,0,L"菜单");

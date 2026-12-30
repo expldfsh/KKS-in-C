@@ -14,14 +14,15 @@ static void trace_outfit(int index,int group,int slot,const Card *card,const Act
     puts("");fflush(stdout);
 }
 
-static int batch(const char *root,const char *dir,int per_group,bool all){
+typedef bool (*FrameProbe)(void *state,Actor *actor);
+static int batch(const char *root,const char *dir,int per_group,bool all,FrameProbe probe,void *state){
     Gallery files={0}; Catalog db={0};
     if(per_group<1 || !gallery_batch(&files,dir) || !files.count ||
        !catalog_load(&db,root))return 2;
     struct Stats {int total,cards,slots,assembled,motion,complete,incomplete,head,other,both,top,bottom;} groups[10]={0};
     bool trace=SDL_getenv("KKS_BATCH_TRACE")!=NULL;
     mz_ulong sample_crc=0;
-    int excluded=0,max_acc=0,total=0;
+    int excluded=0,max_acc=0,total=0,drawn=0,failed=0;
     Uint64 start=SDL_GetTicks();
     for(int i=0;i<files.count;i++){
         Source s=source_open(files.paths[i]);
@@ -52,6 +53,10 @@ static int batch(const char *root,const char *dir,int per_group,bool all){
                     V3 wrist=position(&a,m.grip[0].end);
                     if(m.grip[0].end>=0 && len(wrist)>.1f && len(wrist)<5)stats->motion++;
                 }
+                if(probe){
+                    if(probe(state,&a))drawn++;
+                    else{failed++;printf("drawFailed=%d/%d/%d\n",i,group,slot);}
+                }
                 clip_free(&c);
             }else if(strstr(a.report,"无可用") || strstr(a.report,"未设置外层上装")){
                 stats->incomplete++;
@@ -76,5 +81,6 @@ done:
     }
     printf("totalPNG=%d excluded=%d maxAccessories=%d sample=%08lx ms=%llu\n",files.count,excluded,max_acc,sample_crc,SDL_GetTicks()-start);
     catalog_free(&db);gallery_free(&files);
-    return total?0:2;
+    if(probe)printf("gpu=%d failed=%d\n",drawn,failed);
+    return total && !failed?0:2;
 }
