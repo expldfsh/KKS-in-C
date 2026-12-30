@@ -102,6 +102,8 @@ static bool property(Surface *s,Bytes key,Value value){
     else if(eq(key,"Metallic"))s->metallic=clampf(x,0,1);
     else if(eq(key,"DetailRLineR"))s->detail_strength=clampf(x,0,2);
     else if(eq(key,"ShadowExtendAnother"))s->shadow_edge=clampf(x,0,1);
+    else if(s->shader==SHADER_IBL_ALPHA && eq(key,"Parallax"))s->parallax=clampf(x,0,.01f);
+    else if(s->shader==SHADER_IBL_ALPHA && eq(key,"Occlusion"))s->occlusion=clampf(x,0,1);
     else if(eq(key,"NormalScale"))s->normal_scale=clampf(x,0,4);
     else if(eq(key,"NormalScale2"))s->normal_scale2=clampf(x,0,4);
     else if(eq(key,"1st_ShadeColor_Step"))s->shade.x=clampf(x,0,1);
@@ -202,6 +204,10 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
         if(s->kind==FACE_SKIN && s->shader!=SHADER_BASE && s->shader!=SHADER_OPAQUE)
             s->kind=FACE_DETAIL;
     }
+    // Some outfits put the tights in the bottom or accessory slot.
+    s->hosiery=s->category==110 || !strncmp(s->name,"o_panst_",8) ||
+        eq(material,"panst") || eq(material,"panst_bt");
+    if(s->shader==SHADER_IBL_ALPHA){s->parallax=.002f;s->occlusion=1;}
     list=e->colors;
     for(int i=0;list.raw.n && i<4096;i++){
         Value row=unpack(&list.raw);
@@ -252,7 +258,7 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
             bool offset=pair(member(row,"Offset"),&transform->z,&transform->w);
             if(scale || offset){a->uv_edits++;a->edited++;}
         }
-        if(type<=3 && eq(key,"AlphaMask"))map=&s->under;
+        if(type<=3 && s->shader!=SHADER_IBL_ALPHA && eq(key,"AlphaMask"))map=&s->under;
         if(!map || id<0)continue;
         Value encoded=map_index(e->images,id);
         if(encoded.kind==BIN){
@@ -270,7 +276,7 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
     if(s->edited && !color_set && (s->kind==BODY || s->kind==FACE || s->kind==FACE_SKIN))
         s->colors[0]=ONE;
     // A replacement diffuse map with no dye mask carries its own colors.
-    if(s->edited && !color_set && !s->mask.pixels && (s->kind==CLOTH || s->kind==ACCESSORY))
+    if(s->edited && !color_set && !s->mask.pixels && s->shader!=SHADER_IBL_ALPHA && (s->kind==CLOTH || s->kind==ACCESSORY))
         s->colors[0]=ONE;
     return true;
 }

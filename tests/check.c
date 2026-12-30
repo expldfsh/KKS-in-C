@@ -95,6 +95,25 @@ static void copy_rules(void){
     e.standalone=true;
     assert(material_copies(&e,source,2,0,1,names,1)==1 && eq(names[0],"y"));
 }
+static void fabric_controls(void){
+    #define FABRIC_ROW(key,value) "\x86\xaa" "ObjectType" "\x01\xa4" "Slot" "\x05\xaf" "CoordinateIndex" \
+        "\x04\xac" "MaterialName" "\xa1x\xa8" "Property" key "\xa5" "Value" value
+    const uint8_t values[]="\x92" FABRIC_ROW("\xa8" "Parallax","\xa4" "0.03")
+        FABRIC_ROW("\xa9" "Occlusion","\xa4" "0.25");
+    #undef FABRIC_ROW
+    Bytes data={values,sizeof(values)-1},name={(const uint8_t*)"x",1};
+    Editor e={.floats=unpack(&data)};
+    Actor a={.slot=4};
+    Surface sheer={.category=110,.kind=CLOTH,.shader=SHADER_IBL_ALPHA,.opacity=1};
+    assert(editor_apply(&e,&a,&sheer,name,1,5) && sheer.hosiery);
+    assert(sheer.parallax==.01f && sheer.occlusion==.25f && a.float_edits==2);
+    Surface plain={.kind=CLOTH,.shader=SHADER_ALPHA,.opacity=1};
+    assert(editor_apply(&e,&a,&plain,name,1,5) && !plain.hosiery);
+    assert(!plain.parallax && !plain.occlusion && a.float_edits==2);
+    Surface bottom={.kind=CLOTH,.category=106,.shader=SHADER_IBL_ALPHA,.opacity=1};
+    assert(editor_apply(&e,&a,&bottom,(Bytes){(const uint8_t*)"panst",5},1,1) && bottom.hosiery);
+    assert(bottom.parallax==.002f && bottom.occlusion==1);
+}
 static void shared_maps(void){
     uint32_t pixels[]={0xff112233,0xff778899};
     size_t n=0;
@@ -481,7 +500,7 @@ int main(int argc, char **argv) {
     Vertex vertex={.pos={1,0,0},.weights={0.25f,0.75f},.joints={0,1}};
     Mat skin[2]={identity(),transform((TRS){ZERO,axis(v(0,0,1),PI/2),ONE})};
     assert(len(sub(deform(&vertex,skin),v(.25f,.75f,0)))<1e-5f);
-    data_test();shared_maps();copy_rules();hair_slots();component_edits();
+    data_test();shared_maps();copy_rules();fabric_controls();hair_slots();component_edits();
     V3 anchor=v(.2f,.3f,0),crossing=v(.02f,.3f,0);
     V3 safe=limit_swing(anchor,crossing,ZERO,v(0,1,0),.08f);
     assert(fabsf(safe.x-.08f)<1e-5f && safe.y==anchor.y);

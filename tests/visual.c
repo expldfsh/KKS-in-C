@@ -241,7 +241,26 @@ int main(int argc,char **argv){
     int scale=SDL_getenv("KKS_TEST_LARGE") && strcmp(argv[4],"channels") && strcmp(argv[4],"maps")?2:1;
     SDL_Surface *s=SDL_CreateSurface(640*scale,880*scale,SDL_PIXELFORMAT_RGBA32);
     if(s && render_frame(&r,&a,cam,s->pixels,s->w,s->h)){
-        if(!strcmp(argv[4],"channels")){
+        if(!strcmp(argv[4],"fabric")){
+            // Isolate the stocking material response without changing
+            // geometry, blend order, opacity or any unrelated draw.
+            Uint32 *plain=malloc((size_t)s->pitch*s->h);
+            int layers=0,changed=0;
+            for(int i=0;i<a.ns;i++){
+                Surface *item=a.surfaces+i;
+                if(!item->hosiery || item->shader!=SHADER_IBL_ALPHA)continue;
+                item->metallic=item->gloss=item->normal_scale=item->normal_scale2=0;
+                item->parallax=item->occlusion=0;
+                item->hosiery=false;
+                layers++;
+            }
+            if(plain && layers && render_frame(&r,&a,cam,plain,s->w,s->h)){
+                for(int i=0;i<s->w*s->h;i++)changed+=((Uint32*)s->pixels)[i]!=plain[i];
+                if(changed)result=0;
+            }
+            printf("fabric=%d changed=%d\n",layers,changed);
+            free(plain);
+        }else if(!strcmp(argv[4],"channels")){
             // Switch off one bound texture family at a time on the same pose.
             Uint32 *plain=malloc(640*880*4);
             int pixels=0;

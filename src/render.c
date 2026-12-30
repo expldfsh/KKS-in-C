@@ -121,7 +121,7 @@ static bool pipeline(Render *r){
         .vertex_input_state={&layout,1,attrs,SDL_arraysize(attrs)},
         .primitive_type=SDL_GPU_PRIMITIVETYPE_TRIANGLELIST,
         .multisample_state={.sample_count=r->samples},
-        .rasterizer_state={.enable_depth_clip=true},
+        .rasterizer_state={.enable_depth_clip=true,.front_face=SDL_GPU_FRONTFACE_CLOCKWISE},
         .depth_stencil_state={.compare_op=SDL_GPU_COMPAREOP_GREATER_OR_EQUAL,.enable_depth_test=true,.enable_depth_write=true},
         .target_info={.color_target_descriptions=color,.num_color_targets=2,
             .has_depth_stencil_target=true,.depth_stencil_format=SDL_GPU_TEXTUREFORMAT_D32_FLOAT}
@@ -470,17 +470,17 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
         V3 gaze=a->eye_look;
         if(s->kind==IRIS && strstr(s->name,"_R"))gaze.x=gaze.z;
         V4 settings[]={v4(s->colors[0],(float)s->kind),v4(s->colors[1],images[0]!=NULL),v4(s->colors[2],images[1]?(s->kind==BODY && (a->partial&1)?2.f:1.f):0),v4(eye,cam.light),
-            {(float)(images[2]!=NULL),s->replace?-1.f:(float)(images[3]!=NULL),(float)s->lens,0},s->uv,s->mask_uv,
+            {(float)(images[2]!=NULL),s->replace?-1.f:(float)(images[3]!=NULL),(float)s->lens,(float)s->hosiery},s->uv,s->mask_uv,
             {s->cutoff,s->opacity,s->gloss,s->rim},
             {(float)s->shader,s->metallic,s->normal_scale,(float)s->edited},
             {images[MAP_NORMAL]?(float)s->encoding[0]:0,images[MAP_NORMAL2]?(float)s->encoding[1]:0,
-                images[MAP_DETAIL]?s->detail_strength:0,images[MAP_RAMP]?1.f+s->shadow_edge:0},
+                images[MAP_DETAIL]?(s->shader==SHADER_IBL_ALPHA?1:s->detail_strength):0,images[MAP_RAMP]?1.f+s->shadow_edge:0},
             s->fx_uv[0],s->fx_uv[1],s->fx_uv[2],s->fx_uv[3],s->shadow,s->kind==IRIS?eye_offset(s->iris,s->uv,gaze):s->iris,v4(a->skin,(float)cam.channel),
             v4(s->specular,s->specular_power),s->shade,s->shade_color[0],s->shade_color[1],
             {s->rim_power,s->normal_scale2,split_alpha(s)?(translucent?-1.f:1.f):0,s->emission},s->gradient,s->glint_offset,
             v4(xyz(s->glint_color[0]),images[MAP_GLINT_UP]?s->glint_color[0].w:0),
             v4(xyz(s->glint_color[1]),images[MAP_GLINT_DOWN]?s->glint_color[1].w:0),
-            {cam.distance,(float)s->hair_layer,0,0}};
+            {cam.distance,(float)s->hair_layer,s->parallax,s->occlusion}};
         SDL_PushGPUFragmentUniformData(cmd,0,settings,sizeof(settings));
         SDL_DrawGPUIndexedPrimitives(pass,s->mesh.ni,1,order[j].ii,order[j].vi,0);
     }

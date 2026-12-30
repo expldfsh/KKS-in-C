@@ -40,29 +40,103 @@ float2 slopes(float4 p,float encoding){
     if(encoding==3)return float2(p.a,pow(abs(p.g),2.2))*2-1;
     return p.rg*2-1;
 }
-float3 materialNormal(float3 n,float4 tangent,float3 world,float2 uv){
-    if(channels.x+channels.y==0)return n;
-    float2 xy=0;
-    if(channels.x>0)xy+=slopes(normalMap.Sample(normalSampler,uv*normalST.xy+normalST.zw),channels.x)*style.z;
-    if(channels.y>0)xy+=slopes(normal2Map.Sample(normal2Sampler,uv*normal2ST.xy+normal2ST.zw),channels.y)*finish.y;
-    float3 t=tangent.xyz-dot(n,tangent.xyz)*n;
+bool tangentFrame(float3 n,float4 tangent,float3 world,float2 uv,out float3 t,out float3 b){
+    b=0;
+    t=tangent.xyz-dot(n,tangent.xyz)*n;
     float handed=tangent.w;
     if(abs(handed)<.5 || dot(t,t)<1e-10){
         float2 ux=ddx(uv),uy=ddy(uv);
         float3 px=ddx(world),py=ddy(world);
         float det=ux.x*uy.y-ux.y*uy.x;
-        if(abs(det)<1e-13)return n;
+        if(abs(det)<1e-13)return false;
         t=(px*uy.y-py*ux.y)*sign(det);
         t-=n*dot(n,t);
-        float3 b=(py*ux.x-px*uy.x)*sign(det);
+        b=(py*ux.x-px*uy.x)*sign(det);
         handed=dot(cross(n,t),b)<0?-1:1;
     }
-    if(dot(t,t)<1e-20)return n;
+    if(dot(t,t)<1e-20)return false;
     t=normalize(t);
-    return normalize(t*xy.x+cross(n,t)*handed*xy.y+n*sqrt(max(.04,1-dot(xy,xy))));
+    b=cross(n,t)*handed;
+    return true;
+}
+float3 materialNormal(float3 n,float4 tangent,float3 world,float2 uv){
+    if(channels.x+channels.y==0)return n;
+    float2 xy=0;
+    if(channels.x>0)xy+=slopes(normalMap.Sample(normalSampler,uv*normalST.xy+normalST.zw),channels.x)*style.z;
+    if(channels.y>0)xy+=slopes(normal2Map.Sample(normal2Sampler,uv*normal2ST.xy+normal2ST.zw),channels.y)*finish.y;
+    float3 t,b;
+    if(!tangentFrame(n,tangent,world,uv,t,b))return n;
+    return normalize(t*xy.x+b*xy.y+n*sqrt(max(.04,1-dot(xy,xy))));
 }
 bool facePaint(int kind){
     return kind==1 || (kind>=4 && kind<=7) || kind==9 || kind==10 || kind==12 || kind==13;
+}
+// The single-sided IBL material has its own parameter layout. It reads
+// one tint, the main map's continuous coverage, independent primary and
+// detail normals, and height/occlusion from A/G. Its standard lighting
+// operates on display values. Use a diffuse sky and a broad studio key as
+// the environment in this viewer, which has no scene reflection probes.
+float4 iblSurface(float3 n,float4 tangent,float3 world,float2 uv,float4 base,float3 eye){
+    float alpha=properties.y*base.a;
+    clip(alpha-.003);
+    float3 albedo=color.rgb*base.rgb;
+    float3 t,b;
+    float ao=1;
+    if(tangentFrame(n,tangent,world,uv,t,b)){
+        float2 st=uv*normalST.xy+normalST.zw;
+        if(channels.z>0){
+            float height=detailMap.Sample(detailSampler,uv*detailST.xy+detailST.zw).a;
+            float2 slope=float2(dot(t,eye),dot(b,eye))/(saturate(dot(n,eye))+.42);
+            float2 offset=(height-.5)*depthOrigin.z*slope;
+            st+=offset;
+            ao=1-detailMap.Sample(detailSampler,uv*texST.xy+texST.zw+offset).g*depthOrigin.w;
+        }
+        float2 primary=0,fine=0;
+        if(channels.x>0)primary=slopes(normalMap.Sample(normalSampler,st),channels.x)*style.z;
+        if(channels.y>0)fine=slopes(normal2Map.Sample(normal2Sampler,uv*normal2ST.xy+normal2ST.zw),channels.y)*finish.y;
+        float z=sqrt(saturate(1-dot(primary,primary))*saturate(1-dot(fine,fine)));
+        float2 slope=primary+fine;
+        float3 perturbed=t*slope.x+b*slope.y+n*z;
+        if(dot(perturbed,perturbed)>1e-12)n=normalize(perturbed);
+    }
+    if(skinAndView.w==1)return float4(albedo,alpha);
+    if(skinAndView.w==2)return float4(.5+.5*n,alpha);
+    if(skinAndView.w==3)return float4(ao.xxx,alpha);
+    float3 key=float3(0,.64278761,.76604444);
+    float3 h=normalize(key+eye);
+    float nl=saturate(dot(n,key)),nh=saturate(dot(n,h));
+    float nv=saturate(dot(n,eye)),lh=saturate(dot(key,h));
+    float metallic=style.y,smoothness=properties.z;
+    float perceptual=1-smoothness;
+    float rough=max(.04,perceptual*perceptual);
+    float a2=rough*rough;
+    float d=nh*nh*(a2-1)+1;
+    float distribution=a2/max(.00001,d*d);
+    float visibility=.5/max(.001,lerp(2*nl*nv,nl+nv,rough));
+    float3 dielectric=displayColor(float3(.04,.04,.04));
+    float3 f0=lerp(dielectric,albedo,metallic);
+    float3 reflectance=lerp(f0,1,pow(1-lh,5));
+    float3 diffuse=albedo*(1-dielectric)*(1-metallic);
+    float3 direct=nl*(diffuse+reflectance*sqrt(max(0,distribution*visibility)));
+    float sky=saturate(.5+.5*reflect(-eye,n).y);
+    float3 indirect=diffuse*.55+f0*lerp(.18,.60,sky)*(1-.28*rough*perceptual);
+    float3 lit=direct+ao*indirect;
+    if(layers.w>0){
+        // Thin dark yarn over skin gets a colored bounce from below.
+        // Fade it out at solid trim and along grazing threads.
+        float density=saturate(1-max(albedo.r,max(albedo.g,albedo.b)));
+        float open=4*alpha*(1-alpha);
+        float3 bounce=skinAndView.rgb*float3(1,.31,.52);
+        float3 weave=direct+indirect*ao*nl;
+        float3 transmitted=bounce*ao*nv*(.08+.32*nl)*open*open;
+        lit=lerp(lit,weave*bounce+transmitted,density*alpha);
+        // The skin behind a dense weave receives less incident light.
+        // Attenuate the destination in the same source-over pass.
+        float shade=density*pow(alpha,4)*(1-nl*.5)*(1-open*open*open);
+        alpha=lerp(alpha,1,shade);
+    }
+    lit*=camera.w;
+    return float4(saturate(lit),alpha);
 }
 float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangent){
     int kind=(int)color.w;
@@ -77,6 +151,12 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
     if(kind!=6 && any(texST!=float4(1,1,0,0)))baseUV=frac(baseUV);
     if(any(maskST!=float4(1,1,0,0)))maskUV=frac(maskUV);
     float4 t=baseMap.Sample(tex,baseUV);
+    if(style.x==3){
+        float4 overlay=overMap.Sample(overSampler,uv);
+        if(layers.y<0)t=overlay;
+        else if(layers.y>0)t.rgb=lerp(t.rgb,overlay.rgb,overlay.a);
+        return iblSurface(normalize(normal),tangent,world,uv,t,normalize(camera.xyz-world));
+    }
     // Replacement color atlases arrive as sRGB PNG. Do not transfer
     // alpha, UV controls, normal channels or the numeric dye masks.
     // A head can use one painted atlas for both liner and skin. Sample
@@ -84,7 +164,7 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
     if(style.w>0 && (kind==2 || kind==3 || kind==8))
         t.rgb=linearColor(t.rgb);
     float4 m=maskMap.Sample(maskSampler,maskUV);
-    bool blendAlpha=style.x==2 || style.x==3;
+    bool blendAlpha=style.x==2;
     bool opaque=style.x==4;
     float alpha=properties.y;
     if(blendAlpha){
@@ -259,17 +339,6 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
     }
     float spec=properties.z*pow(saturate(dot(n,normalize(eye+key))),32)*.22;
     spec+=glint*(skin?.105:.22)*smoothstep(-.15,.45,light)*(.35+.65*facing);
-    if(style.x==3){
-        // Sheer fabrics reflect more at grazing angles. Use the map's
-        // continuous coverage instead of the opaque garment threshold.
-        float fresnel=pow(1-facing,3);
-        float sheen=pow(saturate(dot(n,normalize(eye+key))),12+properties.z*48);
-        // Light scattered through a thin layer is tinted by the wearer.
-        float3 transmitted=skinAndView.rgb*float3(1,.46,.48);
-        albedo+=transmitted*(1-saturate(albedo))*properties.z*(.11+.28*facing);
-        spec+=sheen*properties.z*(.08+.22*style.y);
-        alpha=lerp(alpha,1,fresnel*.45);
-    }
     spec+=specular.w*pow(saturate(dot(n,normalize(eye+key))),24)*.18;
     float3 lit=(albedo*tone+rim+spec*specular.rgb)*camera.w;
     if((strand || fabric) && !style.w){
@@ -287,7 +356,9 @@ struct Shaded {
     float4 guide:SV_Target1;
 };
 Shaded main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOORD1,
-            float3 bind:TEXCOORD2,float3 world:TEXCOORD3,float4 tangent:TEXCOORD4){
+            float3 bind:TEXCOORD2,float3 world:TEXCOORD3,float4 tangent:TEXCOORD4,
+            bool front:SV_IsFrontFace){
+    if(style.x==3 && !front)discard;
     Shaded o;
     o.color=shadePixel(normal,uv,bind,world,tangent);
     // Opaque texels of cutout/blended clothing occlude the character
