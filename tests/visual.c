@@ -207,6 +207,7 @@ int main(int argc,char **argv){
         }
     }
     if(argc>9){
+        a.fixed_lids=true;
         a.eyelids[0]=clampf((float)atof(argv[9]),0,1);
         a.eyelids[1]=argc>10?clampf((float)atof(argv[10]),0,1):a.eyelids[0];
         printf("blink meshes=%d\n",a.blink_meshes);

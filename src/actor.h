@@ -83,6 +83,8 @@ typedef struct {
     int root,center,pivot[2];
     V3 front,offset[2];
     float distance,separation,threshold,bend,lag,low,high,up,down;
+    float h_limit,v_limit;
+    bool camera;
 } EyeRig;
 typedef struct {
     EyeRig eyes;
@@ -100,15 +102,18 @@ typedef struct {
     bool hide_eye_glint,no_blink,independent_brow;
     int blink_frequency;
     float blink_speed;
-    V3 eye_look,lid_correction;
+    V3 eye_look,lid_correction,eye_offset;
+    float blink_rate;
+    bool fixed_lids;
     Wear wear;
     unsigned garments,partial,has_half,configured;
     char report[512];
     AssemblyFailure failure;
 } Actor;
 
-void read_eye_rig(Actor *a,Unity *u,Prefab *p,int pattern);
+void read_eye_rig(Actor *a,Unity *u,Prefab *p,Value status);
 V3 forward_gaze(const Actor *a);
+V3 view_gaze(const Actor *a,V3 camera,float lids[2]);
 void update_gaze(Actor *a,V3 look,float blink);
 V4 eye_offset(V4 control,V4 uv,V3 gaze);
 float face_open(float maximum,float rate);

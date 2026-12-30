@@ -728,7 +728,7 @@ static bool body_and_rig(Build *ctx){
     if(studio && ok && parent>=0 && prefab_read(&p,&u,"p_cf_head_bone")){
         int *map=calloc(p.count,sizeof(int));
         if(map && join(a,&p,parent,false,map,FACE))
-            read_eye_rig(a,&u,&p,integer(member(ctx->card->status,"eyesLookPtn"),0));
+            read_eye_rig(a,&u,&p,ctx->card->status);
         free(map);
         prefab_free(&p);
     }

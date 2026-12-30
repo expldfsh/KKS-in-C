@@ -516,6 +516,7 @@ static void tick(Actor *a,Motion *m,const Clip *clip,const Clip *prior,float dt)
     world_pose(a);
     update_gaze(a,m->look,rate);
     float eyelids[2]={a->eyelids[0],a->eyelids[1]};
+    a->fixed_lids=m->eyes!=EYES_MOTION || (m->external && m->external->eye_keys);
     if(m->eyes!=EYES_MOTION){
         eyelids[0]=m->eyes==EYES_HALF?.5f:(m->eyes==EYES_CLOSED || m->eyes==EYES_LEFT);
         eyelids[1]=m->eyes==EYES_HALF?.5f:(m->eyes==EYES_CLOSED || m->eyes==EYES_RIGHT);

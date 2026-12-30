@@ -435,6 +435,8 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
     typedef struct {int surface,vi,ii;float depth;} Draw;
     Draw order[512];
     int count=0,vi=0,ii=0;
+    float lids[2];
+    V3 look=view_gaze(a,eye,lids);
     V3 forward=unit(sub(cam.target,eye));
     for(int i=0;i<a->ns && i<SDL_arraysize(order);i++){
         const Surface *s=a->surfaces+i;
@@ -465,11 +467,11 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
         SDL_BindGPUFragmentSamplers(pass,0,maps,MAP_COUNT);
         scene.options.x=(float)s->kind;
         unsigned outer=a->garments & ~a->partial;
-        scene.options.z=s->kind==BODY?(float)((outer&1)!=0):a->blink_meshes?a->eyelids[0]:0;
-        scene.options.w=s->kind==BODY?(float)((outer&2)!=0):a->blink_meshes?a->eyelids[1]:0;
+        scene.options.z=s->kind==BODY?(float)((outer&1)!=0):a->blink_meshes?lids[0]:0;
+        scene.options.w=s->kind==BODY?(float)((outer&2)!=0):a->blink_meshes?lids[1]:0;
         scene.face.x=a->brow;
         SDL_PushGPUVertexUniformData(cmd,0,&scene,sizeof(scene));
-        V3 gaze=a->eye_look;
+        V3 gaze=look;
         if(s->kind==IRIS && strstr(s->name,"_R"))gaze.x=gaze.z;
         V4 settings[]={v4(s->colors[0],(float)s->kind),v4(s->colors[1],images[0]!=NULL),v4(s->colors[2],images[1]?(s->kind==BODY && (a->partial&1)?2.f:1.f):0),v4(eye,cam.light),
             {(float)(images[2]!=NULL),s->replace?-1.f:(float)(images[3]!=NULL),(float)s->lens,cam.outline?s->outline:0},s->uv,s->mask_uv,
