@@ -14,10 +14,16 @@ Texture2D detailMap:register(t6,space2);
 SamplerState detailSampler:register(s6,space2);
 Texture2D rampMap:register(t7,space2);
 SamplerState rampSampler:register(s7,space2);
-Texture2D upperMap:register(t8,space2);
-SamplerState upperSampler:register(s8,space2);
-Texture2D lowerMap:register(t9,space2);
-SamplerState lowerSampler:register(s9,space2);
+Texture2D capMap:register(t8,space2);
+SamplerState capSampler:register(s8,space2);
+Texture2D capMask:register(t9,space2);
+SamplerState capMaskSampler:register(s9,space2);
+Texture2D capNormal:register(t10,space2);
+SamplerState capNormalSampler:register(s10,space2);
+Texture2D upperMap:register(t11,space2);
+SamplerState upperSampler:register(s11,space2);
+Texture2D lowerMap:register(t12,space2);
+SamplerState lowerSampler:register(s12,space2);
 cbuffer Material : register(b0,space3) {
     float4 color,secondary,trim;
     float4 camera,layers,texST,maskST,properties,style;
@@ -25,6 +31,7 @@ cbuffer Material : register(b0,space3) {
     float4 specular,steps,shade1,shade2,finish;
     float4 gradient,glintOffset,upperTint,lowerTint;
     float4 depthOrigin;
+    float4 cap,capMasking,capTint,viewAxis,capST,capMaskST,capNormalST;
 };
 // Card exports can contain RGB tangent normals or an AG pair with a
 // replicated green channel. Only RGB passes through the export gamma curve.
@@ -67,6 +74,23 @@ float3 materialNormal(float3 n,float4 tangent,float3 world,float2 uv){
     float3 t,b;
     if(!tangentFrame(n,tangent,world,uv,t,b))return n;
     return normalize(t*xy.x+b*xy.y+n*sqrt(max(.04,1-dot(xy,xy))));
+}
+// MatCap is a camera-space sphere lookup. Its mask and optional normal
+// use the mesh UVs, independent of the base normal's contribution.
+float3 matcapLight(float3 lit,float3 geom,float3 mapped,float4 tangent,float3 world,float2 uv){
+    float3 t,b;
+    if(viewAxis.w>0 && tangentFrame(geom,tangent,world,uv,t,b)){
+        float2 xy=slopes(capNormal.Sample(capNormalSampler,uv*capNormalST.xy+capNormalST.zw),viewAxis.w);
+        mapped=normalize(t*xy.x+b*xy.y+geom*sqrt(max(.001,1-dot(xy,xy))));
+    }
+    float3 n=normalize(lerp(geom,mapped,capMasking.z));
+    float3 right=normalize(cross(float3(0,1,0),viewAxis.xyz));
+    float3 up=cross(viewAxis.xyz,right);
+    float2 st=saturate(.5+.5*float2(dot(n,right),-dot(n,up))/(1-2*cap.z));
+    float3 sampleColor=capMap.SampleLevel(capSampler,clamp(st*capST.xy+capST.zw,.001,.999),cap.w).rgb*capTint.rgb;
+    float mask=capMask.Sample(capMaskSampler,uv*capMaskST.xy+capMaskST.zw).r;
+    mask=saturate(lerp(mask,1-mask,capMasking.y)+capMasking.x);
+    return lerp(lit,lerp(lit*sampleColor,lit+sampleColor,cap.y),mask*cap.x);
 }
 bool facePaint(int kind){
     return kind==1 || (kind>=4 && kind<=7) || kind==9 || kind==10 || kind==12 || kind==13;
@@ -168,7 +192,7 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
     bool opaque=style.x==4;
     float alpha=properties.y;
     if(blendAlpha){
-        alpha*=t.a;
+        alpha*=saturate(t.a+capTint.a);
         clip(alpha-.003);
     }
     float3 albedo=color.rgb;
@@ -185,7 +209,8 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
     float3 n=normalize(normal),eye=normalize(camera.xyz-world);
     float4 detail=0;
     if(channels.z>0)detail=detailMap.Sample(detailSampler,uv*detailST.xy+detailST.zw);
-    n=materialNormal(n,tangent,world,uv);
+    float3 mapped=materialNormal(n,tangent,world,uv);
+    n=normalize(lerp(n,mapped,capMasking.w));
     float facing=saturate(abs(dot(n,eye)));
     if(layers.z>0){
         float edge=pow(1-facing,3);
@@ -340,7 +365,9 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
     float spec=properties.z*pow(saturate(dot(n,normalize(eye+key))),32)*.22;
     spec+=glint*(skin?.105:.22)*smoothstep(-.15,.45,light)*(.35+.65*facing);
     spec+=specular.w*pow(saturate(dot(n,normalize(eye+key))),24)*.18;
-    float3 lit=(albedo*tone+rim+spec*specular.rgb)*camera.w;
+    float3 lit=albedo*tone+rim+spec*specular.rgb;
+    if(cap.x>0)lit=matcapLight(lit,normalize(normal),mapped,tangent,world,uv);
+    lit*=camera.w;
     if((strand || fabric) && !style.w){
         float3 highlight=max(0,lit-.82);
         lit=min(lit,.82)+highlight/(1+highlight*4.2);

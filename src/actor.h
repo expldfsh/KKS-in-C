@@ -39,6 +39,13 @@ typedef struct {
     V3 swing,velocity,anchor;
     bool anchored;
 } Bone;
+enum {FX_NORMAL,FX_NORMAL2,FX_DETAIL,FX_RAMP,FX_CAP,FX_CAP_MASK,FX_CAP_NORMAL,FX_COUNT};
+typedef struct {
+    bool uts;
+    float amount,add,zoom,blur,mask_bias,inverse,normal,base_normal,alpha_bias;
+    int encoding;
+    V3 tint;
+} MatCap;
 typedef struct {
     char name[128];
     int kind;
@@ -47,15 +54,16 @@ typedef struct {
     V4 uv,mask_uv,iris;
     ShaderKind shader;
     float cutoff,opacity,gloss,rim,crown,metallic,normal_scale;
-    Image tex,mask,under,over,fx[4],glint[2];
+    Image tex,mask,under,over,fx[FX_COUNT],glint[2];
     V4 glint_color[2],glint_offset,gradient;
-    V4 fx_uv[4],shadow,shade,shade_color[2];
+    MatCap cap;
+    V4 fx_uv[FX_COUNT],shadow,shade,shade_color[2];
     V3 specular;
     float specular_power,rim_power,normal_scale2;
-    Bytes requested[4];
+    Bytes requested[FX_COUNT];
     int encoding[2];
     float detail_strength,shadow_edge,emission,parallax,occlusion;
-    bool hosiery,edited,copy,lens,hidden,clothes_map,replace,hide_hair,hair_layer;
+    bool hosiery,fabric_decal,edited,copy,lens,hidden,clothes_map,replace,hide_hair,hair_layer;
     int accessory,category;
 } Surface;
 
@@ -65,7 +73,7 @@ static inline bool face_line(int kind){
 static inline bool blended(const Surface *s){
     return s->lens || s->opacity<1 || s->shader==SHADER_ALPHA || s->shader==SHADER_IBL_ALPHA;
 }
-enum { MAP_MAIN,MAP_MASK,MAP_UNDER,MAP_OVER,MAP_NORMAL,MAP_NORMAL2,MAP_DETAIL,MAP_RAMP,MAP_GLINT_UP,MAP_GLINT_DOWN,MAP_COUNT };
+enum { MAP_MAIN,MAP_MASK,MAP_UNDER,MAP_OVER,MAP_NORMAL,MAP_NORMAL2,MAP_DETAIL,MAP_RAMP,MAP_CAP,MAP_CAP_MASK,MAP_CAP_NORMAL,MAP_GLINT_UP,MAP_GLINT_DOWN,MAP_COUNT };
 static inline Image *surface_map(Surface *s,int k){
     Image *maps[]={&s->tex,&s->mask,&s->under,&s->over};
     if(k>=MAP_GLINT_UP)return &s->glint[k-MAP_GLINT_UP];

@@ -113,6 +113,14 @@ static void fabric_controls(void){
     Surface bottom={.kind=CLOTH,.category=106,.shader=SHADER_IBL_ALPHA,.opacity=1};
     assert(editor_apply(&e,&a,&bottom,(Bytes){(const uint8_t*)"panst",5},1,1) && bottom.hosiery);
     assert(bottom.parallax==.002f && bottom.occlusion==1);
+    const uint8_t matcap[]="\x91\x86\xaa" "ObjectType" "\x01\xa4" "Slot" "\x05\xaf" "CoordinateIndex"
+        "\x04\xac" "MaterialName" "\xa1x\xa8" "Property" "\xa6" "MatCap" "\xa5" "Value" "\xa3" "0.6";
+    data=(Bytes){matcap,sizeof(matcap)-1};
+    e.floats=unpack(&data);
+    assert(editor_apply(&e,&a,&plain,name,1,5) && !plain.cap.amount);
+    plain.cap.uts=true;
+    assert(editor_apply(&e,&a,&plain,name,1,5) && plain.cap.amount==.6f && plain.cap.base_normal==1);
+    assert(surface_map(&plain,MAP_CAP)==plain.fx+FX_CAP && surface_map(&plain,MAP_GLINT_DOWN)==plain.glint+1);
 }
 static void shared_maps(void){
     uint32_t pixels[]={0xff112233,0xff778899};

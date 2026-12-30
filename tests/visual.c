@@ -248,7 +248,13 @@ int main(int argc,char **argv){
             int layers=0,changed=0;
             for(int i=0;i<a.ns;i++){
                 Surface *item=a.surfaces+i;
-                if(!item->hosiery || item->shader!=SHADER_IBL_ALPHA)continue;
+                if(!item->hosiery)continue;
+                if(item->cap.uts && item->fx[FX_CAP].pixels){
+                    item->cap.amount=0;
+                    layers++;
+                    continue;
+                }
+                if(item->shader!=SHADER_IBL_ALPHA)continue;
                 item->metallic=item->gloss=item->normal_scale=item->normal_scale2=0;
                 item->parallax=item->occlusion=0;
                 item->hosiery=false;

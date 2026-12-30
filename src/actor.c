@@ -334,7 +334,7 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
     s->detail_strength=1;s->shadow_edge=.5f;
     s->specular=ONE;s->normal_scale2=1;s->rim_power=2;
     s->shade=(V4){.5f,.04f,.25f,.04f};
-    for(int k=0;k<4;k++)s->fx_uv[k]=(V4){1,1,0,0};
+    for(int k=0;k<FX_COUNT;k++)s->fx_uv[k]=(V4){1,1,0,0};
     strcpy(s->name,j->name);
     Unity *owner;
     Object *mat=linked_object(ctx->mount,u,reference,&owner);
@@ -407,7 +407,11 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
             blank+=s->tex.pixels[k]==0;
             solid+=s->tex.pixels[k]==255;
         }
-        if(blank && solid && blank+solid>s->tex.size/8)s->shader=SHADER_BASE;
+        if(blank && solid && blank+solid>s->tex.size/8){
+            // Draw after the translucent base mesh even if the pattern
+            // itself has fully opaque pixels at exactly the same depth.
+            s->shader=SHADER_ALPHA;s->fabric_decal=true;
+        }
     }
     // Additional draws require independent artwork. A plain material
     // clone, an unsupported effect or a failed texture must not obscure

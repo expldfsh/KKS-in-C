@@ -87,6 +87,22 @@ ShaderKind shader_kind(Bytes name){
        eq(name,"KKUTSitem") || eq(name,"KKUTSclothes") || eq(name,"KKUTS"))return SHADER_BASE;
     return SHADER_OTHER;
 }
+static bool cap_property(Surface *s,Bytes key,float x){
+    MatCap *m=&s->cap;
+    if(eq(key,"MatCap"))m->amount=clampf(x,0,1);
+    else if(eq(key,"Is_BlendAddToMatCap"))m->add=clampf(x,0,1);
+    else if(eq(key,"Tweak_MatCapUV"))m->zoom=clampf(x,-.5f,.49f);
+    else if(eq(key,"BlurLevelMatcap"))m->blur=clampf(x,0,12);
+    else if(eq(key,"Tweak_MatcapMaskLevel"))m->mask_bias=clampf(x,-1,1);
+    else if(eq(key,"Inverse_MatcapMask"))m->inverse=clampf(x,0,1);
+    else if(eq(key,"Is_NormalMapForMatCap"))m->normal=clampf(x,0,1);
+    else if(eq(key,"Is_NormalMapToBase"))m->base_normal=clampf(x,0,1);
+    else if(eq(key,"Tweak_transparency"))m->alpha_bias=clampf(x,-1,1);
+    else if(eq(key,"DetailNormalMapScale"))s->normal_scale2=clampf(x,0,4);
+    else if(eq(key,"DetailMaskScale"))s->detail_strength=clampf(x,0,2);
+    else return false;
+    return true;
+}
 static bool property(Surface *s,Bytes key,Value value){
     float x;
     if(value.kind==NUMBER)x=(float)value.number;
@@ -97,6 +113,7 @@ static bool property(Surface *s,Bytes key,Value value){
         if(end==buf || *end)return false;
     }
     if(!isfinite(x))return false;
+    if(s->cap.uts && cap_property(s,key,x))return true;
     if(eq(key,"Glossiness"))s->gloss=clampf(x,0,1);
     else if(eq(key,"EmissionPower"))s->emission=clampf(x,0,4);
     else if(eq(key,"Metallic"))s->metallic=clampf(x,0,1);
@@ -197,6 +214,8 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
             Value name=member(row,"ShaderName");
             if(name.kind==TEXT){
                 ShaderKind shader=shader_kind(name.raw);
+                if(s->kind==CLOTH || s->kind==ACCESSORY)
+                    s->cap.uts=eq(name.raw,"KKUTSalpha");
                 if(!face_line(s->kind) || shader==SHADER_ALPHA || shader==SHADER_BASE)
                     s->shader=shader;
             }
@@ -208,6 +227,11 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
     s->hosiery=s->category==110 || !strncmp(s->name,"o_panst_",8) ||
         eq(material,"panst") || eq(material,"panst_bt");
     if(s->shader==SHADER_IBL_ALPHA){s->parallax=.002f;s->occlusion=1;}
+    if(s->cap.uts){
+        s->cap.tint=ONE;
+        s->cap.base_normal=1;
+        s->cap.add=1;
+    }
     list=e->colors;
     for(int i=0;list.raw.n && i<4096;i++){
         Value row=unpack(&list.raw);
@@ -218,6 +242,8 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
             s->shadow=v4(vector(member(row,"Value"),ONE),1);a->edited++;
         }else if(eq(key,"1st_ShadeColor") || eq(key,"2nd_ShadeColor")){
             s->shade_color[key.p[0]=='2']=v4(vector(member(row,"Value"),ONE),1);a->edited++;
+        }else if(s->cap.uts && eq(key,"MatCapColor")){
+            s->cap.tint=vector(member(row,"Value"),ONE);a->edited++;
         }else if(eq(key,"SpecularColor")){
             s->specular=vector(member(row,"Value"),ONE);a->edited++;
         }else if(channel>=0){
@@ -243,6 +269,11 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
         Bytes key=member(row,"Property").raw;
         int id=integer(member(row,"TexID"),-1);
         int extra=eq(key,"NormalMap")?0:(eq(key,"NormalMap2") || eq(key,"NormalMapDetail"))?1:eq(key,"DetailMask")?2:eq(key,"AnotherRamp")?3:-1;
+        if(s->cap.uts){
+            if(eq(key,"MatCap_Sampler"))extra=FX_CAP;
+            if(eq(key,"Set_MatcapMask"))extra=FX_CAP_MASK;
+            if(eq(key,"NormalMapForMatCap"))extra=FX_CAP_NORMAL;
+        }
         if(extra>=0){
             V4 *st=s->fx_uv+extra;
             bool uv=pair(member(row,"Scale"),&st->x,&st->y);
@@ -297,12 +328,17 @@ static int normal_encoding(const Image *map){
 }
 void load_details(Actor *a){
     // Small ramps first. A large detail mask must not displace them.
-    for(int k=3;k>=0;k--)for(int i=0;i<a->ns;i++){
+    static const int order[]={FX_RAMP,FX_CAP,FX_CAP_MASK,FX_DETAIL,FX_NORMAL2,FX_NORMAL,FX_CAP_NORMAL};
+    for(int pass=0;pass<FX_COUNT;pass++)for(int i=0;i<a->ns;i++){
+        int k=order[pass];
         Surface *s=a->surfaces+i;
         Bytes data=s->requested[k];
         s->requested[k]=(Bytes){0};
+        if(k>=FX_CAP && s->cap.amount<=0)continue;
+        if(k==FX_CAP_NORMAL && s->cap.normal<=0)continue;
         if(!data.n)continue;
         if(install_layer(a,&s->fx[k],data,true,true)){
+            if(k==FX_CAP_NORMAL)s->cap.encoding=normal_encoding(&s->fx[k]);
             if(k<2)s->encoding[k]=normal_encoding(&s->fx[k]);
             a->edited++;
         }else a->ignored++;
