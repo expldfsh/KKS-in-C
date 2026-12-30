@@ -275,13 +275,9 @@ static void dress(Viewer *v,int slot){
     if(v->active && slot>=0 && slot<v->active->actor.slots)
         enqueue(v,v->active->source.card,slot,NULL);
 }
-static V3 plane(Camera cam,float dx,float dy,float depth,float height){
-    float scale=2*depth*tanf(cam.fov*PI/360)/height;
-    return dir(transform((TRS){ZERO,angles(-cam.pitch,cam.yaw,0),ONE}),v(dx*scale,-dy*scale,0));
-}
 static V3 mouse_ray(Viewer *v,float x,float y,V3 *eye){
     view(v->camera,v->w,v->h,eye);
-    V3 offset=plane(v->camera,x-v->w*.5f,y-v->h*.5f,1,(float)v->h);
+    V3 offset=camera_plane(v->camera,x-v->w*.5f,y-v->h*.5f,1,(float)v->h);
     return unit(add(unit(sub(v->camera.target,*eye)),offset));
 }
 static void release_input(Viewer *v,bool cancel){
@@ -310,25 +306,25 @@ static void scrub(Viewer *v,float x){
 static void pointer_move(Viewer *v,SDL_MouseMotionEvent e){
     Camera *c=&v->camera;
     if(v->seeking && v->active){scrub(v,e.x);return;}
-    if(v->pan)c->target=sub(c->target,plane(*c,e.xrel,e.yrel,c->distance,(float)v->h));
+    if(v->pan)c->target=sub(c->target,camera_plane(*c,e.xrel,e.yrel,c->distance,(float)v->h));
     else if(v->orbit){
-        c->yaw-=e.xrel*.008f;
+        c->yaw+=e.xrel*.008f;
         c->pitch=clampf(c->pitch+e.yrel*.008f,-1.45f,1.45f);
     }else if(v->active){
         Motion *m=&v->motion;
-        m->gaze=(V3){(e.x/v->w-.5f)*.6f,(e.y/v->h-.5f)*.36f,0};
+        m->gaze=(V3){(.5f-e.x/v->w)*.6f,(e.y/v->h-.5f)*.36f,0};
         V3 eye,ray=mouse_ray(v,e.x,e.y,&eye);
         if(v->drag>=0){
             Grip *g=m->grip+v->drag;
             float dx=e.x-v->x,dy=e.y-v->y;
             if(SDL_GetTicks()-v->pressed>=150 || dx*dx+dy*dy>16)g->held=true;
             float depth=dot(sub(v->start,eye),unit(sub(c->target,eye)));
-            g->target=v->drag==4?add(v->start,(V3){dx*.008f,dy*.008f,0}):add(v->start,plane(*c,dx,dy,depth,(float)v->h));
+            g->target=v->drag==4?add(v->start,(V3){-dx*.008f,dy*.008f,0}):add(v->start,camera_plane(*c,dx,dy,depth,(float)v->h));
         }else if(m->strand>=0){
             float depth=dot(sub(v->start,eye),unit(sub(c->target,eye)));
-            m->pull=plane(*c,e.x-v->x,e.y-v->y,depth,(float)v->h);
+            m->pull=camera_plane(*c,e.x-v->x,e.y-v->y,depth,(float)v->h);
         }else if(m->physics){
-            V3 delta=plane(*c,e.xrel,e.yrel,c->distance,(float)v->h);
+            V3 delta=camera_plane(*c,e.xrel,e.yrel,c->distance,(float)v->h);
             int n=(int)clampf(ceilf(len(delta)/.03f),1,12);
             for(int i=1;i<=n;i++){
                 float s=1-(float)i/n;

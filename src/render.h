@@ -40,6 +40,7 @@ int welcome_hit(bool ready,bool preview,int x,int y);
 void welcome(Render *r,bool ready,const char *text,Bytes preview);
 Camera camera_default(void);
 void camera_fit(Camera *c,const Actor *a,int width,int height);
+V3 camera_plane(Camera cam,float dx,float dy,float depth,float height);
 Mat view(Camera cam,int w,int h,V3 *eye);
 bool render_open(Render *r,SDL_Window *window);
 void render_close(Render *r);

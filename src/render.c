@@ -35,7 +35,19 @@ void camera_fit(Camera *c,const Actor *a,int width,int height) {
 Mat view(Camera cam,int w,int h,V3 *eye){
     float y=cam.yaw,p=cam.pitch;
     *eye=add(cam.target,mul(v(sinf(y)*cosf(p),sinf(p),cosf(y)*cosf(p)),cam.distance));
-    return mm(perspective(cam.fov*PI/180,(float)w/h,.01f,50),look(*eye,cam.target));
+    // Unity's camera faces local +Z. From +Z looking at the character,
+    // screen right points along world -X. Keep the rig in its source axes.
+    Mat proj=perspective(cam.fov*PI/180,(float)w/h,.01f,50);
+    proj.m[0]=-proj.m[0];
+    return mm(proj,look(*eye,cam.target));
+}
+V3 camera_plane(Camera cam,float dx,float dy,float depth,float height){
+    float scale=2*depth*tanf(cam.fov*PI/360)/height;
+    V3 eye;
+    view(cam,1,1,&eye);
+    Mat basis=look(eye,cam.target);
+    return mul(v(dx*basis.m[0]+dy*basis.m[1],dx*basis.m[4]+dy*basis.m[5],
+                 dx*basis.m[8]+dy*basis.m[9]),-scale);
 }
 static SDL_GPUShader *shader(Render *r,bool vertex){
     bool spv=SDL_GetGPUShaderFormats(r->gpu)&SDL_GPU_SHADERFORMAT_SPIRV;
