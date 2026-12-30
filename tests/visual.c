@@ -178,6 +178,7 @@ int main(int argc,char **argv){
     if(!catalog_load(&db,argv[1]) || card_read(&card,src.bytes)!=CHARACTER ||
        !assemble(&a,argv[1],&db,&card,atoi(argv[3]),NULL) ||
        !render_model(&r,&a))goto done;
+    printf("unique=%d batches=%d peakTexturePayload=%zu\n",r.model.unique,r.model.upload_batches,r.model.peak_staging);
     const char *name=argc>5?argv[5]:"ks_f_tachi_00";
     float stamp=argc>6?(float)atof(argv[6]):0;
     if(!strcmp(name,"rest"))sample(&a,NULL,0);

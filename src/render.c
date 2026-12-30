@@ -254,6 +254,22 @@ static void copy_buffer(SDL_GPUCopyPass *pass,SDL_GPUTransferBuffer *from,int of
     SDL_GPUBufferRegion dst={.buffer=to,.size=size};
     SDL_UploadToGPUBuffer(pass,&src,&dst,cycle);
 }
+// Hold on to the previous model until the entire replacement is valid.
+// Large outfits can otherwise keep hundreds of MiB of pending transfer
+// buffers alive alongside the decoded maps and both models.
+static bool flush_model(Render *r,Model *m,SDL_GPUCommandBuffer *cmd,SDL_GPUCopyPass *pass,
+                        int first,int end,size_t bytes,bool wait){
+    SDL_EndGPUCopyPass(pass);
+    for(int i=first;i<end;i++)SDL_GenerateMipmapsForGPUTexture(cmd,m->owned[i]);
+    m->peak_staging=SDL_max(m->peak_staging,bytes);
+    m->upload_batches++;
+    if(!wait)return SDL_SubmitGPUCommandBuffer(cmd);
+    SDL_GPUFence *fence=SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
+    if(!fence)return false;
+    bool ok=SDL_WaitForGPUFences(r->gpu,true,&fence,1);
+    SDL_ReleaseGPUFence(r->gpu,fence);
+    return ok;
+}
 bool render_model(Render *r,Actor *a){
     int vs=a->nv*sizeof(Vertex),is=a->ni*4,bones=0;
     for(int i=0;i<a->ns;i++)bones+=a->surfaces[i].mesh.nb;
@@ -285,7 +301,8 @@ bool render_model(Render *r,Actor *a){
     SDL_GPUCopyPass *pass=SDL_BeginGPUCopyPass(cmd);
     copy_buffer(pass,temp,0,m.vertices,vs,false);
     copy_buffer(pass,temp,vs,m.indices,is,false);
-    int mip_count=0;
+    int mip_count=0,generated=0;
+    size_t pending=0;
     bool valid=true;
     for(int i=0;i<m.count && valid;i++){
         Image *img=surface_map(a->surfaces+i/MAP_COUNT,i%MAP_COUNT);
@@ -301,6 +318,16 @@ bool render_model(Render *r,Actor *a){
             int levels=1;
             if(img->format==4)
                 for(int side=SDL_min(img->w,img->h);side>=16;side>>=1)levels++;
+            // Keep a single image intact even if it exceeds the target.
+            if(pending && pending+img->size>(128u<<20)){
+                if(!flush_model(r,&m,cmd,pass,generated,mip_count,pending,true))goto fail;
+                generated=mip_count;
+                pending=0;
+                cmd=SDL_AcquireGPUCommandBuffer(r->gpu);
+                if(!cmd)goto fail;
+                pass=SDL_BeginGPUCopyPass(cmd);
+            }
+            pending+=img->size;
             m.images[i]=upload_levels(r,pass,*img,levels);
             if(m.images[i]){
                 m.owned[m.unique++]=m.images[i];
@@ -312,9 +339,7 @@ bool render_model(Render *r,Actor *a){
             else valid=false;
         }
     }
-    SDL_EndGPUCopyPass(pass);
-    for(int i=0;i<mip_count;i++)SDL_GenerateMipmapsForGPUTexture(cmd,m.owned[i]);
-    if(!SDL_SubmitGPUCommandBuffer(cmd) || !valid)goto fail;
+    if(!flush_model(r,&m,cmd,pass,generated,mip_count,pending,false) || !valid)goto fail;
     SDL_ReleaseGPUTransferBuffer(r->gpu,temp);
     release(r,&r->model);
     r->model=m;
