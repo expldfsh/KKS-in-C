@@ -10,6 +10,7 @@ typedef struct {
 typedef struct {
     Part *parts;
     int count,capacity,files;
+    int eye_pattern[256];
 } Catalog;
 bool catalog_load(Catalog *c,const char *root);
 void catalog_free(Catalog *c);

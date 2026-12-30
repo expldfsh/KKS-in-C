@@ -37,6 +37,15 @@ static void read_table(Catalog *c,Bytes src) {
         Part p={.category=cat,.id=id};
         while(cols.raw.n && row.raw.n){
             Bytes key=unpack(&cols.raw).raw,value=unpack(&row.raw).raw;
+            // Expression rows have no asset path. Keep the pattern indirection
+            // even though these rows are not wearable parts.
+            if(cat==2 && id<SDL_arraysize(c->eye_pattern) && eq(key,"EyesPtn")){
+                char text[8],*end;
+                if(copy_text(text,sizeof(text),value)){
+                    long index=strtol(text,&end,10);
+                    if(end!=text && !*end && index>=0 && index<512)c->eye_pattern[id]=(int)index;
+                }
+            }
             if(eq(key,"Coordinate"))p.coordinate=eq(value,"2")?2:eq(value,"1")?1:0;
             if(eq(key,"MainAB"))copy_text(p.ab,sizeof(p.ab),value);
             if(eq(key,"MainData") || eq(key,"EyeTex") || eq(key,"EyebrowTex") ||

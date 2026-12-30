@@ -11,6 +11,7 @@ struct Vertex {
     uint4 joints:TEXCOORD4;
     float3 blink:TEXCOORD5;
     float4 tangent:TEXCOORD6;
+    float3 blinkNormal:TEXCOORD7;
 };
 struct Out {
     float4 position:SV_Position;
@@ -26,6 +27,7 @@ Out main(Vertex v) {
     if(options.x==1)v.p.y-=max(0,v.p.y-.125)*options.y;
     float closed=v.p.x<0?options.z:options.w;
     v.p+=closed*v.blink;
+    v.n+=closed*v.blinkNormal;
     float3 p=0,x=0,y=0,z=0;
     [unroll] for(uint i=0;i<4;i++){
         uint j=4*v.joints[i];

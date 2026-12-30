@@ -305,50 +305,85 @@ void repair_normals(Mesh *m){
     }
     free(sum);
 }
-// Read only the neutral blink channel. The same mesh may carry dozens
-// of unrelated mouth and expression channels. Validate the entire sparse
-// frame before applying it, including the vertex indices supplied by mods.
-static bool blink_frame(Mesh *m,Field shape,Array deltas,bool open){
-    int start=number(field(shape,"firstVertex")),count=number(field(shape,"vertexCount"));
-    if(start<0 || count<=0 || count>m->nv || start>deltas.n-count || deltas.stride!=40)return false;
+// Frame indices are per mesh, even when several renderers use the same
+// expression pattern. Validate both sparse frames before mutating a vertex.
+// A zero-length frame represents the unmodified mesh and is valid.
+typedef struct {int first,count;} Span;
+static bool span(Array channels,Array frames,Array deltas,int index,int vertices,Span *out){
+    if(index<0 || index>=channels.n)return false;
+    Field c=element(channels,index);
+    int at=number(field(c,"frameIndex"));
+    if(number(field(c,"frameCount"))!=1 || at<0 || at>=frames.n)return false;
+    Field frame=element(frames,at);
+    int first=number(field(frame,"firstVertex")),count=number(field(frame,"vertexCount"));
+    if(first<0 || count<0 || count>vertices || first>deltas.n-count || (count && deltas.stride!=40))
+        return false;
     for(int i=0;i<count;i++){
-        Field d=element(deltas,start+i);
-        V3 move;
-        if(field(d,"index").bytes.n!=4 || !load_raw(field(d,"vertex"),&move,sizeof(move)) || !(len(move)<.12f) ||
-           (unsigned)number(field(d,"index"))>=(unsigned)m->nv)return false;
+        Field d=element(deltas,first+i);
+        V3 move,n;
+        if(field(d,"index").bytes.n!=4 || (unsigned)number(field(d,"index"))>=(unsigned)vertices ||
+           !load_raw(field(d,"vertex"),&move,sizeof(move)) || !(len(move)<.12f) ||
+           !load_raw(field(d,"normal"),&n,sizeof(n)) || !(len(n)<4))return false;
     }
-    for(int i=0;i<count;i++){
-        Field d=element(deltas,start+i);
-        Vertex *v=m->vertices+number(field(d,"index"));
-        V3 delta;
-        load_raw(field(d,"vertex"),&delta,sizeof(delta));
-        if(open){
-            v->pos=add(v->pos,delta);
-            v->blink=sub(v->blink,delta);
-        }else v->blink=delta;
-    }
+    *out=(Span){first,count};
     return true;
 }
-bool read_blink(Mesh *m,Field mesh){
+static void blend(Mesh *m,Array deltas,Span span,float base,float blink){
+    for(int i=0;i<span.count;i++){
+        Field d=element(deltas,span.first+i);
+        Vertex *v=m->vertices+number(field(d,"index"));
+        V3 p,n;
+        load_raw(field(d,"vertex"),&p,sizeof(p));
+        load_raw(field(d,"normal"),&n,sizeof(n));
+        v->pos=add(v->pos,mul(p,base));
+        v->normal=add(v->normal,mul(n,base));
+        v->blink=add(v->blink,mul(p,blink));
+        v->blink_normal=add(v->blink_normal,mul(n,blink));
+    }
+}
+static bool defaults(Array channels,int *closed,int *open){
+    for(int i=0;i<channels.n;i++){
+        char name[128];
+        if(!copy_text(name,sizeof(name),string(field(element(channels,i),"name"))) ||
+           (strncmp(name,"eye_",4) && strncmp(name,"mayuge.",7)))continue;
+        size_t n=strlen(name);
+        if(n<7)continue;
+        if(!strcmp(name+n-7,"_def_cl"))*closed=i;
+        if(!strcmp(name+n-7,"_def_op"))*open=i;
+    }
+    return *closed>=0;
+}
+static bool pattern(Field control,int64_t go,int id,int *closed,int *open){
+    Array targets=array(field(control,"FBSTarget"));
+    if(targets.n>128)return false;
+    while(targets.n){
+        Field target=next_field(&targets);
+        if(pointer(field(target,"ObjTarget"))!=go)continue;
+        Array set=array(field(target,"PtnSet"));
+        if(set.n<=0 || set.n>512)return false;
+        Field row=element(set,id>=0 && id<set.n?id:0);
+        Field a=field(row,"Close"),b=field(row,"Open");
+        if(!a.node || !b.node)return false;
+        *closed=number(a);*open=number(b);
+        return true;
+    }
+    return false;
+}
+bool face_frames(Mesh *m,Field mesh,Field ctrl,int64_t go,int id,float opening,bool blink){
     Field f=field(mesh,"m_Shapes");
     Array channels=array(field(f,"channels")),frames=array(field(f,"shapes"));
     if(channels.n>512 || frames.n>2048)return false;
     int closed=-1,open=-1;
-    while(channels.n){
-        Field c=next_field(&channels);
-        char name[128];
-        if(!copy_text(name,sizeof(name),string(field(c,"name"))) ||
-           (strncmp(name,"eye_",4) && strncmp(name,"mayuge.",7)))continue;
-        size_t n=strlen(name);
-        if(n<7 || number(field(c,"frameCount"))!=1)continue;
-        int index=number(field(c,"frameIndex"));
-        if(index<0 || index>=frames.n)continue;
-        if(!strcmp(name+n-7,"_def_cl"))closed=index;
-        if(!strcmp(name+n-7,"_def_op"))open=index;
-    }
+    bool mapped=pattern(ctrl,go,id,&closed,&open);
+    if(!mapped && (!blink || !defaults(channels,&closed,&open)))return false;
     Array deltas=array(field(f,"vertices"));
-    if(closed<0 || !blink_frame(m,element(frames,closed),deltas,false))return false;
-    if(open>=0)blink_frame(m,element(frames,open),deltas,true);
+    Span a,b={0};
+    if(!span(channels,frames,deltas,closed,m->nv,&a) ||
+       ((mapped || open>=0) && !span(channels,frames,deltas,open,m->nv,&b)))return false;
+    // Eyelids interpolate on the GPU. Fixed expressions, including the
+    // mouth at rest, contribute to the bind mesh independently.
+    blend(m,deltas,a,blink?0:1-opening,blink?1:0);
+    blend(m,deltas,b,blink?1:opening,blink?-1:0);
     return true;
 }
 bool mesh_read(Mesh *m,Prefab *p,int node){

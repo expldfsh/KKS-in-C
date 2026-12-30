@@ -372,6 +372,34 @@ static void place_accessory(Actor *a,const Prefab *p,const int *map,Value move){
                    vector(item(move,k+1),ZERO),vector(item(move,k+2),ONE));
     }
 }
+static Field face_controller(Prefab *p){
+    for(int i=0;i<p->count;i++){
+        Array parts=array(field(fields(p->u,p->j[i].go),"m_Component"));
+        while(parts.n){
+            Object *o=object(p->u,pointer(next_field(&parts)));
+            if(!o || o->type->id!=114)continue;
+            Field f=fields(p->u,o);
+            if(field(f,"EyesCtrl").node && field(f,"MouthCtrl").node)return f;
+        }
+    }
+    return (Field){0};
+}
+static void expression(Build *ctx,Field controller,Field source,Joint *j,int style,Mesh *m){
+    Value status=ctx->card->status;
+    int eye=integer(member(status,"eyesPtn"),0);
+    int brow=integer(member(status,"eyebrowPtn"),0);
+    int mouth=integer(member(status,"mouthPtn"),0);
+    int pattern=(unsigned)eye<SDL_arraysize(ctx->db->eye_pattern)?ctx->db->eye_pattern[eye]:0;
+    Field ctrl=field(controller,style==BROW?"EyebrowCtrl":"EyesCtrl");
+    if(face_frames(m,source,ctrl,j->go->id,style==BROW?brow:pattern,1,true))
+        ctx->a->blink_meshes++;
+    if(style==FACE || style==NOSE){
+        Value open=member(status,"mouthOpenMax");
+        float rate=integer(member(status,"mouthFixed"),0) && open.kind==NUMBER?
+            face_open((float)open.number,1):0;
+        face_frames(m,source,field(controller,"MouthCtrl"),j->go->id,mouth,rate,false);
+    }
+}
 static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value spec,const Part *part) {
     Prefab p;
     Actor *a=ctx->a;
@@ -392,6 +420,7 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
         Editor *e=ctx->override && kind!=HAIR?&ctx->trial_editor:&ctx->editor;
         read_dynamics(a,&p,map,e->dynamics,e->standalone?-1:a->slot,kind==ACCESSORY?ctx->accessory:-1);
     }
+    Field controller=kind==FACE?face_controller(&p):(Field){0};
     if(kind==BODY)shape_read(a,u,ctx->root,"cf_anmShapeBody",member(spec,"shapeValueBody"),false);
     if(kind==FACE){
         char curve[160];
@@ -437,8 +466,8 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
             missing(a,part?part->category:0,part?part->id:0,ctx->part_guid,"对象或网格不支持");
             continue;
         }
-        if(kind==FACE && style!=IRIS && read_blink(&m,fields(j->mesh_source?j->mesh_source:u,j->mesh)))
-            a->blink_meshes++;
+        if(kind==FACE && style!=IRIS)
+            expression(ctx,controller,fields(j->mesh_source?j->mesh_source:u,j->mesh),j,style,&m);
         for(int k=0;k<m.nb;k++)m.bones[k].joint=map[m.bones[k].joint];
         Array materials=array(field(fields(u,j->renderer),"m_Materials"));
         bool split=(kind==ACCESSORY || kind==CLOTH || kind==HAIR) &&
