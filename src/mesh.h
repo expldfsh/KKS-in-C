@@ -16,6 +16,7 @@ typedef struct {
 } Mesh;
 
 bool repair_residuals(Vertex *vtx);
+bool fill_unbound(Mesh *m,int count);
 bool normalize_weights(Vertex *vtx,int bones);
 void repair_normals(Mesh *m);
 bool mesh_read(Mesh *m,Prefab *p,int node);

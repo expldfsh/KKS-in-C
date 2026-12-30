@@ -84,6 +84,44 @@ bool repair_residuals(Vertex *vtx){
     for(int i=0;i<4;i++)if(vtx->weights[i]<0)vtx->weights[i]=0;
     return true;
 }
+// Some legacy accessories contain small unweighted islands alongside the
+// skinned shell. Borrow only from original vertices within one centimeter.
+// Never propagate repairs or accept malformed positive influences.
+bool fill_unbound(Mesh *m,int count){
+    if(!count)return true;
+    if(count<0 || count>m->nv/8 || (size_t)m->nv*count>16000000)return false;
+    int *source=malloc(count*sizeof(int));
+    if(!source)return false;
+    int n=0;
+    for(int i=0;i<m->nv;i++){
+        Vertex *x=m->vertices+i;
+        float sum=x->weights[0]+x->weights[1]+x->weights[2]+x->weights[3];
+        if(sum>0)continue;
+        int nearest=-1;
+        float distance=.01f*.01f;
+        for(int j=0;j<m->nv;j++){
+            const Vertex *y=m->vertices+j;
+            V3 delta=sub(x->pos,y->pos);
+            float d=dot(delta,delta);
+            if(d<distance && y->weights[0]+y->weights[1]+y->weights[2]+y->weights[3]>0){
+                distance=d;nearest=j;
+            }
+        }
+        if(nearest<0 || n>=count){free(source);return false;}
+        source[n++]=nearest;
+    }
+    if(n!=count){free(source);return false;}
+    n=0;
+    for(int i=0;i<m->nv;i++){
+        Vertex *x=m->vertices+i;
+        if(x->weights[0]+x->weights[1]+x->weights[2]+x->weights[3]>0)continue;
+        Vertex *y=m->vertices+source[n++];
+        memcpy(x->weights,y->weights,sizeof(x->weights));
+        memcpy(x->joints,y->joints,sizeof(x->joints));
+    }
+    free(source);
+    return true;
+}
 static bool vertices(Mesh *m,Field mesh,Unity *source) {
     bool legacy=source->version==17;
     Array skin=legacy?array(field(mesh,"m_Skin")):(Array){0};
@@ -134,6 +172,7 @@ static bool vertices(Mesh *m,Field mesh,Unity *source) {
        (m->nb>1 && !desc[12].dims && !skin.n && !rigid))return false;
     m->vertices=calloc(m->nv,sizeof(Vertex));
     if(!m->vertices)return false;
+    int unbound=0;
     for(int i=0;i<m->nv;i++){
         Vertex *vtx=m->vertices+i;
         for(int j=0;j<channels.n;j++){
@@ -165,11 +204,14 @@ static bool vertices(Mesh *m,Field mesh,Unity *source) {
             memcpy(vtx->joints,weights.bytes.p+16,16);
         }else if(!desc[12].dims)vtx->weights[0]=1;
         if((skin.n || desc[12].dims==4) && !repair_residuals(vtx))return false;
-        if(!normalize_weights(vtx,m->nb) || !(len(vtx->pos)<100))return false;
+        if(!(len(vtx->pos)<100))return false;
+        if(skin.n && !vtx->weights[0] && !vtx->weights[1] && !vtx->weights[2] && !vtx->weights[3] &&
+           !vtx->joints[0] && !vtx->joints[1] && !vtx->joints[2] && !vtx->joints[3])unbound++;
+        else if(!normalize_weights(vtx,m->nb))return false;
         float n=len(vtx->normal);
         if(!(n>1e-6f && n<10))vtx->normal=ZERO;
     }
-    return true;
+    return fill_unbound(m,unbound);
 }
 static bool triangles(Mesh *m,Field mesh) {
     Array ib=array(field(mesh,"m_IndexBuffer")),sub=array(field(mesh,"m_SubMeshes"));

@@ -236,6 +236,19 @@ int main(int argc, char **argv) {
         for(int i=0;i<4;i++){cover[i].pos.x*=5;cover[i].pos.y=.21f;}
         fit_crown(&test);assert(!pieces[1].crown);
     }
+    {
+        Vertex points[16]={0};
+        Mesh island={.nv=16,.vertices=points};
+        for(int i=0;i<14;i++){
+            points[i].weights[0]=.75f;points[i].weights[1]=.25f;
+            points[i].joints[0]=1;
+        }
+        points[14].pos.x=.006f;points[15].pos.x=.012f;
+        assert(!fill_unbound(&island,2) && !points[14].weights[0]);
+        points[15].pos.x=.009f;
+        assert(fill_unbound(&island,2) && points[15].joints[0]==1 && points[14].weights[1]==.25f);
+        assert(!fill_unbound(&island,3));
+    }
     Vertex skin_test={.weights={.6f,.404f,-.004f,0},.joints={0,1,17,0}};
     assert(normalize_weights(&skin_test,2) && skin_test.weights[2]==0 &&
            fabsf(skin_test.weights[0]+skin_test.weights[1]-1)<1e-6f);
