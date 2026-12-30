@@ -213,7 +213,8 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
             m.bones[k].joint=map[m.bones[k].joint];
         }
         Surface *s=surfaces+a->ns++;
-        *s=(Surface){.kind=style,.mesh=m,.accessory=ctx->accessory,.category=part?part->category:0};
+        *s=(Surface){.kind=style,.mesh=m,.uv={1,1,0,0},.mask_uv={1,1,0,0},
+            .cutoff=style==HAIR?.4f:.48f,.opacity=1,.rim=.07f,.outline=1,.accessory=ctx->accessory,.category=part?part->category:0};
         strcpy(s->name,j->name);
         material(ctx,u,s,j->renderer,spec,part);
         for(int k=0;k<3;k++){
@@ -239,8 +240,9 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
         s->lens=kind==ACCESSORY && SDL_strcasestr(j->name,"glasses_lends");
         bool decal=kind==ACCESSORY && !s->edited && !s->lens &&
             !s->tex.pixels && (m.ni<=12 || !SDL_strcasecmp(s->name,"O_nosetama"));
-        if(!show || decal){
-            a->texture_bytes-=s->tex.size+s->mask.size;
+        if(!show || decal || s->opacity<=0){
+            a->texture_bytes-=s->tex.size+s->mask.size+s->under.size;
+            free(s->under.pixels);
             free(s->tex.pixels);free(s->mask.pixels);
             mesh_free(&s->mesh);a->ns--;
             if(decal)missing(a,part?part->category:0,part?part->id:0,NULL,"缺失贴花纹理");

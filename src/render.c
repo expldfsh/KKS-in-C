@@ -303,7 +303,7 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
     int vi=0,ii=0;
     for(int i=0;i<a->ns;i++){
         Surface *s=a->surfaces+i;
-        if(s->hidden || s->lens!=lenses){vi+=s->mesh.nv;ii+=s->mesh.ni;continue;}
+        if(s->hidden || (s->lens || s->opacity<1)!=lenses){vi+=s->mesh.nv;ii+=s->mesh.ni;continue;}
         SDL_GPUTexture **images=m->images+4*i;
         SDL_GPUTextureSamplerBinding maps[4];
         for(int j=0;j<4;j++)maps[j]=(SDL_GPUTextureSamplerBinding){images[j]?images[j]:r->white,r->sampler};
@@ -311,7 +311,8 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
         scene.options.x=(float)s->kind;
         SDL_PushGPUVertexUniformData(cmd,0,&scene,sizeof(scene));
         V4 settings[]={v4(s->colors[0],(float)s->kind),v4(s->colors[1],images[0]!=NULL),v4(s->colors[2],images[1]!=NULL),v4(eye,cam.light),
-            {(float)(images[2]!=NULL),s->replace?-1.f:(float)(images[3]!=NULL),(float)lenses,(float)cam.outline}};
+            {(float)(images[2]!=NULL),s->replace?-1.f:(float)(images[3]!=NULL),(float)s->lens,cam.outline?s->outline:0},s->uv,s->mask_uv,
+            {s->cutoff,s->opacity,s->gloss,s->rim}};
         SDL_PushGPUFragmentUniformData(cmd,0,settings,sizeof(settings));
         SDL_DrawGPUIndexedPrimitives(pass,s->mesh.ni,1,ii,vi,0);
         vi+=s->mesh.nv;ii+=s->mesh.ni;
@@ -369,7 +370,7 @@ bool render_frame(Render *r,const Actor *a,Camera cam,void *capture,int width,in
     SDL_GPURenderPass *pass=SDL_BeginGPURenderPass(cmd,&color,1,&z);
     if(a){
         draw(r,cmd,pass,a,cam,false);
-        for(int i=0;i<a->ns;i++)if(a->surfaces[i].lens){draw(r,cmd,pass,a,cam,true);break;}
+        for(int i=0;i<a->ns;i++)if(a->surfaces[i].lens || a->surfaces[i].opacity<1){draw(r,cmd,pass,a,cam,true);break;}
     }
     SDL_EndGPURenderPass(pass);
     if(r->panel && (!a || r->gallery)){

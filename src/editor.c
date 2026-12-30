@@ -16,9 +16,11 @@ Editor editor_read(Value plugins,int outfit){
     Value hair=member(plugins,"com.deathweasel.bepinex.hairaccessorycustomizer");
     Value fields=item(editor,1);
     Editor e={.standalone=outfit<0};
-    if(integer(item(editor,0),-1)==0){
+    int version=integer(item(editor,0),-1);
+    if(version==0 || version==1){
         e.images=embedded(member(fields,"TextureDictionary"));
         e.textures=embedded(member(fields,"MaterialTexturePropertyList"));
+        e.floats=embedded(member(fields,"MaterialFloatPropertyList"));
         e.colors=embedded(member(fields,"MaterialColorPropertyList"));
         e.renderers=embedded(member(fields,"RendererPropertyList"));
     }
@@ -37,6 +39,32 @@ static bool matches(Value record,int type,int slot,int outfit) {
 }
 static bool same(Bytes a,Bytes b){
     return a.p && b.p && a.n && a.n==b.n && !memcmp(a.p,b.p,a.n);
+}
+static bool pair(Value v,float *x,float *y){
+    if(v.kind!=LIST || v.count!=2)return false;
+    Value a=unpack(&v.raw),b=unpack(&v.raw);
+    if(a.kind!=NUMBER || b.kind!=NUMBER || fabs(a.number)>256 || fabs(b.number)>256)return false;
+    *x=(float)a.number;*y=(float)b.number;
+    return true;
+}
+static bool property(Surface *s,Bytes key,Value value){
+    float x;
+    if(value.kind==NUMBER)x=(float)value.number;
+    else{
+        char buf[48],*end;
+        if(value.kind!=TEXT || !copy_text(buf,sizeof(buf),value.raw))return false;
+        x=strtof(buf,&end);
+        if(end==buf || *end)return false;
+    }
+    if(!isfinite(x))return false;
+    if(eq(key,"Glossiness"))s->gloss=clampf(x,0,1);
+    else if(eq(key,"rimV"))s->rim=clampf(x*.07f,0,.24f);
+    else if(eq(key,"LineWidthS"))s->outline=clampf(x,0,3);
+    else if(eq(key,"Cutoff"))s->cutoff=clampf(x,0,1);
+    else if(eq(key,"alpha") && (s->kind==ACCESSORY || s->kind==HAIR || s->kind==CLOTH))
+        s->opacity=clampf(x,0,1);
+    else return false;
+    return true;
 }
 bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,int slot){
     if(type==2 && integer(member(map_index(e->hair,slot),"ColorMatch"),0)){
@@ -63,6 +91,12 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
             a->edited++;
         }
     }
+    list=e->floats;
+    for(int i=0;list.raw.n && i<4096;i++){
+        Value row=unpack(&list.raw);
+        if(!matches(row,type,slot,e->standalone?-1:a->slot) || !same(member(row,"MaterialName").raw,material))continue;
+        if(property(s,member(row,"Property").raw,member(row,"Value"))){a->float_edits++;a->edited++;}
+    }
     list=e->textures;
     for(int i=0;list.raw.n && i<4096;i++){
         Value row=unpack(&list.raw);
@@ -70,15 +104,23 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
         Bytes key=member(row,"Property").raw;
         int id=integer(member(row,"TexID"),-1);
         Image *map=eq(key,"MainTex")?&s->tex:eq(key,"ColorMask")?&s->mask:NULL;
+        if(map){
+            V4 *transform=map==&s->tex?&s->uv:&s->mask_uv;
+            bool scale=pair(member(row,"Scale"),&transform->x,&transform->y);
+            bool offset=pair(member(row,"Offset"),&transform->z,&transform->w);
+            if(scale || offset){a->uv_edits++;a->edited++;}
+        }
+        if(type<=3 && eq(key,"AlphaMask"))map=&s->under;
         if(!map || id<0 || a->texture_bytes>192u<<20)continue;
         Value encoded=map_index(e->images,id);
         Image decoded={0};
         if(encoded.kind==BIN && image_png(&decoded,encoded.raw,true)){
-            a->texture_bytes+=decoded.size-map->size;
+            if(a->texture_bytes+decoded.size-map->size>192u<<20){free(decoded.pixels);a->ignored++;continue;}
+            a->texture_bytes=a->texture_bytes-map->size+decoded.size;
             free(map->pixels);
             *map=decoded;
             a->edited++;
-            s->edited=true;
+            if(map==&s->tex)s->edited=true;
         }
     }
     return true;

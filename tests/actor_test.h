@@ -8,7 +8,7 @@ static int actor_test(const char *root,const char *path,int slot,const char *tri
     Source src=source_open(path);
     bool ok=catalog_load(&db,root) && card_read(&c,src.bytes)==CHARACTER &&
         (!trial || card_read(&override,costume.bytes)==CLOTHES) && assemble(&a,root,&db,&c,slot,override.slots);
-    printf("ok=%d slot=%d bones=%d surfaces=%d v=%d i=%d overlays=%d kcox=%d/%d loose=%d cross=%d springs=%d/%d edits=%d shapeRows=%d custom=%d modifiers=%d ignored=%d conflicts=%d missing=%d%s\n",ok,slot,a.nb,a.ns,a.nv,a.ni,a.overlays,a.body_masks,a.cloth_maps,a.loose,a.cross_maps,a.spring_roots,a.spring_edits,a.edited,a.shape_rows,a.custom,a.modifiers,a.ignored,a.conflicts,a.missing,a.report);
+    printf("ok=%d slot=%d bones=%d surfaces=%d v=%d i=%d overlays=%d kcox=%d/%d loose=%d cross=%d springs=%d/%d edits=%d uv=%d floats=%d shapeRows=%d custom=%d modifiers=%d ignored=%d conflicts=%d missing=%d%s\n",ok,slot,a.nb,a.ns,a.nv,a.ni,a.overlays,a.body_masks,a.cloth_maps,a.loose,a.cross_maps,a.spring_roots,a.spring_edits,a.edited,a.uv_edits,a.float_edits,a.shape_rows,a.custom,a.modifiers,a.ignored,a.conflicts,a.missing,a.report);
     for(int i=0;i<a.ns;i++){
         Surface s=a.surfaces[i];
         Mesh m=s.mesh;

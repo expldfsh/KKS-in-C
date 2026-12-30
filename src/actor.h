@@ -28,6 +28,8 @@ typedef struct {
     int kind;
     Mesh mesh;
     V3 colors[3];
+    V4 uv,mask_uv;
+    float cutoff,opacity,gloss,rim,outline;
     Image tex,mask,under,over;
     bool edited,lens,hidden,clothes_map,replace;
     int accessory,category;
@@ -37,7 +39,7 @@ typedef struct {
     Surface *surfaces;
     size_t texture_bytes;
     int nb,base,ns,slots,slot,missing,custom,conflicts,modifiers,ignored,shape_rows,edited,overlays,body_masks,cloth_maps,loose,cross_maps,nv,ni;
-    int spring_roots,spring_edits;
+    int spring_roots,spring_edits,uv_edits,float_edits;
     V3 skin;
     bool legacy;
     char report[512];

@@ -8,17 +8,23 @@ Texture2D overMap:register(t3,space2);
 SamplerState overSampler:register(s3,space2);
 cbuffer Material : register(b0,space3) {
     float4 color,secondary,trim;
-    float4 camera,layers;
+    float4 camera,layers,texST,maskST,properties;
 };
 float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOORD1,
             float3 bind:TEXCOORD2,float3 world:TEXCOORD3):SV_Target {
     int kind=(int)color.w;
-    float4 t=baseMap.Sample(tex,uv);
-    float4 m=maskMap.Sample(maskSampler,uv);
+    float2 baseUV=uv*texST.xy+texST.zw;
+    float2 maskUV=uv*maskST.xy+maskST.zw;
+    if(any(texST!=float4(1,1,0,0)))baseUV=frac(baseUV);
+    if(any(maskST!=float4(1,1,0,0)))maskUV=frac(maskUV);
+    float4 t=baseMap.Sample(tex,baseUV);
+    float4 m=maskMap.Sample(maskSampler,maskUV);
     float3 albedo=color.rgb;
     float4 under=underMap.Sample(underSampler,uv);
     float4 over=overMap.Sample(overSampler,uv);
-    albedo=lerp(albedo,under.rgb,layers.x*under.a);
+    if(kind==2 || kind==3 || kind==8){
+        if(layers.x>0)clip(under.r-properties.x);
+    }else albedo=lerp(albedo,under.rgb,layers.x*under.a);
     float3 n=normalize(normal),eye=normalize(camera.xyz-world);
     float facing=saturate(abs(dot(n,eye)));
     if(layers.z>0){
@@ -48,24 +54,24 @@ float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
     }else if(kind==2){
         if(trim.w>0)clip(m.a-.38);
         albedo=lerp(color.rgb,secondary.rgb,.46);
-        if(secondary.w>0){clip(t.a-.4);albedo*=t.rgb;}
+        if(secondary.w>0){clip(t.a-properties.x);albedo*=t.rgb;}
         tone=lerp(float3(.69,.64,.72),1,shade);
         albedo+=.12*pow(saturate(dot(n,normalize(float3(0,.36,.93)))),16);
     }else if(kind==3 || kind==8){
         if(kind==3 && layers.y<0){
-            clip(over.a-.48);
+            clip(over.a-properties.x);
             albedo=over.rgb;
         }else{
-        clip(t.a-.48);
-        if(trim.w>0)albedo=lerp(1,color.rgb,m.r)*lerp(1,secondary.rgb,m.g)*lerp(1,trim.rgb,m.b);
-        albedo*=t.rgb;
+            clip(t.a-properties.x);
+            if(trim.w>0)albedo=lerp(1,color.rgb,m.r)*lerp(1,secondary.rgb,m.g)*lerp(1,trim.rgb,m.b);
+            albedo*=t.rgb;
         }
     }else if(kind==4 || kind==7){
         clip(t.a-.42);
         albedo*=max(t.rgb,.3);
         tone=1;
     }else if(kind==6){
-        float2 q=(uv-.5)*float2(1.10,1.32);
+        float2 q=(baseUV-.5)*float2(1.10,1.32);
         float4 iris=baseMap.Sample(tex,q+.5);
         clip(.49-max(abs(q.x),abs(q.y)));
         clip(iris.a-.45);
@@ -75,11 +81,12 @@ float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
     }else if(kind==5)tone=1;
     if(kind!=0 || bind.y<-.243 || bind.y>.235 || abs(bind.x)>.155)
         albedo=lerp(albedo,over.rgb,saturate(layers.y)*over.a);
-    float rim=.07*(1-facing)*(kind<=3);
-    float3 lit=(albedo*tone+rim)*camera.w;
+    float rim=properties.w*(1-facing)*(kind<=3);
+    float spec=properties.z*pow(saturate(dot(n,normalize(eye+float3(-.45,.65,.66)))),32)*.22;
+    float3 lit=(albedo*tone+rim+spec)*camera.w;
     if(layers.w>0 && (kind<=3 || kind==8)){
-        float edge=1-smoothstep(.015,.23,facing);
+        float edge=1-smoothstep(.015,max(.016,.23*layers.w),facing);
         lit=lerp(lit,float3(.10,.08,.13),.75*edge);
     }
-    return float4(saturate(lit),1);
+    return float4(saturate(lit),properties.y);
 }
