@@ -206,7 +206,7 @@ void vmd_apply(const Vmd *vmd,Actor *a,float time){
         if(!t->count || t->joint<0 || t->joint>=a->base)continue;
         Bone *b=a->bones+t->joint;
         V4 rest=b->rest.r;
-        if(b->shaped)rest=qmul(rest,b->shape.r);
+        if(b->shaped)rest=b->absolute&TARGET_ROTATION?b->shape.r:qmul(rest,b->shape.r);
         if(b->modified)rest=qmul(rest,b->adjust.r);
         if(i==4 || i==5)rest=qmul(axis(v(0,0,1),(i==4?1:-1)*.55f),rest);
         b->pose.r=qnorm(qmul(rotation(t,frame),rest));

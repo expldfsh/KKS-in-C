@@ -19,6 +19,7 @@ typedef struct {
     int steps;
     bool ready;
 } Particle;
+enum { TARGET_X=1, TARGET_Y=2, TARGET_Z=4, TARGET_ROTATION=8, TARGET_SCALE=16 };
 typedef struct {
     char name[128];
     int parent;
@@ -27,6 +28,7 @@ typedef struct {
     int children;
     Particle particle;
     bool modified,shaped;
+    unsigned absolute;
     Mat world;
     uint32_t path;
     bool dynamic,weighted;

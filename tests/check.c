@@ -215,6 +215,16 @@ int main(int argc, char **argv) {
         assert(fabsf(a.eyelids[0]-.24f)<1e-5f && a.brow==0);
         assert(a.eye_look.y==.25f);
     }
+    {
+        Bone b={.pose=REST,.shaped=true,.modified=true,.length=2,
+            .absolute=TARGET_Y|TARGET_SCALE|TARGET_ROTATION,
+            .shape={.t={0,.04f,0},.r=IDQ,.s={4,1,1}},
+            .adjust={.t={0,.01f,0},.r=IDQ,.s={.5f,1,1}}};
+        b.pose.t=v(.1f,.03f,0);b.pose.s=v(.8f,1,1);b.pose.r=angles(0,.2f,0);
+        Actor a={.nb=1,.bones=&b};
+        customize_pose(&a);
+        assert(fabsf(b.pose.t.y-.09f)<1e-6f && b.pose.t.x==.2f && b.pose.r.w==1 && b.pose.s.x==2);
+    }
     particle_test();
     Vmd wink_motion={.eye_keys=2,.duration=1};
     wink_motion.eyelids[1]=(VmdChannel){.count=2,.keys=wink_keys};

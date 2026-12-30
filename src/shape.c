@@ -24,32 +24,50 @@ static bool apply(Bone *b,Shape *s,float value,const int flags[9],bool absolute_
     float a[9],z[9],mid[9];
     if(!frame(s,k,a) || !frame(s,outside?s->count-1:k+1,z) || !frame(s,(s->count-1)/2,mid))return false;
     if(head){
-        memcpy(mid,&b->rest.t,3*sizeof(float));
-        memcpy(mid+6,&b->rest.s,3*sizeof(float));
+        // A head row assigns components. Repeated rows replace just those
+        // axes, never accumulate a second offset from the prefab pose.
+        float p[3],scale[3];
+        memcpy(p,&b->shape.t,sizeof(p));
+        memcpy(scale,&b->shape.s,sizeof(scale));
+        unsigned mask=b->absolute;
+        for(int i=0;i<3;i++){
+            if(flags[i]){
+                p[i]=mixf(a[i],z[i],tkey);
+                if(fabsf(p[i])>1)return false;
+                mask|=TARGET_X<<i;
+            }
+            if(flags[3+i]){
+                float d=remainderf(z[i+3]-a[i+3],360);
+                s->euler[i]=remainderf(a[i+3]+tkey*d,360)*PI/180;
+                mask|=TARGET_ROTATION;
+            }
+            if(flags[6+i]){
+                scale[i]=clampf(mixf(a[i+6],z[i+6],tkey),.002f,10);
+                mask|=TARGET_SCALE;
+            }
+        }
+        b->absolute=mask;
+        b->shape=(TRS){v(p[0],p[1],p[2]),angles(s->euler[0],s->euler[1],s->euler[2]),
+            v(scale[0],scale[1],scale[2])};
+        b->shaped=true;
+        return true;
     }
     float t[3]={0},r[3]={0},scale[3]={1,1,1};
     for(int i=0;i<3;i++){
         if(flags[i])t[i]=clampf(mixf(a[i],z[i],tkey)-mid[i],-.06f,.06f);
         if(flags[3+i]){
             float d=remainderf(z[i+3]-a[i+3],360);
-            r[i]=remainderf(a[i+3]+tkey*d-(head?0:mid[i+3]),360)*PI/180;
+            r[i]=remainderf(a[i+3]+tkey*d-mid[i+3],360)*PI/180;
         }
         if(flags[6+i] && mid[i+6]>.001f){
             float v=mixf(a[i+6],z[i+6],tkey);
-            // Facial control ranges differ substantially. Chin width can
-            // span 1..7, while the jaw and ear channels approach zero.
-            scale[i]=head?clampf(v,.002f,10.f)/mid[i+6]:clampf(absolute_scale?v:v/mid[i+6],.45f,1.8f);
+            scale[i]=clampf(absolute_scale?v:v/mid[i+6],.45f,1.8f);
         }
     }
     b->shape.t=add(b->shape.t,v(t[0],t[1],t[2]));
     if(flags[3] || flags[4] || flags[5]){
         for(int i=0;i<3;i++)if(flags[3+i])s->euler[i]=r[i];
-        if(head){
-            V4 rest=b->rest.r;
-            V4 undo={-rest.x,-rest.y,-rest.z,rest.w};
-            // Preserve axes from previous rows of the same facial pivot.
-            b->shape.r=qmul(undo,angles(s->euler[0],s->euler[1],s->euler[2]));
-        }else b->shape.r=qmul(b->shape.r,angles(r[0],r[1],r[2]));
+        b->shape.r=qmul(b->shape.r,angles(r[0],r[1],r[2]));
     }
     b->shape.s.x*=scale[0];b->shape.s.y*=scale[1];b->shape.s.z*=scale[2];
     b->shaped=true;

@@ -5,9 +5,12 @@ void customize_pose(Actor *a) {
     for(int i=0;i<a->nb;i++){
         Bone *b=a->bones+i;
         if(b->shaped){
-            b->pose.t=add(b->pose.t,b->shape.t);
-            b->pose.r=qmul(b->pose.r,b->shape.r);
-            b->pose.s=product(b->pose.s,b->shape.s);
+            if(b->absolute&TARGET_X)b->pose.t.x=b->shape.t.x;
+            if(b->absolute&TARGET_Y)b->pose.t.y=b->shape.t.y;
+            if(b->absolute&TARGET_Z)b->pose.t.z=b->shape.t.z;
+            if(!b->absolute)b->pose.t=add(b->pose.t,b->shape.t);
+            b->pose.r=b->absolute&TARGET_ROTATION?b->shape.r:qmul(b->pose.r,b->shape.r);
+            b->pose.s=b->absolute&TARGET_SCALE?b->shape.s:product(b->pose.s,b->shape.s);
         }
         if(!b->modified)continue;
         b->pose.s=product(b->pose.s,b->adjust.s);
