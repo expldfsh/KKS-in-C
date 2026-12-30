@@ -30,15 +30,13 @@ static bool block_rows(Render *r){
 
 // Never save images in batch mode. Verify real GPU uploads and alpha
 // coverage on each successfully assembled slot from two views.
-static bool visible_frame(void *state,Actor *a){
-    Render *r=state;
-    if(!render_model(r,a))return false;
+static bool visible_views(Render *r,Actor *a,bool portrait,const char *tag){
     enum { W=320,H=440 };
     uint8_t *pixels=malloc(W*H*4);
     if(!pixels)return false;
     Camera camera=camera_default();camera.background=3;
     camera_fit(&camera,a,W,H);
-    if(SDL_getenv("KKS_TEST_PORTRAIT")){
+    if(portrait){
         int head=bone(a,"cf_j_head");
         if(head<0){free(pixels);return false;}
         camera.target=add(position(a,head),v(0,.09f,0));camera.distance=.93f;camera.fov=31;camera.pitch=0;
@@ -50,10 +48,17 @@ static bool visible_frame(void *state,Actor *a){
         if(!ok)break;
         int visible=0;
         for(int i=3;i<W*H*4;i+=4)visible+=pixels[i]>0;
-        if(SDL_getenv("KKS_BATCH_TRACE"))printf("view=%d visible=%d\n",angle,visible);
+        if(SDL_getenv("KKS_BATCH_TRACE"))printf("%s=%d visible=%d\n",tag,angle,visible);
         ok=visible>W*H/100 && visible<W*H-W*H/100;
     }
     free(pixels);return ok;
+}
+static bool visible_frame(void *state,Actor *a){
+    Render *r=state;
+    if(!render_model(r,a))return false;
+    const char *mode=SDL_getenv("KKS_TEST_PORTRAIT");
+    if(mode && !strcmp(mode,"both") && !visible_views(r,a,false,"body"))return false;
+    return visible_views(r,a,mode!=NULL,"view");
 }
 // Follow the same asynchronous initial request as a drop, including legacy cards.
 static int open_batch(const char *root,const char *dir,int limit,Render *r){
@@ -159,10 +164,7 @@ int main(int argc,char **argv){
         printf("pose bindings=%d/%d duration=%.3f frames=%d\n",c.matched,c.ntracks,c.duration,c.frames);
         sample(&a,&c,stamp);
         if(SDL_getenv("KKS_TEST_SETTLE") && !strcmp(name,"Stand_05_00")){
-            Clip clips[NATIVE_CLIPS]={0};
-            clips[stand_index(5)]=c;
-            Motion motion=motion_start(&a);
-            for(int frame=0;frame<120;frame++)play(&a,&motion,clips,1.f/60,false);
+            settle_stand(&a,c);
             int active=0,moved=0;
             for(int i=0;i<a.nb;i++){
                 const Bone *b=a.bones+i;

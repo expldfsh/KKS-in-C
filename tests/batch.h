@@ -54,6 +54,13 @@ static bool inspect_bounds(const Actor *a,int index,int slot){
     return ok;
 }
 
+static Motion settle_stand(Actor *a,Clip c){
+    Clip clips[NATIVE_CLIPS]={0};
+    clips[stand_index(5)]=c;
+    Motion motion=motion_start(a);
+    for(int i=0;i<120;i++)play(a,&motion,clips,1.f/60,false);
+    return motion;
+}
 typedef bool (*FrameProbe)(void *state,Actor *actor);
 static int batch(const char *root,const char *dir,int per_group,bool all,FrameProbe probe,void *state){
     Gallery files={0}; Catalog db={0};
@@ -63,7 +70,8 @@ static int batch(const char *root,const char *dir,int per_group,bool all,FramePr
     bool trace=SDL_getenv("KKS_BATCH_TRACE")!=NULL;
     mz_ulong sample_crc=0;
     bool geometry=SDL_getenv("KKS_TEST_GEOMETRY")!=NULL;
-    int issues=0,checked=0;
+    bool settle=SDL_getenv("KKS_TEST_SETTLE")!=NULL;
+    int issues=0,checked=0,settled=0;
     int excluded=0,max_acc=0,total=0,drawn=0,failed=0;
     Uint64 start=SDL_GetTicks();
     for(int i=0;i<files.count;i++){
@@ -91,9 +99,10 @@ static int batch(const char *root,const char *dir,int per_group,bool all,FramePr
                 stats->without_bottom+=!(a.garments&2);
                 if(!a.missing)stats->complete++;
                 Clip c={0};
-                if(clip_load(&c,&a,root,"custom/custompose.unity3d","Stand_01_00")){
-                    sample(&a,&c,.45f*c.duration);
+                if(clip_load(&c,&a,root,"custom/custompose.unity3d",settle?"Stand_05_00":"Stand_01_00")){
                     Motion m=motion_start(&a);
+                    if(settle){m=settle_stand(&a,c);settled++;}
+                    else sample(&a,&c,.45f*c.duration);
                     V3 wrist=position(&a,m.grip[0].end);
                     if(m.grip[0].end>=0 && len(wrist)>.1f && len(wrist)<5)stats->motion++;
                 }
@@ -121,6 +130,7 @@ done:
     printf("totalPNG=%d excluded=%d maxAccessories=%d sample=%08lx ms=%llu\n",files.count,excluded,max_acc,sample_crc,SDL_GetTicks()-start);
     catalog_free(&db);gallery_free(&files);
     if(geometry)printf("checked=%d outlierSlots=%d\n",checked,issues);
+    if(settle)printf("settled=%d expected=%d\n",settled,total);
     if(probe)printf("gpu=%d failed=%d\n",drawn,failed);
-    return total && !failed && !issues?0:2;
+    return total && !failed && !issues && (!settle || settled==total)?0:2;
 }
