@@ -41,38 +41,57 @@ static bool thumbnail(HDC dc,Bytes png,int x,int y,int maxw,int maxh){
     stbi_image_free(pixels);
     return true;
 }
-static void tiles(HDC dc,const Gallery *g){
+static void control(HDC dc,int x,int y,int w,const wchar_t *title){
+    box(dc,x,y,w,58,20,RGB(225,236,252));
+    caption(dc,x,w,y+9,26,500,RGB(40,66,111),title);
+}
+static void tiles(HDC dc,const Gallery *g,bool en){
     COLORREF ink=RGB(28,44,69),blue=RGB(48,86,165),muted=RGB(80,102,132);
-    wchar_t title[128],filter[160]={0},search[220];
-    swprintf(title,128,L"%ls    /    %ls   ·   %d%ls 张    ·    %d / %d",
-        g->outfit?L"服装库":L"角色库",g->defaults?L"默认":L"用户",g->found,g->limited?L"+":L"",
-        g->page+1,g->found?(g->found+PAGE_SIZE-1)/PAGE_SIZE:1);
-    label(dc,28,33,600,ink,title);
+    wchar_t title[512],filter[160]={0},folder[320]={0};
+    const char *name=strrchr(g->dir,'\\');
+    if(name)MultiByteToWideChar(CP_UTF8,0,name+1,-1,folder,320);
+    bool nested=strlen(g->dir)>g->root_length;
+    swprintf(title,512,L"%ls  /  %ls",g->outfit?(en?L"Outfits":L"服装库"):(en?L"Characters":L"角色库"),
+             nested?folder:g->defaults?(en?L"Default":L"默认"):(en?L"User":L"用户"));
+    if(nested)control(dc,38,22,160,en?L"Up":L"上一级");
+    caption(dc,205,710,28,32,600,ink,title);
+    control(dc,918,22,162,en?L"Close":L"关闭");
     MultiByteToWideChar(CP_UTF8,0,g->filter,-1,filter,160);
-    swprintf(search,220,L"%ls%ls",*filter?L"搜索    ":L"直接输入文件名或子文件夹名进行搜索",filter);
-    box(dc,38,82,1042,48,24,RGB(225,236,252));
-    label(dc,90,24,400,blue,search);
-    if(!g->found)label(dc,390,31,400,muted,L"没有匹配的 PNG，可按 Tab 切换目录");
+    box(dc,38,88,1042,44,20,RGB(239,243,249));
+    label(dc,92,24,400,*filter?blue:muted,*filter?filter:en?L"Search this folder":L"搜索当前文件夹");
+    if(!g->found)label(dc,390,31,400,muted,*filter?(en?L"No matches":L"无匹配项"):(en?L"Empty folder":L"空文件夹"));
     for(int i=0;i<PAGE_SIZE;i++){
         const char *path=gallery_path(g,i);
         if(!path)break;
         int x=38+i%4*264,y=144+i/4*282;
         box(dc,x,y,250,268,18,RGB(233,239,246));
+        const char *name=strrchr(path,'\\');
+        wchar_t file[300]={0};
+        MultiByteToWideChar(CP_UTF8,0,name?name+1:path,-1,file,300);
+        if(gallery_folder(g,i)){
+            box(dc,x+39,y+61,80,58,20,RGB(224,166,58));
+            box(dc,x+39,y+77,172,114,18,RGB(224,166,58));
+            box(dc,x+45,y+88,160,90,10,RGB(255,250,225));
+            box(dc,x+39,y+98,172,93,16,RGB(254,199,85));
+            caption(dc,x+8,234,y+212,26,600,ink,file);
+            continue;
+        }
         Source s=source_open(path);
         Bytes png;
         CardType type=card_peek(s.bytes,&png);
         if(!thumbnail(dc,png,x+125,y+8,228,214))
-            caption(dc,x,250,y+90,22,400,muted,L"预览不可用");
+            caption(dc,x,250,y+90,22,400,muted,en?L"No preview":L"预览不可用");
         source_close(&s);
-        const char *name=strrchr(path,'\\');
-        wchar_t file[300]={0};
-        MultiByteToWideChar(CP_UTF8,0,name?name+1:path,-1,file,300);
         size_t n=wcslen(file);
         if(n>4)file[n-4]=0;
         caption(dc,x+8,234,y+229,22,500,type==(g->outfit?CLOTHES:CHARACTER)?ink:RGB(169,77,39),file);
     }
-    label(dc,714,24,500,blue,L"滚轮或 ← → 翻页     ·     单击打开     ·     Enter 选本页首张");
-    label(dc,758,23,400,muted,L"Tab 切换用户与默认目录     ·     F5 刷新     ·     Esc 返回");
+    control(dc,38,723,182,g->defaults?(en?L"User":L"用户目录"):(en?L"Default":L"默认目录"));
+    control(dc,238,723,140,en?L"Refresh":L"刷新");
+    swprintf(title,512,L"%d / %d%ls",g->page+1,g->found?(g->found-1)/PAGE_SIZE+1:1,g->limited?L"+":L"");
+    caption(dc,386,340,735,26,500,ink,title);
+    if(g->page>0)control(dc,730,723,166,en?L"Previous":L"上一页");
+    if((g->page+1)*PAGE_SIZE<g->found)control(dc,914,723,166,en?L"Next":L"下一页");
 }
 static int welcome_y(bool ready,bool preview){
     return preview?466:ready?308:360;
@@ -97,7 +116,7 @@ static void panel(Render *r,bool ready,const char *text,Bytes preview,const Gall
     box(dc,0,0,w+1,h+1,0,RGB(217,227,237));
     if(gallery){
         box(dc,12,8,w-24,h-25,40,RGB(250,252,255));
-        tiles(dc,gallery);
+        tiles(dc,gallery,r->english);
     }else{
         int y=welcome_y(ready,preview.p!=NULL);
         if(preview.p)thumbnail(dc,preview,560,35,370,324);

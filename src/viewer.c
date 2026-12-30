@@ -316,15 +316,31 @@ static void open_gallery(Viewer *v,bool outfit,bool defaults){
     char *last=current?NULL:recent_selection(v,outfit,NULL);
     // Preferences reorder enumerated results only. Never load arbitrary files from them.
     bool ok=dir && gallery_scan(&v->gallery,dir,outfit,defaults,current?current:last);
-    SDL_free(last);SDL_free(dir);
-    if(!ok){status(v,"目录读取失败，请检查文件夹");return;}
+    SDL_free(dir);
+    if(!ok){SDL_free(last);status(v,"目录读取失败，请检查文件夹");return;}
+    Gallery *g=&v->gallery;
+    // Start at the supported character directory when present. The parent
+    // button still exposes every sibling, including custom folders.
+    if(!outfit)for(int i=0;i<g->folders;i++){
+        const char *last_sep=strrchr(g->paths[i],'\\');
+        if(last_sep && !SDL_strcasecmp(last_sep+1,"female")){
+            g->page=i/PAGE_SIZE;
+            if(gallery_enter(g,i%PAGE_SIZE))gallery_prioritize(g,current?current:last);
+            break;
+        }
+    }
+    SDL_free(last);
     SDL_StartTextInput(v->window);
     gallery_show(&v->render,&v->gallery);
-    status(v,outfit?"服装库   ·   Esc 返回":"角色库   ·   Esc 返回");
+    status(v,"");
 }
 static void gallery_select(Viewer *v,int cell){
     const char *path=gallery_path(&v->gallery,cell);
     if(!path)return;
+    if(gallery_folder(&v->gallery,cell)){
+        if(gallery_enter(&v->gallery,cell))gallery_show(&v->render,&v->gallery);
+        return;
+    }
     char *file=SDL_strdup(path);
     if(file){close_gallery(v);drop(v,file);SDL_free(file);}
 }
@@ -344,7 +360,16 @@ static bool gallery_event(Viewer *v,SDL_Event *e){
             if(scale>0 && v->w>0 && v->h>0){
                 int x=(int)(560+(e->button.x/v->w-.5f)*w/scale);
                 int y=(int)(410+(e->button.y/v->h-.5f)*h/scale);
-                gallery_select(v,gallery_hit(x,y));
+                if(y>=22 && y<80 && x>=918 && x<1080)close_gallery(v);
+                else if(y>=22 && y<80 && x>=38 && x<198){
+                    if(gallery_up(g))gallery_show(&v->render,g);
+                }else if(y>=723 && y<781){
+                    if(x>=38 && x<220)open_gallery(v,g->outfit,!g->defaults);
+                    else if(x>=238 && x<378){if(gallery_refresh(g))gallery_show(&v->render,g);}
+                    else if((x>=730 && x<896) || (x>=914 && x<1080)){
+                        gallery_page(g,x<900?-1:1);gallery_show(&v->render,g);
+                    }
+                }else gallery_select(v,gallery_hit(x,y));
             }
         }
         return true;
@@ -359,10 +384,11 @@ static bool gallery_event(Viewer *v,SDL_Event *e){
         case SDLK_RETURN:gallery_select(v,0);return true;
         case SDLK_LEFT:case SDLK_PAGEUP:delta=-1;break;
         case SDLK_RIGHT:case SDLK_PAGEDOWN:delta=1;break;
-        case SDLK_F5:case SDLK_TAB:
-            open_gallery(v,g->outfit,g->defaults^(e->key.key==SDLK_TAB));return true;
+        case SDLK_F5:if(gallery_refresh(g))gallery_show(&v->render,g);return true;
+        case SDLK_TAB:open_gallery(v,g->outfit,!g->defaults);return true;
         case SDLK_BACKSPACE:{
             size_t n=strlen(filter);
+            if(!n && gallery_up(g)){gallery_show(&v->render,g);return true;}
             if(n){do{n--;}while(n && (filter[n]&192)==128);filter[n]=0;}
             break;
         }

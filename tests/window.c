@@ -85,6 +85,20 @@ int main(int argc,char **argv){
     char *last=recent_selection(&v,false,NULL);
     assert(last && !strcmp(last,argv[2]));SDL_free(last);
     SDL_Event key={.type=SDL_EVENT_KEY_DOWN};
+    open_gallery(&v,false,false);
+    assert(v.gallery.folders && gallery_folder(&v.gallery,0));
+    char *parent=SDL_strdup(v.gallery.dir);
+    char *child=SDL_strdup(gallery_path(&v.gallery,0));
+    gallery_select(&v,0);
+    assert(!strcmp(v.gallery.dir,child));
+    for(int i=0;i<v.gallery.count;i++){
+        char *path=v.gallery.paths[i];
+        assert(!strncmp(path,child,strlen(child)) && strrchr(path,'\\')==path+strlen(child));
+    }
+    key.key.key=SDLK_BACKSPACE;event(&v,&key);
+    assert(!strcmp(parent,v.gallery.dir));
+    printf("library folders=%d, direct entries and parent verified\n",v.gallery.folders);
+    SDL_free(parent);SDL_free(child);
     open_gallery(&v,false,true);
     assert(v.gallery.found>8 && v.render.panel && v.render.gallery);
     float distance=v.camera.distance;

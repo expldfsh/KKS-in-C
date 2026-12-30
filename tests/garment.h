@@ -39,7 +39,7 @@ static void garment_probe(const char *root,const Catalog *db,const ModIndex *mod
 static int garment_test(const char *root,const char *dir,int index,int slot){
     Gallery files={0}; Catalog db={0}; ModIndex mods={0}; Redirects refs={0};
     Card c={0};Source s={0};int result=1;
-    if(!gallery_scan(&files,dir,false,false,NULL) || index<0 || index>=files.count)goto done;
+    if(!gallery_batch(&files,dir) || index<0 || index>=files.count)goto done;
     s=source_open(files.paths[index]);
     if(card_read(&c,s.bytes)!=CHARACTER || slot<0 || slot>=c.count ||
        !catalog_load(&db,root) || !redirects_read(&refs,c.resolver) ||

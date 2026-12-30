@@ -16,7 +16,7 @@ static void trace_outfit(int index,int group,int slot,const Card *card,const Act
 
 static int batch(const char *root,const char *dir,int per_group,bool all){
     Gallery files={0}; Catalog db={0};
-    if(per_group<1 || !gallery_scan(&files,dir,false,false,NULL) || !files.count ||
+    if(per_group<1 || !gallery_batch(&files,dir) || !files.count ||
        !catalog_load(&db,root))return 2;
     struct Stats {int total,cards,slots,assembled,motion,complete,incomplete,head,other,both,top,bottom;} groups[10]={0};
     bool trace=SDL_getenv("KKS_BATCH_TRACE")!=NULL;
