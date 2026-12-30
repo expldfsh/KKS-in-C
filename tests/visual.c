@@ -170,6 +170,7 @@ int main(int argc,char **argv){
     const char *channel=SDL_getenv("KKS_TEST_CHANNEL");
     if(channel && !strcmp(channel,"albedo"))cam.channel=ALBEDO;
     if(channel && !strcmp(channel,"normals"))cam.channel=NORMALS;
+    if(channel && !strcmp(channel,"mask"))cam.channel=COLOR_MASK;
     if(argc>7)cam.yaw=(float)atof(argv[7]);
     if(argc>8){cam.target=add(column(a.bones[bone(&a,"cf_j_head")].world,3),v(0,.087f,0));cam.distance=.85f;}
     int scale=SDL_getenv("KKS_TEST_LARGE") && strcmp(argv[4],"channels") && strcmp(argv[4],"maps")?2:1;

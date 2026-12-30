@@ -160,6 +160,7 @@ float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
     albedo=lerp(albedo,over.rgb,saturate(layers.y)*over.a);
     if(skinAndView.w==1)return float4(saturate(albedo),alpha);
     if(skinAndView.w==2)return float4(.5+.5*n,alpha);
+    if(skinAndView.w==3)return float4(trim.w>0?m.rgb:.2,alpha);
     float rim=properties.w*(1-facing)*(kind<=3);
     float spec=properties.z*pow(saturate(dot(n,normalize(eye+float3(-.45,.65,.66)))),32)*.22;
     spec+=glint*(kind<=1?.105:.22)*smoothstep(-.15,.45,light)*(.35+.65*facing);

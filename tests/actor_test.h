@@ -23,6 +23,7 @@ static int actor_test(const char *root,const char *path,int slot,const char *tri
             low=v(fminf(low.x,pos.x),fminf(low.y,pos.y),fminf(low.z,pos.z));
             high=v(fmaxf(high.x,pos.x),fmaxf(high.y,pos.y),fmaxf(high.z,pos.z));
         }
+        if(s.kind==HAIR)printf("hair=%d root=%.3f/%.3f/%.3f tip=%.3f/%.3f/%.3f\n",i,s.colors[1].x,s.colors[1].y,s.colors[1].z,s.colors[2].x,s.colors[2].y,s.colors[2].z);
         int weighted=0,tangents=0;
         for(int k=0;k<m.nv;k++){
             Vertex *p=m.vertices+k;
