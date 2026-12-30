@@ -95,6 +95,14 @@ float3 matcapLight(float3 lit,float3 geom,float3 mapped,float4 tangent,float3 wo
     mask=knitPattern.z>0?1:saturate(lerp(mask,1-mask,capMasking.y)+capMasking.x);
     return lerp(lit,lerp(lit*sampleColor,lit+sampleColor,cap.y),mask*cap.x);
 }
+// The eye atlas mixes multiply and vivid light. The gradient selects
+// between the two dyes independently of the blend slider.
+float3 irisColor(float3 paint,float3 tint){
+    float3 burn=1-(1-tint)/max(2*paint,.00001);
+    float3 dodge=tint/max(2*(1-paint),.00001);
+    float3 vivid=saturate(lerp(burn,dodge,step(.5,paint)));
+    return lerp(tint*paint,vivid,gradient.x)*saturate(64*paint.r);
+}
 bool facePaint(int kind){
     return kind==1 || (kind>=4 && kind<=7) || kind==9 || kind==10 || kind==12 || kind==13;
 }
@@ -321,13 +329,14 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
         float above=saturate(layers.y)*over.a;
         float coverage=lerp(lerp(t.a,1,below),1,above);
         clip(coverage-.45);
-        float3 base=lerp(t.rgb*t.a,under.rgb,below);
+        float coverageBelow=lerp(t.a,1,below);
+        float3 paint=lerp(t.rgb*t.a,under.rgb,below)/max(coverageBelow,.001);
         if(trim.w>0){
-            float2 mask=float2(baseUV.x,saturate(.5+q.y*gradient.z+gradient.y));
+            float2 mask=saturate(.5+(q+float2(0,gradient.y))*gradient.z);
             float dye=maskMap.Sample(maskSampler,mask).r;
-            albedo=lerp(albedo,secondary.rgb,dye*gradient.x);
+            albedo=lerp(albedo,secondary.rgb,dye);
         }
-        float3 painted=lerp(albedo*base,over.rgb,above);
+        float3 painted=lerp(irisColor(paint,albedo)*coverageBelow,over.rgb,above);
         albedo=painted/max(coverage,.001);
         tone=1;
     }else if(kind==5){

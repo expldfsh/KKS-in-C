@@ -237,7 +237,7 @@ static void eye_layers(Build *ctx,Surface *s,Value face){
     Value pupil=item(member(face,"pupil"),right?1:0);
     face_texture(ctx,&s->mask,409,integer(member(pupil,"gradMaskId"),-1),false);
     s->gradient=(V4){unit_value(member(pupil,"gradBlend"),0),
-        unit_value(member(pupil,"gradOffsetY"),.5f)-.5f,2*unit_value(member(pupil,"gradScale"),.5f),0};
+        unit_value(member(pupil,"gradOffsetY"),.5f)-.5f,4*(1-unit_value(member(pupil,"gradScale"),.5f)),0};
     float x=(right?-1:1)*.4f;
     s->glint_offset=(V4){x*(.5f-unit_value(member(face,"hlUpX"),.5f)),
         .2f*(.5f-unit_value(member(face,"hlUpY"),.5f)),
