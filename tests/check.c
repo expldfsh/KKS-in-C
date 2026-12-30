@@ -6,6 +6,7 @@
 #include <miniz.h>
 #include "data.h"
 #include "cards.h"
+#include "gallery.h"
 #include "bundle.h"
 #include "objects.h"
 #include "tree.h"
@@ -72,6 +73,17 @@ int main(int argc, char **argv) {
     if(argc==3 && !strcmp(argv[1],"audit"))return audit(argv[2]);
     if(argc==3 && !strcmp(argv[1],"index"))return index_test(argv[2]);
     card_test();
+    {
+        Gallery g={.dir=SDL_strdup("test"),.count=10};
+        g.paths=calloc(g.count,sizeof(char*));g.matches=calloc(g.count,sizeof(int));
+        for(int i=0;i<g.count;i++)SDL_asprintf(g.paths+i,"test/分组 %d/Ab [%d].PNG",i%2,i);
+        gallery_filter(&g,"");gallery_page(&g,1);gallery_page(&g,1);
+        assert(g.found==10 && g.page==1 && !gallery_path(&g,2));
+        gallery_filter(&g,"分组 1/ab");assert(g.found==5 && g.page==0);
+        gallery_filter(&g,"[9]");assert(g.found==1 && gallery_path(&g,0)==g.paths[9]);
+        assert(gallery_hit(50,150)==0 && gallery_hit(852,480)==7 && gallery_hit(289,200)<0);
+        gallery_free(&g);
+    }
     Vertex vertex={.pos={1,0,0},.weights={0.25f,0.75f},.joints={0,1}};
     Mat skin[2]={identity(),transform((TRS){ZERO,axis(v(0,0,1),PI/2),ONE})};
     assert(len(sub(deform(&vertex,skin),v(.25f,.75f,0)))<1e-5f);
