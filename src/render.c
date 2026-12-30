@@ -305,6 +305,8 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
     Model *m=&r->model;
     V3 eye;
     struct {Mat vp;V4 options;} scene={view(cam,r->w,r->h,&eye)};
+    for(int i=0;i<a->ns;i++)if(!a->surfaces[i].hidden)
+        scene.options.y=fmaxf(scene.options.y,a->surfaces[i].crown);
     SDL_BindGPUGraphicsPipeline(pass,lenses?r->translucent:r->pipeline);
     SDL_GPUBufferBinding vertices={m->vertices},indices={m->indices};
     SDL_BindGPUVertexBuffers(pass,0,&vertices,1);

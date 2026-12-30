@@ -29,7 +29,7 @@ typedef struct {
     Mesh mesh;
     V3 colors[3];
     V4 uv,mask_uv;
-    float cutoff,opacity,gloss,rim,outline;
+    float cutoff,opacity,gloss,rim,outline,crown;
     Image tex,mask,under,over;
     bool edited,lens,hidden,clothes_map,replace;
     int accessory,category;
@@ -54,6 +54,7 @@ void read_dynamics(Actor *a,Prefab *p,int *map,Value edits,int outfit,int access
 void toggle_accessory(Actor *a,int slot);
 bool clothing_variant(const char *name);
 bool covers_torso(Actor *a,int first);
+void fit_crown(Actor *a);
 bool covers_hips(Actor *a,int first);
 int bone(const Actor *a,const char *name);
 void shape_read(Actor *a,Unity *u,const char *root,const char *curve_name,Value sliders,bool head);

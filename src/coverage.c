@@ -58,3 +58,75 @@ bool covers_torso(Actor *a,int first){
         mask|=coverage(&a->surfaces[i].mesh,a,center,span);
     return mask==0x3fffffffu;
 }
+
+// Probe the upper edge of the face mesh itself. Some heads are open
+// behind the hairline, so rays cast through the skull center miss it.
+static V3 *head_points(const Actor *a,const Mesh *m,Mat frame){
+    V3 *points=malloc(m->nv*sizeof(V3));
+    Mat *palette=malloc(m->nb*sizeof(Mat));
+    if(!palette || !points){free(palette);free(points);return NULL;}
+    for(int i=0;i<m->nb;i++)palette[i]=mm(frame,mm(a->bones[m->bones[i].joint].world,m->bones[i].bind));
+    for(int i=0;i<m->nv;i++)points[i]=deform(m->vertices+i,palette);
+    free(palette);
+    return points;
+}
+void fit_crown(Actor *a){
+    int head=bone(a,"cf_j_head");
+    const Mesh *face=NULL;
+    bool candidate=false;
+    for(int i=0;i<a->ns;i++){
+        Surface *s=a->surfaces+i;
+        if(s->kind==FACE)face=&s->mesh;
+        if(s->kind==ACCESSORY && s->category==122)candidate=true;
+    }
+    if(head<0 || !face || !candidate)return;
+    Mat frame=inverse(a->bones[head].world);
+    V3 *points=head_points(a,face,frame);
+    if(!points)return;
+    float bottom=points[0].y,top=bottom;
+    for(int i=1;i<face->nv;i++){
+        bottom=fminf(bottom,points[i].y);top=fmaxf(top,points[i].y);
+    }
+    float h=top-bottom;
+    if(!(h>.12f && h<.38f)){free(points);return;}
+    V3 edge[9]={0};
+    for(int i=0;i<face->nv;i++){
+        V3 p=points[i];
+        if(!(fabsf(p.x)<h*.27f && p.y>top-h*.15f))continue;
+        int k=4+(int)roundf(p.x/(h*.06f));
+        if(k>=0 && k<9 && p.y>edge[k].y)edge[k]=p;
+    }
+    free(points);
+    for(int i=0;i<a->ns;i++){
+        Surface *s=a->surfaces+i;
+        if(s->kind!=ACCESSORY || s->category!=122 || s->opacity<.95f || s->mesh.nv<500)continue;
+        const Mesh *m=&s->mesh;
+        points=head_points(a,m,frame);
+        if(!points)continue;
+        float cover[9]={0};
+        for(int j=0;j<m->ni;j+=3){
+            V3 p=points[m->indices[j]],q=points[m->indices[j+1]],r=points[m->indices[j+2]];
+            if(fmaxf(p.y,fmaxf(q.y,r.y))<top-.3f*h)continue;
+            V3 u=sub(q,p),v2=sub(r,p);
+            float det=u.x*v2.z-u.z*v2.x;
+            if(fabsf(det)<1e-10f)continue;
+            for(int k=0;k<9;k++){
+                float x=edge[k].x-p.x,z=edge[k].z-p.z;
+                float b=(x*v2.z-z*v2.x)/det,c=(z*u.x-x*u.z)/det;
+                if(b>=-.0001f && c>=-.0001f && b+c<=1.0001f)
+                    cover[k]=fmaxf(cover[k],p.y+u.y*b+v2.y*c);
+            }
+        }
+        free(points);
+        int hits=0,inside=0;
+        float depth=0;
+        for(int j=0;j<9;j++){
+            float gap=(edge[j].y-cover[j])/h;
+            if(!edge[j].y || !cover[j] || gap<-.2f || gap>.18f)continue;
+            hits++;
+            if(gap>.002f){inside++;depth=fmaxf(depth,gap);}
+        }
+        // A pin or a small bow cannot qualify as a full hairpiece.
+        if(hits>=7 && inside>=3)s->crown=clampf(3*(depth+.025f),0,.34f);
+    }
+}

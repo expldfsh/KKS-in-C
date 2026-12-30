@@ -210,6 +210,32 @@ int main(int argc, char **argv) {
         assert(gallery_hit(50,150)==0 && gallery_hit(852,480)==7 && gallery_hit(289,200)<0);
         gallery_free(&g);
     }
+    {
+        Bone head={.name="cf_j_head",.parent=-1,.world=identity()};
+        Binding bind={0,identity()};
+        Vertex face[10]={0},cover[500]={0};
+        for(int i=0;i<10;i++){
+            face[i].weights[0]=1;
+            if(i<9)face[i].pos=v((i-4)*.012f,.2f,.08f);
+        }
+        uint32_t triangles[]={0,1,2,1,2,3};
+        for(int i=0;i<4;i++){
+            cover[i].weights[0]=1;
+            cover[i].pos=v(i&1?.07f:-.07f,.18f,i&2?.10f:.06f);
+        }
+        Surface pieces[]={
+            {.kind=FACE,.mesh={face,NULL,&bind,10,0,1}},
+            {.kind=ACCESSORY,.category=122,.opacity=1,.mesh={cover,triangles,&bind,500,6,1}}
+        };
+        Actor test={.bones=&head,.nb=1,.surfaces=pieces,.ns=2};
+        fit_crown(&test);
+        assert(pieces[1].crown>0 && pieces[1].crown<=.34f);
+        pieces[1].crown=0;
+        for(int i=0;i<4;i++)cover[i].pos.x*=.2f;
+        fit_crown(&test);assert(!pieces[1].crown);
+        for(int i=0;i<4;i++){cover[i].pos.x*=5;cover[i].pos.y=.21f;}
+        fit_crown(&test);assert(!pieces[1].crown);
+    }
     Vertex skin_test={.weights={.6f,.404f,-.004f,0},.joints={0,1,17,0}};
     assert(normalize_weights(&skin_test,2) && skin_test.weights[2]==0 &&
            fabsf(skin_test.weights[0]+skin_test.weights[1]-1)<1e-6f);

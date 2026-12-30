@@ -482,6 +482,7 @@ static bool build_actor(Build *job,Outfit *override){
     abmx(a,card->plugins);
     customize_pose(a);
     world_pose(a);
+    fit_crown(a);
     return !cancelled(&ctx);
 }
 static bool assemble_core(Actor *a,const char *root,const Catalog *db,Card *card,int slot,Outfit *override,

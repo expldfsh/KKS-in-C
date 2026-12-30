@@ -18,6 +18,9 @@ struct Out {
     float3 world:TEXCOORD3;
 };
 Out main(Vertex v) {
+    // Recess only the upper scalp under an intersecting headpiece. This
+    // disappears automatically when the accessory is hidden.
+    if(options.x==1)v.p.y-=max(0,v.p.y-.125)*options.y;
     float3 p=0,n=0;
     [unroll] for(uint i=0;i<4;i++){
         uint j=4*v.joints[i];
