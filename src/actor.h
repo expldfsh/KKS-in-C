@@ -1,0 +1,31 @@
+#pragma once
+#include "catalog.h"
+#include "mesh.h"
+
+enum { BODY, FACE, HAIR, CLOTH, EYELINE, WHITE, IRIS, BROW, ACCESSORY };
+typedef struct {
+    char name[128];
+    int parent;
+    TRS rest,pose;
+    Mat world;
+    uint32_t path;
+    bool dynamic,weighted;
+} Bone;
+typedef struct {
+    char name[128];
+    int kind;
+    Mesh mesh;
+    V3 colors[3];
+} Surface;
+typedef struct {
+    Bone *bones;
+    Surface *surfaces;
+    int nb,base,ns,slots,slot,missing,nv,ni;
+    V3 skin;
+    char report[512];
+} Actor;
+
+int bone(const Actor *a,const char *name);
+void world_pose(Actor *a);
+void actor_free(Actor *a);
+bool assemble(Actor *a,const char *root,const Catalog *db,Card *card,int slot,Outfit *override);

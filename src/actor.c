@@ -1,0 +1,176 @@
+#include "actor.h"
+#include <miniz.h>
+
+int bone(const Actor *a,const char *name) {
+    for(int i=0;i<a->nb;i++)if(!strcmp(a->bones[i].name,name))return i;
+    return -1;
+}
+void world_pose(Actor *a) {
+    for(int i=0;i<a->nb;i++){
+        Bone *b=a->bones+i;
+        Mat local=transform(b->pose);
+        b->world=b->parent<0?local:mm(a->bones[b->parent].world,local);
+    }
+}
+void actor_free(Actor *a){
+    for(int i=0;i<a->ns;i++)mesh_free(&a->surfaces[i].mesh);
+    free(a->surfaces);free(a->bones);
+    *a=(Actor){0};
+}
+
+static bool join(Actor *a,Prefab *p,int parent,bool shared,int *map,int kind){
+    if(a->nb+p->count>16384)return false;
+    Bone *more=realloc(a->bones,(a->nb+p->count)*sizeof(Bone));
+    if(!more)return false;
+    a->bones=more;
+    for(int i=0;i<p->count;i++){
+        Joint *j=p->j+i;
+        int index=shared?bone(a,j->name):-1;
+        if(index>=0 && index<a->base){map[i]=index;continue;}
+        map[i]=a->nb++;
+        Bone *b=a->bones+map[i];
+        *b=(Bone){.parent=i?map[j->parent]:parent,.pose=j->rest,.rest=j->rest};
+        strcpy(b->name,j->name);
+        if(b->parent>=0){
+            uint32_t hash=a->bones[b->parent].path;
+            if(hash)hash=(uint32_t)mz_crc32(hash,(void*)"/",1);
+            b->path=(uint32_t)mz_crc32(hash,(void*)b->name,strlen(b->name));
+        }
+        b->dynamic=(kind==HAIR && j->depth>=3 && strstr(j->name,"hair")) ||
+            (kind<0 && !strncmp(j->name,"cf_j_sk_",8));
+    }
+    return true;
+}
+static bool variant(Prefab *p,int i) {
+    for(;i>0;i=p->j[i].parent){
+        const char *n=p->j[i].name;
+        if(strstr(n,"n_top_b") || strstr(n,"n_bot_b") || strstr(n,"n_top_c") ||
+           strstr(n,"n_bot_c") || strstr(n,"_emblem") || strstr(n,"_low_"))return true;
+    }
+    return false;
+}
+static int face_kind(const char *n) {
+    if(!strcmp(n,"cf_O_face"))return FACE;
+    if(strstr(n,"eyeline"))return EYELINE;
+    if(strstr(n,"mayuge"))return BROW;
+    if(strstr(n,"hitomi"))return strstr(n,"02")?IRIS:WHITE;
+    return -1;
+}
+typedef struct {
+    const char *root;
+    const Catalog *db;
+    Card *card;
+    Actor *a;
+} Build;
+static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value spec) {
+    Prefab p;
+    Actor *a=ctx->a;
+    if(!prefab_read(&p,u,name))return 0;
+    int *map=calloc(p.count,sizeof(int));
+    int before=a->ns;
+    if(!map || !join(a,&p,parent,kind==BODY || kind==CLOTH,map,kind))goto done;
+    if(kind<0){a->base=a->nb;goto done;}
+    if(kind==ACCESSORY || kind==HAIR){
+        Bone *b=a->bones+map[0];
+        Value move=item(member(spec,"addMove"),2);
+        V3 offset=kind==HAIR?vector(member(spec,"pos"),ZERO):vector(item(move,0),ZERO);
+        V3 rot=kind==HAIR?vector(member(spec,"rot"),ZERO):vector(item(move,1),ZERO);
+        V3 scale=kind==HAIR?vector(member(spec,"scl"),ONE):vector(item(move,2),ONE);
+        b->rest.t=add(b->rest.t,mul(offset,0.01f));
+        b->rest.r=qmul(b->rest.r,angles(rot.x*PI/180,rot.y*PI/180,rot.z*PI/180));
+        if(len(scale)<10)b->rest.s=scale;
+        b->pose=b->rest;
+    }
+    for(int i=0;i<p.count && a->ns<512;i++){
+        Joint *j=p.j+i;
+        if(!j->renderer || !j->mesh || !j->enabled || !j->active)continue;
+        if(kind==BODY && strcmp(j->name,"o_body_a"))continue;
+        if(kind==CLOTH && variant(&p,i))continue;
+        int style=kind==FACE?face_kind(j->name):kind;
+        if(style<0)continue;
+        Mesh m;
+        if(!mesh_read(&m,&p,i)){a->missing++;continue;}
+        if(m.nv+a->nv>2000000 || m.ni+a->ni>12000000){mesh_free(&m);break;}
+        Surface *surfaces=realloc(a->surfaces,(a->ns+1)*sizeof(Surface));
+        if(!surfaces){mesh_free(&m);break;}
+        a->surfaces=surfaces;
+        for(int k=0;k<m.nb;k++){
+            m.bones[k].joint=map[m.bones[k].joint];
+            a->bones[m.bones[k].joint].weighted=true;
+        }
+        Surface *s=surfaces+a->ns++;
+        *s=(Surface){.kind=style,.mesh=m};
+        strcpy(s->name,j->name);
+        a->nv+=m.nv;a->ni+=m.ni;
+        for(int k=0;k<3;k++){
+            V3 color=a->skin;
+            switch(style){
+                case HAIR:color=vector(member(spec,k==0?"baseColor":k==1?"startColor":"endColor"),v(.2f,.16f,.2f));break;
+                case WHITE:color=ONE;break;
+                case IRIS:color=vector(member(item(member(spec,"pupil"),strstr(s->name,"_R")?1:0),"baseColor"),v(.25f,.3f,.4f));break;
+                case EYELINE:case BROW:color=vector(member(spec,style==BROW?"eyebrowColor":"eyelineColor"),v(.15f,.1f,.1f));break;
+                case CLOTH:color=vector(member(item(member(spec,"colorInfo"),k),"baseColor"),v(.4f,.4f,.5f));break;
+                case ACCESSORY:color=vector(item(member(spec,"color"),k),ONE);break;
+            }
+            s->colors[k]=color;
+        }
+    }
+done:
+    free(map);prefab_free(&p);
+    return kind<0?a->base:a->ns-before;
+}
+static bool piece(Build *ctx,int cat,int id,int style,int parent,Value spec) {
+    const Part *part=lookup(ctx->db,cat,id);
+    Unity u;
+    if(part && !strcmp(part->name,"p_dummy"))return false;
+    if(part && open_resource(&u,ctx->root,part->ab)){
+        int count=attach(ctx,&u,part->name,style,parent,spec);
+        unity_close(&u);
+        if(count)return true;
+    }
+    ctx->a->missing++;
+    size_t n=strlen(ctx->a->report);
+    snprintf(ctx->a->report+n,sizeof(ctx->a->report)-n," %d/%d",cat,id);
+    return false;
+}
+bool assemble(Actor *a,const char *root,const Catalog *db,Card *card,int slot,Outfit *override){
+    *a=(Actor){.slot=slot,.slots=card->count};
+    if(slot<0 || slot>=card->count || integer(member(card->parameter,"sex"),-1)!=1 || card->resolver.count)return false;
+    Outfit o=override?*override:card->slots[slot];
+    Build ctx={root,db,card,a};
+    a->skin=vector(member(card->body,"skinMainColor"),v(1,.84f,.77f));
+    Unity u;
+    if(!open_resource(&u,root,"chara/oo_base.unity3d"))return false;
+    bool ok=attach(&ctx,&u,"p_cf_body_bone",-1,-1,(Value){0}) &&
+        attach(&ctx,&u,"p_cf_body_00",BODY,0,card->body);
+    unity_close(&u);
+    int head=bone(a,"cf_s_head");
+    if(!ok || head<0 || !piece(&ctx,100,integer(member(card->face,"headId"),-1),FACE,head,card->face))return false;
+    bool face=false;
+    for(int i=0;i<a->ns;i++)face|=a->surfaces[i].kind==FACE;
+    if(!face)return false;
+    for(int i=0;i<4;i++){
+        int id=piece_id(card->hair,i);
+        if(id>=0)piece(&ctx,101+i,id,HAIR,head,item(card->hair,i));
+    }
+    // Do not publish incomplete outfits. A missing outer layer keeps the previous actor.
+    for(int i=0;i<9;i++){
+        if(i==2 || i==3 || i==7)continue;
+        int id=piece_id(o.clothes,i);
+        bool found=id>=0 && piece(&ctx,clothes_category(i),id,CLOTH,0,item(o.clothes,i));
+        if(!found && i<2)return false;
+    }
+    Value list=o.accessories;
+    for(size_t i=0;i<o.accessories.count && i<512;i++){
+        Value spec=unpack(&list.raw);
+        int cat=integer(member(spec,"type"),120);
+        if(cat==120)continue;
+        char key[128];
+        if(!copy_text(key,sizeof(key),member(spec,"parentKey").raw)){a->missing++;continue;}
+        int parent=bone(a,key);
+        if(parent<0){a->missing++;continue;}
+        piece(&ctx,cat,integer(member(spec,"id"),-1),ACCESSORY,parent,spec);
+    }
+    world_pose(a);
+    return true;
+}

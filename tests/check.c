@@ -9,6 +9,7 @@
 #include "bundle.h"
 #include "objects.h"
 #include "tree.h"
+#include "actor_test.h"
 #include "catalog.h"
 
 static int bundle_test(const char *path) {
@@ -61,6 +62,7 @@ int main(int argc, char **argv) {
     if(argc==6 && !strcmp(argv[1],"objects"))return inspect_objects(argv[2],atoi(argv[3]),atoi(argv[4]),atoi(argv[5]));
     if(argc==4 && !strcmp(argv[1],"resolve"))return resolve(argv[2],argv[3]);
     if(argc==4 && !strcmp(argv[1],"tree"))return tree(argv[2],argv[3]);
+    if(argc==5 && !strcmp(argv[1],"actor"))return actor_test(argv[2],argv[3],atoi(argv[4]));
     card_test();
     Vertex vertex={.pos={1,0,0},.weights={0.25f,0.75f},.joints={0,1}};
     Mat skin[2]={identity(),transform((TRS){ZERO,axis(v(0,0,1),PI/2),ONE})};
