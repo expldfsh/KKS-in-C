@@ -37,10 +37,8 @@ float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
     float shade=smoothstep(-.1,.02,light);
     float3 tone=lerp(float3(.79,.73,.81),float3(1,.99,.98),shade);
     if(kind==0){
-        // KCOX BodyMask in the dressed state. Keep the neutral lining on
-        // uncovered body fragments even when a card has a partial mask.
+        // Body overlays and skin use the same UVs even without clothing.
         if(trim.w>0)clip(m.r-.5);
-        if(bind.y>-.243 && bind.y<.235 && abs(bind.x)<.155)albedo=float3(.18,.19,.23);
     }else if(kind==1){
         albedo*=lerp(1,t.rgb,.65);
         // Delicate seam around the neutral lip opening in head bind space.
@@ -79,8 +77,7 @@ float4 main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
         albedo+=.85*(length(q-float2(-.13,.105))<.057);
         tone=1;
     }else if(kind==5)tone=1;
-    if(kind!=0 || bind.y<-.243 || bind.y>.235 || abs(bind.x)>.155)
-        albedo=lerp(albedo,over.rgb,saturate(layers.y)*over.a);
+    albedo=lerp(albedo,over.rgb,saturate(layers.y)*over.a);
     float rim=properties.w*(1-facing)*(kind<=3);
     float spec=properties.z*pow(saturate(dot(n,normalize(eye+float3(-.45,.65,.66)))),32)*.22;
     float3 lit=(albedo*tone+rim+spec)*camera.w;

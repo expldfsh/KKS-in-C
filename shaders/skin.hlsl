@@ -31,12 +31,14 @@ Out main(Vertex v) {
     Out o;
     o.normal=normalize(n);
     o.position=mul(vp,float4(p,1));
-    // Recess the lining beneath both garment layers. Fade the offset near
-    // the neck and sleeves so uncovered extremities retain their real depth.
+    // Only bias depth under an actual opaque outer layer. Taper each
+    // separately so removing the top cannot push bare shoulders backwards.
     if(options.x==0){
-        float cover=(1-smoothstep(.145,.188,abs(v.p.x)))*
-                    (1-smoothstep(.218,.26,abs(v.p.y)));
-        o.position.z+=cover*.00063/max(.1,o.position.w);
+        float upper=smoothstep(-.065,.02,v.p.y);
+        float covered=lerp(options.w,options.z,upper);
+        float cover=covered*(1-smoothstep(.145,.188,abs(v.p.x)))*
+                            (1-smoothstep(.218,.26,abs(v.p.y)));
+        o.position.z+=cover*.00048/max(.1,o.position.w);
     }
     o.uv=v.uv;
     o.bind=v.p;
