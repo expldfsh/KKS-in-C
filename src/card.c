@@ -43,8 +43,8 @@ void card_free(Card *c) {
     free(c->slots);
     *c=(Card){0};
 }
-CardType card_read(Card *c, Bytes src) {
-    *c=(Card){0};
+static CardType header(Bytes src,Bytes *preview,Bytes *tail) {
+    *preview=(Bytes){0};
     if(!src.p) return CANNOT_OPEN;
     Bytes b=src,sig=take(&b,8);
     if(!sig.p || memcmp(sig.p,"\211PNG\r\n\032\n",8)) return UNKNOWN;
@@ -61,14 +61,26 @@ CardType card_read(Card *c, Bytes src) {
             break;
         }
     }
-    c->png=slice(src,0,src.n-b.n);
+    *preview=slice(src,0,src.n-b.n);
     if(!b.n) return IMAGE;
     uint32_t product=u32(&b);
     Bytes mark=net_string(&b),ver=net_string(&b);
     if(!b.p) return DAMAGED;
     if(eq(mark,"【KoiKatuChara】") || eq(mark,"【KoiKatuCharaSP】")) return LEGACY;
     if(product!=100 || !eq(ver,"0.0.0")) return UNKNOWN;
-    if(eq(mark,"【KoiKatuClothes】")) {
+    *tail=b;
+    if(eq(mark,"【KoiKatuClothes】"))return CLOTHES;
+    return eq(mark,"【KoiKatuCharaSun】")?CHARACTER:UNKNOWN;
+}
+CardType card_peek(Bytes src,Bytes *preview){
+    Bytes tail;
+    return header(src,preview,&tail);
+}
+CardType card_read(Card *c, Bytes src) {
+    *c=(Card){0};
+    Bytes b;
+    CardType kind=header(src,&c->png,&b);
+    if(kind==CLOTHES){
         net_string(&b);
         Bytes body=sized(&b);
         c->slots=calloc(1,sizeof(Outfit));
@@ -76,7 +88,7 @@ CardType card_read(Card *c, Bytes src) {
         c->count=1;
         return CLOTHES;
     }
-    if(!eq(mark,"【KoiKatuCharaSun】")) return UNKNOWN;
+    if(kind!=CHARACTER)return kind;
     sized(&b);
     Value info=member(segment(&b),"lstInfo");
     uint64_t n=u64(&b);

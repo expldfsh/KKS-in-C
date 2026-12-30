@@ -68,15 +68,21 @@ static void drop(Viewer *v,const char *path){
     if(SDL_GetPathInfo(path,&info) && info.type==SDL_PATHTYPE_DIRECTORY){select_root(v,path,true);return;}
     {
         Source src=source_open(path);
-        Card c;
-        CardType type=card_read(&c,src.bytes);
+        Bytes png;
+        CardType type=card_peek(src.bytes,&png);
         free((void*)v->preview.p);
         v->preview=(Bytes){0};
-        if(!v->active && c.png.n && c.png.n<=12u<<20 && type==CHARACTER){
-            uint8_t *data=malloc(c.png.n);
-            if(data){memcpy(data,c.png.p,c.png.n);v->preview=(Bytes){data,c.png.n};}
+        if(!v->active && png.n && png.n<=12u<<20 && type==CHARACTER){
+            uint8_t *data=malloc(png.n);
+            if(data){memcpy(data,png.p,png.n);v->preview=(Bytes){data,png.n};}
         }
-        card_free(&c);source_close(&src);
+        source_close(&src);
+        if(type!=CHARACTER && (type!=CLOTHES || !v->active)){
+            loader_cancel(&v->loader,false);
+            SDL_free(v->waiting);v->waiting=NULL;
+            status(v,type==CLOTHES?"请先打开角色卡，再拖入服装卡":card_error(type));
+            return;
+        }
         if(v->active && type==CLOTHES){
             enqueue(v,v->active->source.card,v->active->actor.slot,path);
             return;

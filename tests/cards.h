@@ -1,7 +1,7 @@
 #include "card.h"
 
 static void card_test(void) {
-    uint8_t buf[80]="\211PNG\r\n\032\n\0\0\0\15IHDR";
+    uint8_t buf[112]="\211PNG\r\n\032\n\0\0\0\15IHDR";
     memcpy(buf+37,"IEND",4);
     for(int i=0;i<2;i++){
         int at=i?37:12,n=i?4:17;
@@ -13,6 +13,12 @@ static void card_test(void) {
     for(size_t i=8;i<45;i++)assert(card_read(&card,(Bytes){buf,i})==DAMAGED);
     memset(buf+49,0x80,5);
     assert(card_read(&card,(Bytes){buf,54})==DAMAGED);
+    const char *id="【KoiKatuCharaSun】";
+    buf[45]=100;buf[49]=(uint8_t)strlen(id);
+    memcpy(buf+50,id,strlen(id));memcpy(buf+50+strlen(id),"\0050.0.0",6);
+    Bytes input={buf,56+strlen(id)},png;
+    assert(card_peek(input,&png)==CHARACTER && png.n==45);
+    assert(card_read(&card,input)==DAMAGED);
     buf[8]=0xff;
     assert(card_read(&card,(Bytes){buf,45})==DAMAGED);
 }

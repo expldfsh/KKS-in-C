@@ -14,6 +14,8 @@ typedef struct {
     int count, initial;
 } Card;
 
+// Classification for UI previews only. The worker validates the full payload.
+CardType card_peek(Bytes src,Bytes *preview);
 CardType card_read(Card *c, Bytes src);
 void card_free(Card *c);
 V3 vector(Value array,V3 fallback);
