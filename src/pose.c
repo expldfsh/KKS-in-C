@@ -42,7 +42,8 @@ bool pose_read(Bytes bytes,const Actor *a,const Clip *clips,Motion *m){
        p.clip>NATIVE_CLIPS || !(p.time>=0 && p.time<604800) || p.eyes>=(v2?2*EYES_COUNT:2))return false;
     if(p.clip==4)p.clip=NATIVE_CLIPS;
     else if(p.clip>4)p.clip--;
-    if(p.clip<NATIVE_CLIPS && !clips[p.clip].tracks)return false;
+    const Clip *clip=display_clip(clips,p.clip);
+    if(p.clip<NATIVE_CLIPS && (!clip || !clip->tracks))return false;
     Motion next=*m;
     next.external=NULL;next.loop_start=next.loop_end=0;
     next.paused=next.pose=true;next.automatic=false;next.transition=0;

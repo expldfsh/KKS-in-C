@@ -42,7 +42,7 @@ static void status(Viewer *v,const char *text){
 }
 static float duration(Viewer *v){
     if(v->motion.external)return v->motion.external->duration;
-    if(!v->active || v->motion.current==STUDIO_DEFAULT || v->motion.current>=NATIVE_CLIPS)return 0;
+    if(!v->active || v->motion.current==NEUTRAL_STAND || v->motion.current>=NATIVE_CLIPS)return 0;
     return v->active->clips[v->motion.current].duration;
 }
 static void hint(Viewer *v){
@@ -54,7 +54,7 @@ static void hint(Viewer *v){
         char s[256];
         snprintf(s,sizeof(s),UI(v,"装扮 %d / %d   ·   %s   ·   %s","Outfit %d / %d   ·   %s   ·   %s"),
             a->slot+1,a->slots,v->active->source.outfit?UI(v,"临时试穿","Try-on"):v->motion.paused?UI(v,"静态姿势","Paused"):
-            v->motion.external?"VMD":v->motion.current==STUDIO_DEFAULT?UI(v,"初始姿势","Initial pose"):
+            v->motion.external?"VMD":v->motion.current==NEUTRAL_STAND?UI(v,"自然站立","Relaxed stance"):
             v->motion.current<NATIVE_CLIPS && v->active->clips[v->motion.current].tracks?(v->motion.automatic?UI(v,"自然待机","Auto idle"):UI(v,"原生动作","Animation")):UI(v,"备用待机","Idle"),
             a->legacy?UI(v,"旧卡兼容预览","Legacy card"):UI(v,"本地模型","Local model"));
         status(v,s);
@@ -510,7 +510,7 @@ static void show_page(Viewer *v,int page){
         PAGE(HOME,"动作与表情","Motion & expressions");
         const wchar_t *zh[]={NULL,L"日常 00",L"日常长循环"};
         const wchar_t *eng[]={NULL,L"Everyday 00",L"Everyday loop"};
-        ROW(CLIP+STUDIO_DEFAULT,"初始姿势","Initial pose",!m->external && m->current==STUDIO_DEFAULT);
+        ROW(CLIP+NEUTRAL_STAND,"自然站立","Relaxed stance",!m->external && m->current==NEUTRAL_STAND);
         if(v->active->clips[STUDIO_POSE].tracks)
             ROW(CLIP+STUDIO_POSE,"工作室姿势 1","Studio pose 1",!m->external && m->current==STUDIO_POSE);
         ROW(NATURAL,"自然待机","Auto idle",m->automatic);

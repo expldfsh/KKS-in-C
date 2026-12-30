@@ -223,7 +223,7 @@ int main(int argc,char **argv){
     Uint64 loaded=SDL_GetTicksNS();
     printf("drop to preview submitted=%.1f, request through model submission=%.1f ms\n",
         (preview-start)/1e6,(loaded-preview)/1e6);
-    assert(v.motion.current==STUDIO_DEFAULT && !v.motion.automatic && !v.motion.tracking);
+    assert(v.motion.current==NEUTRAL_STAND && !v.motion.automatic && !v.motion.tracking);
     menu_test(&v);
     benchmark(&v);
     char *last=recent_selection(&v,false,NULL);
@@ -380,7 +380,7 @@ int main(int argc,char **argv){
         assert(!v.motion.pose);
         puts("Studio IK standing pose, FK rejection and undo OK");
     }
-    if(v.motion.current==STUDIO_DEFAULT)choose_clip(&v.motion,0,false);
+    if(v.motion.current==NEUTRAL_STAND)choose_clip(&v.motion,0,false);
     open_menu(&v,20,50);menu_choose(&v,MOTIONS);menu_choose(&v,PLAYBACK);
     menu_choose(&v,TIMELINE);assert(v.timeline && !v.menu.page);
     SDL_Event down={.type=SDL_EVENT_MOUSE_BUTTON_DOWN};down.button.button=SDL_BUTTON_LEFT;

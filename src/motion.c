@@ -4,7 +4,7 @@ V3 position(const Actor *a,int index) {
     return index<0?ZERO:column(a->bones[index].world,3);
 }
 Motion motion_start(Actor *a){
-    Motion m={.strand=-1,.current=STUDIO_DEFAULT,.blink=true,.physics=true,.speed=1,.idle_interval=14,.cadence=1,.gaze_scale=1,.seed=17};
+    Motion m={.strand=-1,.current=NEUTRAL_STAND,.blink=true,.physics=true,.speed=1,.idle_interval=14,.cadence=1,.gaze_scale=1,.seed=17};
     const char *names[][3]={
         {"cf_j_arm00_L","cf_j_forearm01_L","cf_j_hand_L"},
         {"cf_j_arm00_R","cf_j_forearm01_R","cf_j_hand_R"},
@@ -204,11 +204,11 @@ static void tick(Actor *a,Motion *m,const Clip *clip,const Clip *prior,float dt)
     }
     if(m->transition>0){
         if(!m->paused)m->previous_time+=dt*m->speed*(m->automatic?m->cadence:1);
-        sample(a,prior,m->previous_time);
+        sample(a,prior,m->prior==NEUTRAL_STAND?0:m->previous_time);
         for(int i=0;i<a->base;i++)a->bones[i].previous=a->bones[i].pose;
     }
-    // The Studio initial pose is a reference frame, not an idle loop.
-    sample(a,clip,m->external || m->current==STUDIO_DEFAULT?0:m->time);
+    // Hold a relaxed native frame while keeping blink and secondary motion live.
+    sample(a,clip,m->external || m->current==NEUTRAL_STAND?0:m->time);
     if(m->current==NATIVE_CLIPS && !m->external)relaxed(a,m);
     if(m->external)vmd_apply(m->external,a,m->time);
     if(m->transition>0){
@@ -257,7 +257,7 @@ static void tick(Actor *a,Motion *m,const Clip *clip,const Clip *prior,float dt)
     if(m->physics)dynamics(a,m,dt);
 }
 void motion_update(Actor *a,Motion *m,const Clip *clip,float dt){
-    if(clip && m->current==STUDIO_DEFAULT)m->current=0;
+    if(clip && m->current==NEUTRAL_STAND)m->current=0;
     tick(a,m,clip,NULL,dt);
 }
 void seek_motion(Actor *a,Motion *m,float time){
@@ -302,5 +302,5 @@ void play(Actor *a,Motion *m,const Clip clips[NATIVE_CLIPS],float dt,bool switch
         choose_clip(m,m->current?0:3,true);
         schedule_idle(m);
     }
-    tick(a,m,m->current<NATIVE_CLIPS?clips+m->current:NULL,m->prior<NATIVE_CLIPS?clips+m->prior:NULL,dt);
+    tick(a,m,display_clip(clips,m->current),display_clip(clips,m->prior),dt);
 }
