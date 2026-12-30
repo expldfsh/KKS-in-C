@@ -105,6 +105,11 @@ static int SDLCALL load(void *data) {
     CardType type=card_read(&card,file.bytes);
     c->error=type==CLOTHES?"请先打开角色卡，再拖入服装卡":card_error(type);
     if(type!=CHARACTER)goto done;
+    for(int i=0;i<card.count;i++){
+        Value clothes=card.slots[i].clothes;
+        c->garments[i]=piece_id(clothes,0)==0?SLOT_NO_TOP:
+                       piece_id(clothes,1)==0?SLOT_NO_BOTTOM:SLOT_PAIR;
+    }
     c->error="暂不支持此骨架";
     if(integer(member(card.parameter,"sex"),-1)!=1)goto done;
     if(q.outfit){

@@ -140,7 +140,7 @@ CardType card_read(Card *c, Bytes src) {
     }
     Value list=c->outfits;
     if(c->face.kind!=MAP || c->body.kind!=MAP || c->hair.kind!=LIST ||
-       list.kind!=LIST || !list.count || list.count>1024) return DAMAGED;
+       list.kind!=LIST || !list.count || list.count>CARD_SLOT_LIMIT) return DAMAGED;
     if(c->legacy && (list.count!=7 || c->hair.count!=4 || member(c->face,"shapeValueFace").count!=52 ||
         member(c->body,"shapeValueBody").count!=44))return LEGACY;
     c->slots=calloc(list.count,sizeof(Outfit));

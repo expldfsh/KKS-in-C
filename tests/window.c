@@ -138,7 +138,13 @@ static void library_click(Viewer *v,const char *target,int slot){
     assert(v->active && !SDL_strcasecmp(v->active->source.card,target));
     int first=v->active->actor.slot;
     assert(first==v->active->source.slot && v->active->actor.nv>0);
-    click_ui(v,SDL_BUTTON_RIGHT,30,30);menu_choose(v,LOOKS);menu_choose(v,SLOT+slot);
+    click_ui(v,SDL_BUTTON_RIGHT,30,30);menu_choose(v,LOOKS);
+    for(int i=0;i<v->active->actor.slots;i++){
+        if(i==first)continue;
+        if(v->active->garments[i]==SLOT_NO_TOP)assert(wcsstr(v->menu.rows[i].label,L"未设上装"));
+        if(v->active->garments[i]==SLOT_NO_BOTTOM)assert(wcsstr(v->menu.rows[i].label,L"无独立下装"));
+    }
+    menu_choose(v,SLOT+slot);
     wait_load(v);
     assert(!v->failed_card && v->active->actor.slot==slot && frame(v,1.f/60));
     printf("library clicks=%d page turns=%d first=%d menu slot=%d vertices=%d\n",
@@ -190,6 +196,8 @@ int main(int argc,char **argv){
         assert(first && first->actor.basic && strstr(v.message,"基础服装"));
         int slot=first->actor.slot;
         open_menu(&v,20,20);menu_choose(&v,LOOKS);
+        assert(!v.menu.rows[slot].on);
+        if(first->garments[slot]==SLOT_NO_TOP)assert(wcsstr(v.menu.rows[slot].label,L"未设上装"));
         menu_choose(&v,SLOT+slot);wait_load(&v);
         assert(v.active==first && v.failed_card && v.failed_slot==slot && v.failed_count);
         push_file(argv[4]);wait_load(&v);

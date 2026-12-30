@@ -483,8 +483,12 @@ static void show_page(Viewer *v,int page){
         else PAGE(HOME,"角色装扮","Outfits");
         int count=retry?v->failed_count:a->slots;
         for(int i=0;i<count;i++){
-            wchar_t s[48];swprintf(s,48,en?L"Outfit %d":L"装扮 %d",i+1);
-            menu_add(p,(retry?FAILED_SLOT:SLOT)+i,s,!retry && !a->basic && a->slot==i && !v->active->source.outfit,false);
+            bool current=!retry && !a->basic && a->slot==i && !v->active->source.outfit;
+            int parts=retry || current?SLOT_PAIR:v->active->garments[i];
+            const wchar_t *suffix=parts==SLOT_NO_TOP?(en?L" · No top":L" · 未设上装"):
+                parts==SLOT_NO_BOTTOM?(en?L" · Top only":L" · 无独立下装"):L"";
+            wchar_t s[48];swprintf(s,48,en?L"Outfit %d%ls":L"装扮 %d%ls",i+1,suffix);
+            menu_add(p,(retry?FAILED_SLOT:SLOT)+i,s,current,false);
         }
         if(retry)break;
         ROW(OUTFITS,"服装库","Outfit library",false);

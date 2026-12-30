@@ -2,6 +2,7 @@
 #include "data.h"
 #include "math3.h"
 
+enum { CARD_SLOT_LIMIT=1024 };
 typedef enum { CHARACTER, CLOTHES, IMAGE, LEGACY, UNKNOWN, DAMAGED, CANNOT_OPEN } CardType;
 typedef struct {
     Value clothes, sub, accessories, plugins, resolver;
