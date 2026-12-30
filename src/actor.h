@@ -69,7 +69,7 @@ typedef struct {
     V3 skin;
     bool legacy;
     int blink_meshes;
-    float eyelids[2],rest_lids;
+    float eyelids[2],rest_lids,brow,rest_brow;
     bool hide_eye_glint;
     Wear wear;
     unsigned garments,partial,has_half,configured;
@@ -77,6 +77,7 @@ typedef struct {
     AssemblyFailure failure;
 } Actor;
 
+float face_open(float maximum,float rate);
 void read_dynamics(Actor *a,Prefab *p,int *map,Value edits,int outfit,int accessory);
 void toggle_accessory(Actor *a,int slot);
 bool clothing_variant(const char *name);

@@ -322,7 +322,8 @@ static void tick(Actor *a,Motion *m,const Clip *clip,const Clip *prior,float dt)
         }
     }
     float blink=m->blink?clampf(1-fabsf(fmodf(m->clock,4.9f)-3.6f)*9,0,1):0;
-    blink=mixf(a->rest_lids,1,blink);
+    a->brow=1-face_open(1-a->rest_brow,1-blink);
+    blink=1-face_open(1-a->rest_lids,1-blink);
     float eyelids[2]={blink,blink};
     if(m->eyes!=EYES_MOTION){
         eyelids[0]=m->eyes==EYES_HALF?.5f:(m->eyes==EYES_CLOSED || m->eyes==EYES_LEFT);

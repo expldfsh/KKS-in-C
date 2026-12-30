@@ -524,15 +524,29 @@ static bool piece(Build *ctx,int cat,int id,int style,int parent,Value spec) {
     if(ctx->filtered==filtered && previous_missing==ctx->a->missing)missing(ctx->a,cat,id,NULL,part?"原版资源或网格不可读":"无原版列表行");
     return false;
 }
+// The face controller converts the interpolated opening to whole percent
+// before assigning complementary weights to the open and closed frames.
+float face_open(float maximum,float rate){
+    return (int)(clampf(maximum,0,1)*clampf(rate,0,1)*100)*.01f;
+}
+static float opening(Value status,const char *key,float limit){
+    Value x=member(status,key);
+    return x.kind==NUMBER && x.number>=0 && x.number<=1?fminf((float)x.number,limit):limit;
+}
 static bool build_actor(Build *job,Outfit *override){
     Build ctx=*job;
     Actor *a=ctx.a;
     const char *root=ctx.root;
     Card *card=ctx.card;
     Outfit o=override?*override:card->slots[a->slot];
-    Value open=member(card->status,"eyesOpenMax");
-    if(open.kind==NUMBER && open.number>=0 && open.number<=1)
-        a->rest_lids=a->eyelids[0]=a->eyelids[1]=1-(float)open.number;
+    // ChaControl caps only the eye controller's OpenMax. Brows have
+    // their own range, even when both are driven by the same blink.
+    float eyes=opening(card->status,"eyesOpenMax",.92f);
+    float brow=opening(card->status,"eyebrowOpenMax",1);
+    a->rest_lids=1-eyes;
+    a->rest_brow=1-brow;
+    a->eyelids[0]=a->eyelids[1]=1-face_open(eyes,1);
+    a->brow=1-face_open(brow,1);
     a->hide_eye_glint=integer(member(card->status,"hideEyesHighlight"),0)!=0;
     a->skin=vector(member(card->body,"skinMainColor"),v(1,.84f,.77f));
     Unity u;
