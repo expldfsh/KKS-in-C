@@ -49,9 +49,7 @@ static bool apply(Bone *b,const Shape *s,float value,const int flags[9],bool abs
 }
 // Body curve names describe controls, not necessarily joints. Apply each
 // contribution in the local frame shared by the body and skinned garments.
-static int contribute(Actor *a,const char *name,int side,TRS d){
-    char joint[128];
-    snprintf(joint,sizeof(joint),"cf_%s_%c",name,side?'R':'L');
+static int accumulate(Actor *a,const char *joint,TRS d){
     int k=bone(a,joint);
     if(k<0 || k>=a->base)return 0;
     Bone *b=a->bones+k;
@@ -61,12 +59,19 @@ static int contribute(Actor *a,const char *name,int side,TRS d){
     b->shaped=true;
     return 1;
 }
+static int contribute(Actor *a,const char *name,int side,TRS d){
+    char joint[128];
+    snprintf(joint,sizeof(joint),"cf_%s_%c",name,side?'R':'L');
+    return accumulate(a,joint,d);
+}
 static TRS reflected(TRS d){
     d.t.x=-d.t.x;
     d.r.y=-d.r.y;d.r.z=-d.r.z;
     return d;
 }
 static int body_control(Actor *a,const char *key,TRS d){
+    if(!strcmp(key,"berry"))return accumulate(a,"cf_s_spine01",d)+accumulate(a,"cf_s_waist01",d);
+    if(!strcmp(key,"spine02_aid_berry"))return accumulate(a,"cf_s_spine02",d);
     int n=0;
     for(int side=0;side<2;side++){
         TRS q=side?reflected(d):d;
@@ -124,13 +129,9 @@ static int height_aid(Actor *a,V3 scale){
         const char **names=group?uniform:body;
         int count=group?SDL_arraysize(uniform):SDL_arraysize(body);
         for(int i=0;i<count;i++){
-            int k=bone(a,names[i]);
-            if(k<0 || k>=a->base)continue;
-            Bone *b=a->bones+k;
-            b->shape.s.x*=scale.x;
-            if(group)b->shape.s.y*=scale.y;
-            b->shape.s.z*=scale.z;
-            b->shaped=true;n++;
+            TRS d=REST;
+            d.s=v(scale.x,group?scale.y:1,scale.z);
+            n+=accumulate(a,names[i],d);
         }
     }
     for(int side=0;side<2;side++){
@@ -144,6 +145,7 @@ static int height_aid(Actor *a,V3 scale){
     return n;
 }
 static void mapping(Actor *a,Shape *curves,int count,Value sliders,char *text,bool head) {
+    float hip_width=0,hip_depth=0,hip_offset=0;
     char *last=NULL;
     for(char *row=strtok_s(text,"\r\n",&last);row;row=strtok_s(NULL,"\r\n",&last)){
         int index,flags[9];char key[128];
@@ -172,7 +174,22 @@ static void mapping(Actor *a,Shape *curves,int count,Value sliders,char *text,bo
                 snprintf(base,sizeof(base),"cf_s_%.9s",key+5);
             else continue;
         }
-        else if(!strncmp(key,"cf_a_",5) && (strstr(key,"bust") || strstr(key,"shoulder") ||
+        else if(!strcmp(key,"cf_a_waist01") || !strcmp(key,"cf_a_waist02")){
+            Bone control={.shape=REST};
+            if(!apply(&control,s,(float)slider.number,flags,false,false))continue;
+            TRS d=control.shape;
+            // The rear hip receives half the change in width/depth, not
+            // the scale of the full waist around its own pivot.
+            if(!strcmp(key,"cf_a_waist02")){
+                hip_width+=(d.s.x-1)*.5f;
+                hip_offset+=d.t.z*.3f;
+            }
+            hip_depth+=(d.s.z-1)*.5f;
+            snprintf(base,sizeof(base),"cf_s_%s",key+5);
+            a->shape_rows+=accumulate(a,base,d);
+            continue;
+        }
+        else if(!strncmp(key,"cf_a_",5) && (strstr(key,"berry") || strstr(key,"bust") || strstr(key,"shoulder") ||
                 strstr(key,"_aid03") || strstr(key,"_blend") || !strcmp(key,"cf_a_farm03"))){
             Bone control={.shape=REST};
             if(apply(&control,s,(float)slider.number,flags,false,false))
@@ -194,6 +211,15 @@ static void mapping(Actor *a,Shape *curves,int count,Value sliders,char *text,bo
                 if(target>=0 && apply(a->bones+target,s,(float)slider.number,flags,false,false))a->shape_rows++;
             }
         }
+    }
+    if(!head)for(int side=0;side<2;side++){
+        int i=bone(a,side?"cf_s_siri_R":"cf_s_siri_L");
+        if(i<0 || i>=a->base)continue;
+        Bone *b=a->bones+i;
+        b->shape.s.x=clampf(b->shape.s.x+hip_width,.3f,2.5f);
+        b->shape.s.z=clampf(b->shape.s.z+hip_depth,.3f,2.5f);
+        b->shape.t.z+=hip_offset;
+        b->shaped=true;
     }
 }
 void shape_read(Actor *a,Unity *u,const char *root,const char *curve_name,Value sliders,bool head){
