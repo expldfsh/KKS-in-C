@@ -11,6 +11,7 @@ typedef struct {
     Actor actor;
     Clip clips[NATIVE_CLIPS];
     const char *error;
+    bool alternate;
 } Candidate;
 
 typedef struct {

@@ -70,7 +70,7 @@ static int open_batch(const char *root,const char *dir,int limit,Render *r){
         else{
             Motion m=motion_start(&c->actor);
             play(&c->actor,&m,c->clips,1.f/60,false);
-            visible=visible_frame(r,&c->actor);
+            visible=c->source.slot==c->actor.slot && c->alternate==(initial!=c->actor.slot) && visible_frame(r,&c->actor);
             if(visible){opened++;old_opened+=old;alternate+=c->source.slot!=initial;}
             else failed++;
         }

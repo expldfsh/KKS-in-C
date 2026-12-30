@@ -55,6 +55,7 @@ static void hint(Viewer *v){
         snprintf(s,sizeof(s),UI(v,"装扮 %d / %d   ·   %s   ·   %s","Outfit %d / %d   ·   %s   ·   %s"),
             a->slot+1,a->slots,v->active->source.outfit?UI(v,"临时试穿","Try-on"):v->motion.paused?UI(v,"静态姿势","Paused"):
             v->motion.external?"VMD":v->motion.current<NATIVE_CLIPS && v->active->clips[v->motion.current].tracks?(v->motion.automatic?UI(v,"自然待机","Auto idle"):UI(v,"原生动作","Animation")):UI(v,"备用待机","Idle"),
+            v->active->alternate?UI(v,"默认装扮不可用，已自动换装","Default unavailable, outfit auto-selected"):
             a->legacy?UI(v,"旧卡兼容预览","Legacy card"):a->missing?UI(v,"部分部件缺失","Some parts missing"):UI(v,"近似还原","Local model"));
         status(v,s);
     }
