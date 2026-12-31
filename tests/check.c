@@ -192,6 +192,24 @@ static void long_editor_list(void){
     assert(integer(member(item(e.floats,1),"ObjectType"),-1)==3);
     free(selected);free(rows);
 }
+static void displacement_test(void){
+    uint8_t pixels[]={255,0,0,255, 255,0,0,0, 0,0,0,255};
+    size_t n=0;
+    void *png=tdefl_write_image_to_png_file_in_memory(pixels,3,1,4,&n);
+    assert(png);
+    Vertex vertices[3]={0};
+    for(int i=0;i<3;i++){
+        vertices[i].uv[0]=(i+.5f)/3;
+        vertices[i].normal=v(0,0,1);
+    }
+    Surface layers[2]={{.mesh={.nv=3,.vertices=vertices},
+        .displacement={.enabled=true,.full=.25f,.multiplier=.5f,.uv={1,1,0,0},.texture={png,n}}}};
+    Actor a={.surfaces=layers,.ns=2};
+    load_details(&a);
+    assert(!layers[0].displacement.texture.n);
+    for(int i=0;i<3;i++)assert(fabsf(vertices[i].pos.z-.005f*(1.25f-i))<1e-6f);
+    mz_free(png);
+}
 static void shared_maps(void){
     // Two opposing normals have zero mean slope but nonzero variance.
     const uint8_t input[]={7,0,7,128,7,255,7,127,2,128,5,0};
@@ -625,7 +643,7 @@ int main(int argc, char **argv) {
     Vertex vertex={.pos={1,0,0},.weights={0.25f,0.75f},.joints={0,1}};
     Mat skin[2]={identity(),transform((TRS){ZERO,axis(v(0,0,1),PI/2),ONE})};
     assert(len(sub(deform(&vertex,skin),v(.25f,.75f,0)))<1e-5f);
-    data_test();shared_maps();copy_rules();garment_shape();light_profile();fabric_controls();long_editor_list();hair_slots();component_edits();
+    data_test();displacement_test();shared_maps();copy_rules();garment_shape();light_profile();fabric_controls();long_editor_list();hair_slots();component_edits();
     V3 anchor=v(.2f,.3f,0),crossing=v(.02f,.3f,0);
     V3 safe=limit_swing(anchor,crossing,ZERO,v(0,1,0),.08f);
     assert(fabsf(safe.x-.08f)<1e-5f && safe.y==anchor.y);

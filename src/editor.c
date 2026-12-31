@@ -122,7 +122,8 @@ ShaderKind shader_kind(Bytes name){
        eq(name,"xukmi/HairPlus"))return SHADER_HAIR;
     if(eq(name,"Koikano/main_eyew") || eq(name,"xukmi/EyeWPlus"))return SHADER_BASE;
     if(eq(name,"Shader Forge/main_item") || eq(name,"Shader Forge/main_item_studio") ||
-       eq(name,"Shader Forge/main_item_emission") || eq(name,"xukmi/MainItemPlus") || eq(name,"Koikano/main_clothes_item") ||
+       eq(name,"Shader Forge/main_item_emission") || eq(name,"xukmi/MainItemPlus") ||
+       eq(name,"xukmi/MainItemPlusTess") || eq(name,"Koikano/main_clothes_item") ||
        eq(name,"KKUTSitem") || eq(name,"KKUTSclothes") || eq(name,"KKUTS"))return SHADER_BASE;
     return SHADER_OTHER;
 }
@@ -172,6 +173,10 @@ static bool property(Surface *s,Bytes key,Value value){
         if(end==buf || *end)return false;
     }
     if(!isfinite(x))return false;
+    if(s->displacement.enabled){
+        if(eq(key,"DisplaceMultiplier")){s->displacement.multiplier=clampf(x,-1,1);return true;}
+        if(eq(key,"DisplaceFull")){s->displacement.full=clampf(x,-1,1);return true;}
+    }
     if(s->knit.enabled)return stocking_property(s,key,x);
     if(s->cap.uts && cap_property(s,key,x))return true;
     if(eq(key,"Glossiness"))s->gloss=clampf(x,0,1);
@@ -281,6 +286,8 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
             if(name.kind==TEXT){
                 ShaderKind shader=shader_kind(name.raw);
                 if(s->kind==CLOTH || s->kind==ACCESSORY){
+                    s->displacement.enabled=eq(name.raw,"xukmi/MainItemPlusTess");
+                    s->displacement.uv=(V4){1,1,0,0};
                     s->dual_ramp=eq(name.raw,"Shader Forge/main_opaque");
                     s->item_emission=eq(name.raw,"Shader Forge/main_item_emission");
                     s->cap.uts=eq(name.raw,"KKUTSalpha");
@@ -360,6 +367,14 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
         if(!matches(row,type,slot,e->standalone?-1:a->slot) || !same(member(row,"MaterialName").raw,material))continue;
         Bytes key=member(row,"Property").raw;
         int id=integer(member(row,"TexID"),-1);
+        if(s->displacement.enabled && eq(key,"DisplaceTex")){
+            Displacement *d=&s->displacement;
+            pair(member(row,"Scale"),&d->uv.x,&d->uv.y);
+            pair(member(row,"Offset"),&d->uv.z,&d->uv.w);
+            Value png=id<0?(Value){0}:map_index(e->images,id);
+            if(png.kind==BIN)d->texture=png.raw;
+            continue;
+        }
         int extra=eq(key,"NormalMap")?0:(eq(key,"NormalMap2") || eq(key,"NormalMapDetail"))?1:eq(key,"DetailMask")?2:eq(key,"AnotherRamp")?3:-1;
         // The item shader has an animation mask in place of MatCap.
         if(s->item_emission && eq(key,"AnimationMask"))extra=FX_CAP_MASK;
@@ -421,6 +436,38 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
     return true;
 }
 
+// MainItemPlusTess displaces the surface along the authored normal. Sample
+// the red height and its separate alpha mask at the original mesh vertices.
+// Keep source data immutable and displace each material copy independently.
+static float sample_height(const Image *map,float u,float v){
+    if(!map->pixels || !isfinite(u) || !isfinite(v))return 0;
+    float x=(u-floorf(u))*map->w-.5f,y=(v-floorf(v))*map->h-.5f;
+    int ix=(int)floorf(x),iy=(int)floorf(y);
+    float r=0,alpha=0;
+    for(int j=0;j<2;j++)for(int i=0;i<2;i++){
+        int a=(ix+i+map->w)%map->w,b=(iy+j+map->h)%map->h;
+        const uint8_t *p=map->pixels+4*(b*map->w+a);
+        float w=(i?x-ix:1-(x-ix))*(j?y-iy:1-(y-iy))/255.f;
+        r+=w*p[0];alpha+=w*p[3];
+    }
+    return (2*powf(r,1/2.2f)-1)*alpha;
+}
+static void displace_garment(Surface *s){
+    Displacement *d=&s->displacement;
+    Bytes input=d->texture;
+    d->texture=(Bytes){0};
+    if(!d->enabled || !d->multiplier)return;
+    Image map={0};
+    if(input.n && !image_png(&map,input,true))return;
+    for(int i=0;i<s->mesh.nv;i++){
+        Vertex *p=s->mesh.vertices+i;
+        float h=sample_height(&map,p->uv[0]*d->uv.x+d->uv.z,p->uv[1]*d->uv.y+d->uv.w);
+        float offset=.01f*d->multiplier*(h+d->full);
+        p->pos=add(p->pos,mul(p->normal,offset));
+    }
+    free(map.pixels);
+}
+
 // Queue secondary maps until after the skin, clothing and face have their
 // base layers. These borrowed ranges never survive assembly.
 static int normal_encoding(const Image *map){
@@ -436,6 +483,7 @@ static int normal_encoding(const Image *map){
     return green>samples*160?3:2;
 }
 void load_details(Actor *a){
+    for(int i=0;i<a->ns;i++)displace_garment(a->surfaces+i);
     // Small ramps first. A large detail mask must not displace them.
     static const int order[]={FX_RAMP,FX_CAP,FX_CAP_MASK,FX_DETAIL,FX_NORMAL2,FX_NORMAL,FX_CAP_NORMAL};
     for(int pass=0;pass<FX_COUNT;pass++)for(int i=0;i<a->ns;i++){

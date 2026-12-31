@@ -52,6 +52,12 @@ typedef struct {
     V3 skin,tint,light,edge;
 } Stocking;
 typedef struct {
+    bool enabled;
+    float multiplier,full;
+    V4 uv;
+    Bytes texture;
+} Displacement;
+typedef struct {
     char name[128];
     int kind;
     Mesh mesh;
@@ -63,6 +69,7 @@ typedef struct {
     V4 glint_color[2],glint_offset,gradient;
     MatCap cap;
     Stocking knit;
+    Displacement displacement;
     V4 fx_uv[FX_COUNT],shadow,shade,shade_color[2];
     V3 specular;
     float specular_power,rim_power,normal_scale2;
