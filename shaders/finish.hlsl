@@ -21,14 +21,14 @@ float3 grade(float3 rgb,float size){
     float3 b=colorStrip.SampleLevel(colorSampler,uv+min(z+1,size-1)*stride,0).rgb;
     return lerp(a,b,p.b-z);
 }
-float2 depthAt(float2 uv){
+float3 depthAt(float2 uv){
     float2 edge=.5*screen.xy;
-    float2 g=guide.SampleLevel(guideSampler,clamp(uv,edge,1-edge),0).rg;
-    return float2(depthOrigin.x+g.x/max(g.y,.0001),g.y);
+    float4 g=guide.SampleLevel(guideSampler,clamp(uv,edge,1-edge),0);
+    return float3(depthOrigin.x+g.x/max(g.a,.0001),g.a,saturate(g.g/max(g.a,.0001)));
 }
 // At a discontinuity, ink the nearer side only. Use coverage, not the
 // background color, so the edge is identical in straight-alpha exports.
-float contour(float z,float2 sampleZ,float2 other,float2 beyond,float bias){
+float contour(float z,float3 sampleZ,float3 other,float3 beyond,float bias,float face){
     // A plane viewed edge-on has a large first depth derivative, even
     // though it has no outline. Extrapolate its one-sided slope across
     // the center pixel. Require a jump beyond that slope and the depth
@@ -39,39 +39,42 @@ float contour(float z,float2 sampleZ,float2 other,float2 beyond,float bias){
     // A subpixel gap at a mesh join can resolve one sample of the
     // background surface. Don't dilate this isolated depth spike into
     // four marks a full stroke width away from the gap.
-    float support=1-beyond.y+beyond.y*smoothstep(bias,bias*3,beyond.x-z);
-    return 1-sampleZ.y+sampleZ.y*support*smoothstep(tolerance,tolerance*3,dz-slope);
+    float support=1-beyond.y+beyond.y*(1-face*beyond.z)*smoothstep(bias,bias*3,beyond.x-z);
+    return 1-sampleZ.y+sampleZ.y*(1-face*sampleZ.z)*support*smoothstep(tolerance,tolerance*3,dz-slope);
 }
 // Filter local occlusion, never the depths of unrelated surfaces. A
 // distant skirt and a nearby leg must not average into a new occluder.
 // Opposing taps remove the linear slope of the receiving surface.
-float contact(float z,float2 nearZ,float2 farZ,float bias){
+float contact(float z,float3 nearZ,float3 farZ,float bias,float face){
     float dz=z-nearZ.x;
     float slope=farZ.y*max(0,farZ.x-z);
-    return nearZ.y*smoothstep(bias,bias*3,dz-slope)*(1-smoothstep(.012,.06,dz));
+    return nearZ.y*(1-face*nearZ.z)*smoothstep(bias,bias*3,dz-slope)*(1-smoothstep(.012,.06,dz));
 }
-float localShadow(float2 uv,float z,float unit,float neutral){
+float localShadow(float2 uv,float z,float unit,float neutral,float face){
     // Separable binomial weights over a compact 5x5 footprint. Include
     // every texel so a thin caster can't stamp several offset silhouettes.
     float amount=0;
     [unroll] for(int i=1;i<=12;i++){
         int2 p=int2((i+2)%5-2,(i+2)/5);
         float2 delta=screen.xy*p;
-        float2 a=depthAt(uv-delta),b=depthAt(uv+delta);
+        float3 a=depthAt(uv-delta),b=depthAt(uv+delta);
         float bias=max(.002,length(float2(p))*unit);
         float2 tap=abs(p);
         float2 w=1+3*step(tap,1)+2*step(tap,0);
         float up=(1-neutral)*p.y/length(float2(p));
-        amount+=w.x*w.y*((1+up)*contact(z,a,b,bias)+(1-up)*contact(z,b,a,bias));
+        amount+=w.x*w.y*((1+up)*contact(z,a,b,bias,face)+(1-up)*contact(z,b,a,bias,face));
     }
     return amount/256;
 }
 float4 main(float4 position:SV_Position,float2 uv:TEXCOORD0):SV_Target {
     float4 c=scene.Load(int3(position.xy,0));
     if(c.a>0 && screen.w>=0){
-        float3 receiver=guide.Load(int3(position.xy,0)).rgb;
-        float z=depthOrigin.x+receiver.x/max(receiver.y,.0001);
-        float neutral=saturate(receiver.z/max(receiver.y,.0001));
+        float4 receiver=guide.Load(int3(position.xy,0));
+        float z=depthOrigin.x+receiver.x/max(receiver.a,.0001);
+        float neutral=saturate(receiver.z/max(receiver.a,.0001));
+        // Avoid stamping a second outline between adjoining eyelid, lip
+        // and skin surfaces. Hair, accessories and true silhouettes still ink.
+        float face=saturate(receiver.g/max(receiver.a,.0001));
         float unit=z/screen.z;
         // Project the native distance-dependent outline width onto the
         // covered side. Keep fractional coverage for subpixel silhouettes.
@@ -81,14 +84,14 @@ float4 main(float4 position:SV_Position,float2 uv:TEXCOORD0):SV_Target {
         [unroll] for(int axis=0;axis<2;axis++){
             float2 pixel=screen.xy*(axis==0?float2(1,0):float2(0,1));
             float2 stepUV=pixel*max(width,1);
-            float2 a=depthAt(uv+stepUV),b=depthAt(uv-stepUV);
+            float3 a=depthAt(uv+stepUV),b=depthAt(uv-stepUV);
             // The corroborating texel must lie outside the bilinear pair.
             float2 nextUV=pixel*(ceil(max(width,1))+1);
-            float pos=contour(z,a,b,depthAt(uv+nextUV),bias);
-            float neg=contour(z,b,a,depthAt(uv-nextUV),bias);
+            float pos=contour(z,a,b,depthAt(uv+nextUV),bias,face);
+            float neg=contour(z,b,a,depthAt(uv-nextUV),bias,face);
             edge=max(edge,max(pos,neg));
         }
-        float occlusion=localShadow(uv,z,unit,neutral);
+        float occlusion=localShadow(uv,z,unit,neutral,face);
         c.rgb*=lerp(1,180.0/255.0,occlusion);
         float lineAlpha=1-depthOrigin.w;
         float3 ink=lineAlpha<=.5?c.rgb*lineAlpha:c.a-(1-lineAlpha)*(2*c.a-c.rgb);

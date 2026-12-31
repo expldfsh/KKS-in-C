@@ -575,6 +575,9 @@ Shaded main(float4 position:SV_Position,centroid float3 normal:TEXCOORD0,centroi
     // lash directly underneath it keeps the shadow specified by its author.
     float neutral=facePaint((int)color.w)?shadowTint.a*saturate(min(shadowTint.r,min(shadowTint.g,shadowTint.b))):0;
     float z=dot(world-camera.xyz,viewAxis.xyz);
-    o.guide=float4(z-depthOrigin.x,1,neutral,o.color.a);
+    // The face and its painted parts already carry their own crease lines.
+    // Keep their resolved fraction separate from total coverage in alpha.
+    float facial=facePaint((int)color.w) || color.w==11;
+    o.guide=float4(z-depthOrigin.x,facial,neutral,o.color.a);
     return o;
 }
