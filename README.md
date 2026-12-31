@@ -1,82 +1,66 @@
-# KKS-in-C
+<h1 align="center">KKS-in-C</h1>
 
-Windows x64 离线角色卡查看器。需要自己已有的 KKS 资源和支持 Vulkan 或 Direct3D 12 的显卡及驱动。程序只读原卡、游戏资源与 zipmod，无需启动游戏、运行插件或导出模型。
+<p align="center">
+  <strong>A native C17 viewer for Koikatsu Sunshine character cards</strong>
+</p>
 
-## 第一次使用
+<p align="center">
+  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a>
+</p>
 
-1. 将便携包解压到独立的可写目录，双击 `KKS-in-C.exe`。
-2. 单击“选择 KKS 文件夹”，选中包含 `abdata` 的目录，或把该目录拖到窗口。两个起始页的右上角和右键菜单都能切换中文与 English。程序会记住语言。
-3. 拖入一张原始角色 PNG，或点击“打开角色卡”。可先试 `DefaultData/chara/female` 下的默认卡。重新编码或另存的图片可能已经没有角色数据。选定目录后会后台建立 Mod 索引，机械硬盘可能需要几分钟，原版卡可先打开。按 Esc 可取消加载。
-4. 点击“角色库”可以逐层进入文件夹，只显示当前层的子文件夹和卡片。搜索也仅限当前层。点击“上一级”返回，底部可切换用户与默认目录、刷新和翻页。
-5. 在窗口里单击右键打开菜单。点选设置后菜单保持展开，点左上角返回上一级。再次单击右键收起，再打开时回到刚才的位置。
+<p align="center">
+  <a href="docs/BUILD.md"><img alt="Windows x64" src="https://img.shields.io/badge/Platform-Windows_x64-1861a5?style=flat-square"></a>
+  <a href="CMakeLists.txt"><img alt="C17" src="https://img.shields.io/badge/Language-C17-355b92?style=flat-square&amp;logo=c&amp;logoColor=white"></a>
+  <a href="CMakeLists.txt"><img alt="CMake 3.23+" src="https://img.shields.io/badge/CMake-3.23%2B-155f63?style=flat-square&amp;logo=cmake&amp;logoColor=white"></a>
+  <a href="LICENSE"><img alt="Apache License 2.0" src="https://img.shields.io/badge/License-Apache--2.0-b45614?style=flat-square"></a>
+  <a href="https://github.com/expldfsh/KKS-in-C/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/expldfsh/KKS-in-C?style=flat-square&amp;logo=github&amp;label=Stars&amp;color=7254ac"></a>
+  <br>
+  <a href="src/render.c"><img alt="SDL3 GPU" src="https://img.shields.io/badge/GPU-SDL3-036767?style=flat-square"></a>
+  <a href="CMakeLists.txt"><img alt="Vulkan with SPIR-V" src="https://img.shields.io/badge/Vulkan-SPIR--V-9c2838?style=flat-square&amp;logo=vulkan&amp;logoColor=white"></a>
+  <a href="CMakeLists.txt"><img alt="Direct3D 12 with DXIL" src="https://img.shields.io/badge/Direct3D_12-DXIL-266840?style=flat-square"></a>
+  <a href="shaders/toon.hlsl"><img alt="HLSL toon shading" src="https://img.shields.io/badge/HLSL-Toon-674599?style=flat-square"></a>
+  <a href="src/render.c"><img alt="Up to 4x MSAA" src="https://img.shields.io/badge/MSAA-up_to_4%C3%97-385a7d?style=flat-square"></a>
+  <a href="docs/README.md"><img alt="Offline viewer" src="https://img.shields.io/badge/Runtime-Offline-0b6c55?style=flat-square"></a>
+</p>
 
-## 角色载入后
+<p align="center">
+  <a href="docs/README.md">Viewer guide</a> ·
+  <a href="docs/BUILD.md">Build &amp; test</a> ·
+  <a href="docs/ARCHITECTURE.md">Architecture</a> ·
+  <a href="SOURCES.md">Source credits</a>
+</p>
 
-| 操作 | 效果 |
-| --- | --- |
-| 不按键移过头发或衣摆 | 开启物理时，带动态骨骼的部位会随光标轻摆。打开菜单或角色库时暂停光标反馈 |
-| 左键拖动场景 | 环绕角色 |
-| 右键按住拖动 | 上下左右平移镜头。松开时保留菜单原来的开关状态 |
-| 在场景中滚动滚轮 | 缩放 |
-| 双击场景 | 恢复默认相机位置和视场角 |
-| 拖动菜单标题、在列表上滚动 | 移动菜单、滚动列表 |
-| F2、F3 | 打开角色库或服装库。Tab 切换用户与默认目录，输入名字筛选，F5 刷新，滚轮翻页 |
-| 1 至 9 | 切换卡内对应装扮 |
-| O、R | 选择角色卡、选择资源目录 |
+Drop a character PNG into **KKS-in-C** to explore the character in 3D. Orbit the camera, switch saved outfits and try a pose. Everything runs locally, with no Unity runtime, game process, plugin loader or model export step.
 
-打开角色时使用模型原始的 T 字姿势。在“动作与表情”中选择“基本姿势”可查看本地可用的 00 至 39 号站姿，选择“默认姿势”可回到 T 字姿势。切换同一角色的装扮会保留已选姿势。眼部表情可选自然、半闭眼、闭眼、闭左眼和闭右眼。头发与衣摆物理可在主菜单开关。
+> **Bring your own assets.** This repository does **not** contain, host or distribute any game models, textures, animations, character cards, mods or other proprietary game files. You are responsible for supplying your own legally acquired assets.
 
-“镜头与灯光”提供视场角和亮度滑块。可以分别恢复相机位置和亮度。每次启动的背景颜色为 `#36393F`，点“背景颜色”拖动色板或 RGB 滑块可实时预览，切换角色时保留颜色。
+## Quick start
 
-如果 KKS 目录中有可读的 `UserData/config/system.xml`，查看器会沿用其中的角色明暗渐变、阴影深度、轮廓深度与线宽。设置缺失时使用默认值，找不到对应贴图时仍可查看角色。查看器不会写入这些设置。
+You'll need Windows x64, a Vulkan or Direct3D 12 driver and a local KKS installation. If you have the portable ZIP, extract it and run `KKS-in-C.exe`. To build from source, install the [Windows build tools](docs/BUILD.md) and run
 
-## 穿着与试穿
+```powershell
+.\build.cmd
+.\build\KKS-in-C.exe
+```
 
-初次打开使用卡片保存的装扮。某件衣服留空或读取失败时，保留角色身体和能读取的其他部件。请留意，卡片可能没有设置任何衣物。
+1. Choose the KKS folder containing `abdata`. Use **English** in the upper right to switch languages.
+2. Drop an original character PNG or open **Library**. Try a stock card from `DefaultData/chara/female` first.
+3. **Left drag** to orbit, **right drag** to pan and **scroll** to zoom. **Right click** to toggle the menu.
 
-右键进入“角色装扮 → 穿着状态”，选择“全穿”“半穿”或“全脱”，也可以单击各部位逐项切换。半穿使用衣物自带的变体，缺少该变体的衣物保持原状。全穿按所选装扮的原有部件还原。换装和临时试穿都不写回原卡。
+## What you can explore
 
-查看器会按穿着状态读取上衣对身体和内搭的遮罩，并尝试应用当前装扮保存的 Pushup v0 形体参数。相关衣物未加载时，查看器保留可见的身体。切换装扮时会重新绑定碰撞关节，并在首帧处理可用的衣物碰撞。
+- **Outfits and accessories.** Switch saved looks, toggle individual layers or drop an outfit card for a temporary fitting. The original cards stay untouched.
+- **Pose and motion.** Start in the T-pose, select a local standing preset, change eye expressions or move the pointer across dynamic hair and cloth.
+- **Materials and light.** Inspect the result from any angle with adjustable field of view, brightness and background color. See missing parts and material overrides in **Part details**.
 
-可以从“角色装扮 → 饰品”逐槽开关饰品。拖入独立服装 PNG 可临时试穿，选择“恢复原装”或卡内装扮返回。独立服装卡格式错误时会保留当前模型。右键“部件信息”可以查看已应用的材质、遮罩、动态链和缺件编号。
+The viewer targets the standard female KKS rig. Custom shaders, zipmod dependencies and plugin-authored data have partial support. [Compatibility and troubleshooting](docs/README.md#troubleshooting) covers common differences.
 
-## 数据与兼容性
+## How a card becomes a frame
 
-程序目录的 `viewer.local.ini` 记住根目录，`viewer.local.index` 保存归档位置、清单信息、长度和修改时间。`viewer.local.ini.recent` 和 `viewer.local.ini.outfit` 记录最近一次成功打开的角色和服装，供库内排序。这些文件含本机路径，请勿分享。`viewer.local.ini.language` 仅记录语言代码。关闭程序后可以删除上述文件再重建。目录不可写时仍可在当前会话加载。发布包不含卡片、角色、动画或 Mod。
+The picture ends at PNG’s `IEND` chunk. The data after it describes the character. [The card reader](src/card.c) decodes that data, [the resolver](src/resolve.c) finds parts in local bundles and zipmods, and [the assembler](src/actor.c) binds them to a shared rig. [The renderer](src/render.c) draws it with HLSL on either GPU backend.
 
-- 当前实现针对标准女性骨架和常见 KKS 卡、原版部件及部分 zipmod。支持部分独立 PNG、跨包主贴图和颜色遮罩、同包流式网格及部分同目录 CAB 依赖。旧 KK 和 SP 仅试验性支持已核对的五块七槽版本。男性骨架、整流压缩和部分跨包引用尚不支持。
-- 查看器读取本机的网格、骨骼、形体曲线和贴图，用自己的着色器重建外观。支持部分 ABMX v2、材质编辑器 v0/v1、KSOX v2、KCOX v1/v2、动态骨骼编辑器 v0 及独立服装 KKEx 3。身体与脸型、眼睑、发束和衣物物理仍为近似计算，可能与 CharaStudio 有差别。
-- 支持共用网格的眉毛和眼睑独立形变、部分 EyeControl 设置，以及合并头模的分材质绘制。眼睛保持相对头部的自然朝向。特殊眼型、口腔和嘴部动画仍有限制。
-- 头发和衣摆优先使用部件自带的动态骨骼，支持部分球形和胶囊碰撞体。显示帧率超过骨链更新频率时，会在相邻物理状态之间插值并重新检查碰撞。支持原生发长及部分 HairAccessoryCustomizer 配件发长。只对当前装扮、配件槽和已存在的骨链应用编辑。未实现所有参数分布曲线和插件行为，长发轮廓仍可能偏宽。
-- 可以读取工作室的默认调色表。角色先完成明暗、透明和发光合成，再应用泛光和调色。设备支持时使用 4× MSAA。调色后再对模型边缘做一次抗锯齿，最后合成背景和菜单。角色和泛光使用半精度浮点缓冲，最终输出为普通动态范围。轮廓使用屏幕空间近似，强光和阴影可能与工作室有差别。
-- 支持部分双层法线、明暗渐变、细节遮罩、透明布料、发饰染色和眼部高光。透明衣料可读取部分 IBL 材质参数、KKUTS 反光贴图、织纹和密度设置。Rinfu 织物使用反射图中三个颜色通道共有的亮度和材质染色来近似环境光。透明层会参考卡片保存的渲染队列。部分 PlusTess 衣物在蒙皮后按边长、距离和贴图调整曲面。细分网格受顶点预算限制，近看时仍可能看到折线。无法识别的材质使用通用着色。复杂半透明层、特殊着色器和后处理效果可能不同。缺少兼容包、版本冲突或复杂附着关系可能导致饰品、服装和贴图缺失。
-- 同一角色的重复贴图可共享内存。每个角色的贴图预算依据系统内存分为 256、512 或 768 MiB，另需显存、临时上传和换装空间。大图较多时会缩小部分 PNG，右键“部件信息”可查看数量。
-- 无法读取共用的头模或身体骨架时保留原画面。眼部表情取决于头模的形变通道，特殊头模可能无法眨眼。衣物遮挡和肢体接触采用近似计算，部分模型仍会穿插。
+[Follow a sleeve from its card entry to the screen →](docs/ARCHITECTURE.md)
 
-## 构建与测试
+## License
 
-安装带 MSVC、Windows SDK、CMake 和 Ninja 的 Visual Studio Build Tools。在本项目根目录运行 `build.cmd`。依赖可放在 `.local/downloads`，具体文件名、来源与校验见 [SOURCES.md](SOURCES.md)。本机验证使用 MSVC 14.52。构建目录为 `build`，默认运行合成 CTest。执行 `build.cmd dist` 在 `dist` 生成独立程序和白名单打包的 ZIP。
-
-在独立目录运行 `KKS-in-C.exe --smoke-test` 可验证隐藏窗口、GPU 和引导页初始化。该模式不读取偏好或游戏，成功退出码为 0。
-
-开发检查可运行 `build/kks-check.exe inspect <PNG>`、`audit <卡库>`、`actor <根目录> <角色卡> <从零开始的槽位>`、`pose <根目录> <角色卡> Stand_01_00`。另有 `wear <根目录> <角色卡> <从零开始的槽位>`、`physics <根目录> <角色卡> <从零开始的槽位>`、`session <根目录> <三套完整的默认卡> <次数>`。可在 `actor` 参数末尾加服装卡路径测试试穿。用 `batch <根目录> <卡库> <每种槽数取前几张> all` 分层检查所有入选卡的装扮。省略 `all` 只查初始槽。批测统计结构、组装和动作采样，外观需另行核对。
-
-`build/kks-visual.exe blocks` 检查压缩贴图上传。`build/kks-visual.exe batch <根目录> <卡库> <每种槽数取前几张>` 对所有入选槽执行同批装配，对成功槽做两个视角的 GPU 回读，不保存图像。将 `KKS_TEST_GEOMETRY` 设为 `1` 可检查越界的蒙皮顶点，`KKS_TEST_PORTRAIT` 设为 `1` 可固定为近景。可将 `KKS_BATCH_TRACE` 设置为 `1`，把两个后端的输出分别保存到本机忽略目录，用 `tests/compare.ps1 <日志一> <日志二> -CompareViews` 对照样本、装扮与非透明像素数。像素计数只衡量覆盖。对于带有颜色统计的两份新日志，可用 `tests/compare.ps1 <日志一> <日志二> -ReportCoverage -MaxMeanDelta 2` 同时检查颜色。此例要求每幅图可见区域 RGB 各通道的均值差不超过 2（范围 0 至 255）。局部偏差仍需查看画面。
-
-用 `build/kks-check.exe motion-trace <根目录> <角色卡> <从零开始的槽位>` 复查默认姿势和一组基本姿势。各组先运行两秒，再记录三秒内带权动态关节的最大单帧位移。若位移超过 0.001 个模型单位且与前帧的方向夹角超过 120°，会计入 `reversals`。正常动作也可能出现急转，这项统计用于定位需要复查的帧。
-
-对带有动态骨链的角色运行 `physics`，可查看头部局部坐标中从下往上 10%、20%、30% 处的网格截面宽度，以及每个可见动态网格在关闭物理和模拟 120 帧后的横向跨度。测量只统计三角形引用的顶点。截面可能包含被其他部件遮住的部分，不能直接与截图中的肤色宽度比较。
-
-将 `KKS_TEST_SETTLE` 设为 `rest`、`KKS_TEST_PORTRAIT` 设为 `both`，可批量检查默认 T 字姿势两秒后的全身和近景。将 `KKS_TEST_SETTLE` 设为 `1` 可与历史的 05 号站姿首帧对比。该项复测关闭自动眨眼，保持静态表情。`KKS_BATCH_TRACE` 还会记录每套的组装、动作采样、上传和回读阶段。在 `tests/compare.ps1` 中使用 `-ReportCoverage` 可统计两种构图的像素计数差异和最大差值，`-CompareViews` 仍要求计数完全一致。
-
-`build/kks-visual.exe <根目录> <角色卡> <从零开始的槽位> channels Stand_05_00` 依次关闭法线、细节、明暗渐变、反光、眼部高光和自发光以检查实际画面变化。对带有受支持袜料的装扮，改用 `fabric` 可检查关闭对应材质效果后变化的像素数。改用 `compose` 可核对透明底和黑底的前景颜色。这些检查只输出统计信息。
-
-运行 `build/kks-visual.exe <根目录> <角色卡> <槽位> edges rest` 可比较边缘滤波前后的微小转镜。对下装与袜料分层、下装使用无染色遮罩的 RGBA 贴图的装扮，改用 `layers rest` 可排除光照和纹理花纹，测量叠层前后的遮挡变化。`boundary` 统计单独下装的轮廓变化，`jumps` 统计单独下装覆盖不变、叠层后覆盖变化至少 16 级的像素。正常遮挡也会产生变化。没有适用的图层时检查返回失败。两项检查均不保存图像。
-
-运行 `build/kks-window.exe <根目录> <角色卡> hover` 可检查光标扫过、相机拖动、打开菜单和关闭物理时的骨骼变化。用带动态发束或衣摆的角色测试。用 `build/kks-visual.exe <根目录> <角色卡> <槽位> skin-layer rest` 可单独检查身体皮肤附加层，只回读颜色和覆盖率差异，不保存画面。
-
-用 `build/kks-visual.exe <根目录> <角色卡> <槽位> <输出.bmp> Stand_03_00` 复查站姿时，可以单独设置 `KKS_TEST_FIRST_FRAME=1` 查看衣物刚绑定时的首帧，或设置 `KKS_TEST_POSE_FRAMES=120` 查看从默认姿势切换后经过 120 帧的结果。仅采样动作骨架时不会求解衣物碰撞。
-
-要复测从角色库打开卡片的结果，可运行 `build/kks-visual.exe batch <根目录> <卡库> <最多张数> open`。该模式包含可解析的旧版女性卡，并检查实际显示的槽位是否与原卡一致。用 `tests/compare-open.ps1 <旧日志> <新日志>` 对比同批结果。比较不同后端的回读时启用上面的输出开关并加 `-CompareViews`。
-
-真实样本检查按本机条件单独运行。
+KKS-in-C is an independent project licensed under [Apache-2.0](LICENSE). [Third-party components](SOURCES.md) retain their own licenses. No rights to game or user assets are granted.
