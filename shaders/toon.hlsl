@@ -540,8 +540,11 @@ struct Shaded {
     float4 color:SV_Target0;
     float4 guide:SV_Target1;
 };
-Shaded main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOORD1,
-            float3 world:TEXCOORD3,float4 tangent:TEXCOORD4,
+// Thin, nearly edge-on triangles can cover an MSAA sample without
+// covering its pixel center. Extrapolating there corrupts the depth
+// guide and can sample beyond either side of a narrow material seam.
+Shaded main(float4 position:SV_Position,centroid float3 normal:TEXCOORD0,centroid float2 uv:TEXCOORD1,
+            centroid float3 world:TEXCOORD3,centroid float4 tangent:TEXCOORD4,
             bool front:SV_IsFrontFace){
     Shaded o;
     if(color.w<0){
