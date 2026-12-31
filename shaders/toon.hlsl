@@ -302,7 +302,7 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
     bool paintedStrand=strand && style.w>0;
     float light=dot(n,key);
     float shade=smoothstep(-.1,.02,light);
-    float3 tone=lerp(float3(.72,.65,.83),float3(1,.98,1),shade);
+    float3 tone=1;
     if(kind==0){
         // Full tops enable both alpha controls. A half top disables
         // only the first control, retaining G over the covered region.
@@ -355,6 +355,9 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
             }else if(trim.w>0)albedo=lerp(1,color.rgb,m.r)*lerp(1,secondary.rgb,m.g)*lerp(1,trim.rgb,m.b);
             albedo*=t.rgb;
         }
+        // A replacement diffuse map may have no authored ramp or tint.
+        // Keep the scene lighting in that case, including on back faces.
+        tone=lerp(ambientShadow(albedo),1,sceneLight(light));
     }else if(kind==10 || kind==12){
         if(kind==10 && !blendAlpha)clip(t.a-properties.x);
         albedo*=t.rgb;
@@ -391,7 +394,7 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
     if(channels.w>0 && !rampControl.x && !strand){
         float2 rampUV=float2(saturate(.5*light+2-channels.w),.5);
         float3 ramp=rampMap.Sample(rampSampler,rampUV*rampST.xy+rampST.zw).rgb;
-        tone=lerp(float3(.62,.55,.72),1,ramp);
+        tone=lerp(ambientShadow(albedo),1,ramp);
     }
     if(shade1.a>0 || shade2.a>0){
         float l=saturate(.5+.5*light);
