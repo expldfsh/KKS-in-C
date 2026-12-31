@@ -194,6 +194,34 @@ void bind_panels(Actor *a){
                 parent->spring.panel_radius=thickness;
         }
     }
+    // An unpadded hanging strip can be attached above a fitted skirt
+    // in the same garment. Keep its outside layer clear of the skirt
+    // even if the two sets of controls are in different renderers.
+    if(count>PANEL_CAPS)return;
+    for(int i=0;i<a->nb;i++){
+        Bone *b=a->bones+i;
+        Spring *s=&b->spring;
+        if(!b->dynamic || !b->weighted || !s->authored || s->root || s->radius ||
+           !s->contacts || s->stiffness>0 || s->axis || s->force.y>=0)continue;
+        V3 root=position(a,s->chain);
+        V3 span=sub(position(a,i),root);
+        if(-span.y<=fabsf(span.x) || -span.y<=fabsf(span.z))continue;
+        float outer=0,top=-INFINITY,thickness=0;
+        V3 origin=position(a,s->owner);
+        for(int j=0;j<a->nb;j++){
+            const Spring *panel=&a->bones[j].spring;
+            if(!panel->support || panel->owner!=s->owner)continue;
+            V3 p=position(a,panel->chain);
+            outer=fmaxf(outer,fabsf(p.x-origin.x));
+            top=fmaxf(top,p.y);
+            thickness=fmaxf(thickness,panel->panel_radius);
+        }
+        if(thickness>0 && root.y>top && fabsf(root.x-origin.x)>outer){
+            // Separate the two mid-surfaces by both half thicknesses.
+            s->panel_radius=2*thickness;
+            s->side=sub(position(a,i),position(a,b->parent));
+        }
+    }
 }
 // Intersect the support plane with the link sphere before resolving
 // individual capsule contacts. Keep both the root and bone length fixed.
@@ -559,6 +587,18 @@ static void aim_link(Actor *a,Bone *b,V4 parent,V3 local,V3 endpoint){
     if(len(original)>1e-6f && len(target)>1e-6f)
         b->pose.r=qnorm(qmul(between(original,target),b->pose.r));
 }
+// A free vertical drape inherits its moving anchor, not a rotation
+// that would wind the loose end through the torso on a pose cut.
+// Use the fitted hanging direction for its elastic target. The posed
+// length, authored forces, pointer impulses and contact solve still apply.
+static V3 joint_link(const Actor *a,int i,Spring *s,float scale){
+    V3 link=sub(position(a,i),position(a,a->bones[i].parent));
+    if(!s->radius && s->panel_radius>0 && scale>0 && len(s->side)>1e-7f){
+        s->radius=s->panel_radius/scale;
+        return mul(unit(s->side),len(link));
+    }
+    return link;
+}
 static void update_particles(Actor *a,float dt){
     Capsule shapes[MAX_COLLIDERS];
     world_colliders(a,shapes);
@@ -624,11 +664,12 @@ static void update_particles(Actor *a,float dt){
         if(!s.root && b->parent>=0){
             Bone *parent=a->bones+b->parent;
             if(parent->spring.chain!=s.chain || !parent->particle.ready)continue;
-            V3 link=sub(position(a,i),position(a,b->parent));
+            V3 link=joint_link(a,i,&s,root->scale);
             if(s.support)s.side=dir(a->bones[a->collider[s.support-1].joint].world,s.side);
             solve_point(&p->joint,parent->particle.joint.at,link,parent->particle.rotation,s,root,step,shapes,a->colliders);
         }
         s.support=0;
+        s.radius=b->spring.radius;
         if(!b->children && len(p->tip_local)>0)
             solve_point(&p->tip,p->joint.at,dir(b->world,p->tip_local),p->rotation,s,root,step,shapes,a->colliders);
     }
@@ -642,9 +683,10 @@ static void update_particles(Actor *a,float dt){
         if(!s.root && b->parent>=0){
             Bone *parent=a->bones+b->parent;
             if(parent->spring.chain!=s.chain || !parent->particle.ready)continue;
-            V3 link=sub(position(a,i),position(a,b->parent));
+            V3 link=joint_link(a,i,&s,root->scale);
             p->joint.display=present_point(&p->joint,parent->particle.joint.display,link,parent->particle.rotation,s,root,dt,shapes,a->colliders);
         }
+        s.radius=b->spring.radius;
         if(!b->children && len(p->tip_local)>0)
             p->tip.display=present_point(&p->tip,p->joint.display,dir(b->world,p->tip_local),p->rotation,s,root,dt,shapes,a->colliders);
     }

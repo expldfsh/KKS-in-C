@@ -64,12 +64,12 @@ static void strand_widths(const Actor *a,const V3 *disabled){
 // World-space particles must not widen a resting garment. Unweighted
 // intermediate transforms still constrain the skinned leaf.
 static void panel_contact_test(void){
-    Bone bones[4]={{0}};
+    Bone bones[6]={{0}};
     Binding bind[2]={{.joint=1},{.joint=2}};
     Vertex points[2]={{.pos={.06f,0,0},.weights={1}},{.pos={.06f,0,-.007f},.weights={.3f,.7f},.joints={0,1}}};
     Surface cloth={.kind=CLOTH,.mesh={.nb=2,.bones=bind,.vertices=points,.nv=2}};
-    Actor a={.bones=bones,.nb=4,.ns=1,.surfaces=&cloth,.colliders=2};
-    for(int i=0;i<4;i++){
+    Actor a={.bones=bones,.nb=6,.ns=1,.surfaces=&cloth,.colliders=2};
+    for(int i=0;i<6;i++){
         bones[i].parent=-1;
         bones[i].pose=bones[i].rest=REST;
     }
@@ -83,8 +83,24 @@ static void panel_contact_test(void){
         a.collider[i]=(Collider){.joint=2+i,.radius=.045f,.height=.145f,.axis=1,
             .center={i?.06f:-.06f,-.1f,-.055f}};
     }
+    // A free outer sleeve hangs above a supported panel. Only the
+    // matching garment supplies padding. A different owner stays free.
+    bones[4].children=1;
+    bones[4].pose.t=bones[4].rest.t=v(.24f,.14f,0);
+    bones[5].parent=4;
+    bones[5].pose.t=bones[5].rest.t=v(0,-.15f,0);
+    for(int i=4;i<6;i++){
+        bones[i].dynamic=bones[i].weighted=true;
+        bones[i].spring=(Spring){.authored=true,.root=i==4,.chain=4,.owner=4,.contacts=true,
+            .weight=1,.force={0,-.005f,0}};
+    }
     world_pose(&a);
     bind_panels(&a);
+    assert(!bones[5].spring.panel_radius);
+    bones[4].spring.owner=bones[5].spring.owner=0;
+    bind_panels(&a);
+    assert(fabsf(bones[5].spring.panel_radius-.02f)<1e-6f);
+    bones[5].rest.t=v(-.15f,0,0);
     assert(bones[1].spring.support && !bones[0].spring.support);
     assert(fabsf(panel_clearance(&a,&cloth.mesh,0)-.01f)<1e-6f);
     assert(fabsf(panel_clearance(&a,&cloth.mesh,1)-.003f)<1e-6f);
@@ -101,6 +117,8 @@ static void panel_contact_test(void){
     reset_dynamics(&a);
     motion_update(&a,&motion,NULL,0);
     V3 at=position(&a,1);
+    V3 strip=sub(position(&a,5),position(&a,4));
+    assert(fabsf(strip.y+.15f)<1e-6f && fabsf(strip.x)<1e-6f);
     assert(fabsf(at.z-.035f)<1e-6f && fabsf(at.x)<1e-6f);
     assert(fabsf(len(at)-.1f)<1e-6f);
 }
