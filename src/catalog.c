@@ -35,6 +35,7 @@ static void read_table(Catalog *c,Bytes src) {
         Value row=unpack(&rows.raw),cols=keys;
         if(id<0 || row.kind!=LIST)continue;
         Part p={.category=cat,.id=id};
+        bool explicit_uv=false;
         while(cols.raw.n && row.raw.n){
             Bytes key=unpack(&cols.raw).raw,value=unpack(&row.raw).raw;
             // Expression rows have no asset path. Keep the pattern indirection
@@ -55,6 +56,12 @@ static void read_table(Catalog *c,Bytes src) {
             if(eq(key,"EyeWhiteTex") || eq(key,"EyeHiUpTex") || eq(key,"EyeHiDownTex"))
                 copy_text(p.name,sizeof(p.name),value);
             if(eq(key,"EyelineShadowTex"))copy_text(p.eye_shadow,sizeof(p.eye_shadow),value);
+            if(eq(key,"NotBra")){p.bra_flag=value.n!=0;p.not_bra=eq(value,"1");}
+            if(eq(key,"MabUV")){explicit_uv=value.n!=0;p.bra_atlas=eq(value,"1");}
+            if(eq(key,"OverBraMask"))copy_text(p.bra_mask,sizeof(p.bra_mask),value);
+            if(eq(key,"OverBraMaskAB"))copy_text(p.bra_mask_ab,sizeof(p.bra_mask_ab),value);
+            if(eq(key,"OverInnerMask"))copy_text(p.inner_mask,sizeof(p.inner_mask),value);
+            if(eq(key,"OverInnerMaskAB"))copy_text(p.inner_mask_ab,sizeof(p.inner_mask_ab),value);
             if(eq(key,"OverBodyMask"))copy_text(p.body_mask,sizeof(p.body_mask),value);
             if(eq(key,"OverBodyMaskAB"))copy_text(p.body_mask_ab,sizeof(p.body_mask_ab),value);
             if(eq(key,"MainTex"))copy_text(p.texture,sizeof(p.texture),value);
@@ -63,6 +70,7 @@ static void read_table(Catalog *c,Bytes src) {
             if(eq(key,"ColorMaskAB") || eq(key,"ColorMaskTexAB"))copy_text(p.mask_ab,sizeof(p.mask_ab),value);
             if(eq(key,"Parent"))copy_text(p.parent,sizeof(p.parent),value);
         }
+        if(!explicit_uv)p.bra_atlas=p.coordinate==2;
         if(cat==409){
             strcpy(p.ab,p.mask_ab);
             strcpy(p.name,p.mask);

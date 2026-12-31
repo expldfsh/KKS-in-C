@@ -108,9 +108,18 @@ bool csv_match(Bytes csv,int cat,int id,Part *out) {
         p.coordinate=numeric(cell(keys,data,n,"Coordinate"));
         p.hide_hair=numeric(cell(keys,data,n,"HideHair"))==1;
         strcpy(p.ab,ab);strcpy(p.name,name);
-        const char *body=cell(keys,data,n,"OverBodyMask"),*body_ab=cell(keys,data,n,"OverBodyMaskAB");
-        if(strlen(body)<sizeof(p.body_mask) && strlen(body_ab)<sizeof(p.body_mask_ab)){
-            strcpy(p.body_mask,body);strcpy(p.body_mask_ab,body_ab);
+        const char *bra=cell(keys,data,n,"NotBra"),*uv=cell(keys,data,n,"MabUV");
+        p.bra_flag=*bra!=0;p.not_bra=numeric(bra)==1;
+        p.bra_atlas=*uv?numeric(uv)==1:p.coordinate==2;
+        const char *mask_keys[]={"OverBodyMask","OverBraMask","OverInnerMask"};
+        const char *bundles[]={"OverBodyMaskAB","OverBraMaskAB","OverInnerMaskAB"};
+        char *names_out[]={p.body_mask,p.bra_mask,p.inner_mask};
+        char *paths_out[]={p.body_mask_ab,p.bra_mask_ab,p.inner_mask_ab};
+        for(int i=0;i<3;i++){
+            const char *name=cell(keys,data,n,mask_keys[i]),*path=cell(keys,data,n,bundles[i]);
+            if(strlen(name)<sizeof(p.body_mask) && strlen(path)<sizeof(p.body_mask_ab)){
+                strcpy(names_out[i],name);strcpy(paths_out[i],path);
+            }
         }
         SDL_strlcpy(p.texture,cell(keys,data,n,"MainTex"),sizeof(p.texture));
         SDL_strlcpy(p.mask,cell(keys,data,n,"ColorMaskTex"),sizeof(p.mask));

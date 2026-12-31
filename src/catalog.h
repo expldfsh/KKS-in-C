@@ -4,7 +4,8 @@
 
 typedef struct {
     int category,id,coordinate;
-    bool hide_hair;
+    bool hide_hair,not_bra,bra_flag,bra_atlas;
+    char bra_mask[120],bra_mask_ab[160],inner_mask[120],inner_mask_ab[160];
     char shape_anime[120];
     char body_mask[120],body_mask_ab[160],eye_shadow[120];
     char ab[160],name[120],texture[120],mask[120],tex_ab[160],mask_ab[160],parent[80];

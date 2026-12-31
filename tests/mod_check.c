@@ -107,9 +107,12 @@ int main(int argc,char **argv) {
     assert(!strcmp(part.shape_anime,"profile_02") && !strcmp(part.name,"face_30"));
     const char hat[]="121\n0\nx\nID,MainData,MainAB,HideHair\n7,item,a.unity3d,1\n";
     assert(csv_match((Bytes){(void*)hat,sizeof(hat)-1},121,7,&part) && part.hide_hair);
-    const char maps[]="105\n0\nx\nID,MainData,MainAB,MainTex,MainTexAB,ColorMaskTex,ColorMaskAB,OverBodyMaskAB,OverBodyMask\n"
-        "7,item,a.unity3d,cloth,maps/b.unity3d,mask,maps/c.unity3d,maps/d.unity3d,coverage\n";
+    const char maps[]="105\n0\nx\nID,MainData,MainAB,MainTex,MainTexAB,ColorMaskTex,ColorMaskAB,OverBodyMaskAB,OverBodyMask,OverBraMask,OverBraMaskAB,OverInnerMask,OverInnerMaskAB,NotBra,MabUV,Coordinate\n"
+        "7,item,a.unity3d,cloth,maps/b.unity3d,mask,maps/c.unity3d,maps/d.unity3d,coverage,bra,maps/e.unity3d,inner,maps/f.unity3d,1,0,2\n";
     assert(csv_match((Bytes){(void*)maps,sizeof(maps)-1},105,7,&part));
+    assert(part.bra_flag && part.not_bra && !part.bra_atlas && part.coordinate==2);
+    assert(!strcmp(part.bra_mask,"bra") && !strcmp(part.bra_mask_ab,"maps/e.unity3d"));
+    assert(!strcmp(part.inner_mask,"inner") && !strcmp(part.inner_mask_ab,"maps/f.unity3d"));
     assert(!strcmp(part.body_mask,"coverage") && !strcmp(part.body_mask_ab,"maps/d.unity3d"));
     assert(!strcmp(part.mask_ab,"maps/c.unity3d") && !strcmp(part.tex_ab,"maps/b.unity3d"));
     const char lash[]="412\n0\nx\nID,MainAB,EyelineUpTex,EyelineShadowTex\n5,eye.unity3d,lash,shade\n";
