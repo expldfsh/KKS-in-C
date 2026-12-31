@@ -541,7 +541,7 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
                 s->kind==WHITE?-1.f:s->kind==IRIS?-2.f:0;
             // A material copy can be deliberately queued before its parent.
             // Sort within the depth-writing and blended passes separately.
-            int queue=s->render_queue<0?(translucent?3000:2000):s->render_queue;
+            int queue=surface_queue(s,translucent);
             int j=count++;
             while(j && (queue<order[j-1].queue ||
                         (queue==order[j-1].queue && z>order[j-1].depth))){

@@ -238,6 +238,12 @@ static void fabric_controls(void){
     Surface pattern={.kind=CLOTH,.opacity=1,.copy=true};
     assert(editor_apply(&e,&a,&pattern,name,1,5) && blended(&pattern));
     assert(pattern.render_queue==2800 && plain.render_queue==-1);
+    Surface fitted={.kind=CLOTH,.hosiery=true,.render_queue=-1};
+    Surface dress={.kind=CLOTH,.render_queue=-1};
+    assert(surface_queue(&pattern,true)==2800 && surface_queue(&fitted,true)<surface_queue(&dress,true));
+    assert(surface_queue(&fitted,false)==surface_queue(&dress,false));
+    fitted.fabric_decal=true;
+    assert(surface_queue(&fitted,true)==surface_queue(&dress,true));
     assert(pattern.knit.enabled && !pattern.cap.uts && pattern.knit.scale==4);
     // A previous shader's MatCap float must not enable MatcapIntensity.
     assert(!pattern.cap.amount && pattern.hosiery);

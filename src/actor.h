@@ -104,6 +104,13 @@ typedef struct {
 static inline bool face_line(int kind){
     return kind==EYELINE || kind==EYESHADE || kind==BROW || kind==NOSE;
 }
+static inline int surface_queue(const Surface *s,bool translucent){
+    if(s->render_queue>=0)return s->render_queue;
+    // A fitted inner print shares the skin's depth. Its mesh centroid
+    // (often below the waist) cannot order it against a sheer outer top.
+    if(translucent && s->kind==CLOTH && s->hosiery && !s->fabric_decal)return 2999;
+    return translucent?3000:2000;
+}
 static inline bool blended(const Surface *s){
     return s->lens || s->opacity<1 || s->shader==SHADER_ALPHA || s->shader==SHADER_IBL_ALPHA;
 }
