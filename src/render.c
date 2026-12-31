@@ -76,7 +76,7 @@ static SDL_GPUShader *shader(Render *r,bool vertex){
         .code_size=vertex?(spv?sizeof(skin_spv):sizeof(skin_dxil)):(spv?sizeof(toon_spv):sizeof(toon_dxil)),
         .format=spv?SDL_GPU_SHADERFORMAT_SPIRV:SDL_GPU_SHADERFORMAT_DXIL,
         .entrypoint="main",.stage=vertex?SDL_GPU_SHADERSTAGE_VERTEX:SDL_GPU_SHADERSTAGE_FRAGMENT,
-        .num_storage_buffers=vertex?1:0,.num_samplers=vertex?0:MAP_COUNT+1,.num_uniform_buffers=1
+        .num_storage_buffers=vertex?2:0,.num_samplers=vertex?0:MAP_COUNT+1,.num_uniform_buffers=1
     };
     return SDL_CreateGPUShader(r->gpu,&info);
 }
@@ -117,20 +117,32 @@ static SDL_GPUGraphicsPipeline *quad_pipeline(Render *r,SDL_GPUColorTargetDescri
 // The character camera composites into a half-float surface before the
 // display transform. Only the final pass and UI target the swapchain.
 #define SCENE_FORMAT SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT
+// A domain point refers to the original skinned controls. Keep UV in
+// position/normal.w and the brow normal in the three morph padding lanes
+// so all storage buffer fields have the same layout in DXIL and SPIR-V.
+typedef struct {
+    V4 pos,normal,tangent,weights;
+    uint32_t joints[4];
+    V4 blink,blink_normal,brow;
+} Control;
+typedef struct {uint32_t ids[4];V4 bary;} Domain;
+_Static_assert(sizeof(Control)==128 && sizeof(Domain)==32,"GPU control layout");
+static Control control(const Vertex *p,int base){
+    Control out={
+        .pos=v4(p->pos,p->uv[0]),.normal=v4(p->normal,p->uv[1]),.tangent=p->tangent,
+        .blink=v4(p->blink,p->brow_normal.x),.blink_normal=v4(p->blink_normal,p->brow_normal.y),
+        .brow=v4(p->brow,p->brow_normal.z)
+    };
+    memcpy(&out.weights,p->weights,sizeof(out.weights));
+    for(int i=0;i<4;i++)out.joints[i]=p->joints[i]+base;
+    return out;
+}
 static bool pipeline(Render *r){
     SDL_GPUShader *vs=shader(r,true),*ps=shader(r,false);
-    SDL_GPUVertexBufferDescription layout={.pitch=sizeof(Vertex)};
+    SDL_GPUVertexBufferDescription layout={.pitch=sizeof(Domain)};
     SDL_GPUVertexAttribute attrs[]={
-        {0,0,SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,offsetof(Vertex,pos)},
-        {1,0,SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,offsetof(Vertex,normal)},
-        {2,0,SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2,offsetof(Vertex,uv)},
-        {3,0,SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,offsetof(Vertex,weights)},
-        {4,0,SDL_GPU_VERTEXELEMENTFORMAT_UINT4,offsetof(Vertex,joints)},
-        {5,0,SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,offsetof(Vertex,blink)},
-        {6,0,SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,offsetof(Vertex,tangent)},
-        {7,0,SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,offsetof(Vertex,blink_normal)},
-        {8,0,SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,offsetof(Vertex,brow)},
-        {9,0,SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,offsetof(Vertex,brow_normal)}
+        {0,0,SDL_GPU_VERTEXELEMENTFORMAT_UINT4,offsetof(Domain,ids)},
+        {1,0,SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,offsetof(Domain,bary)}
     };
     SDL_GPUColorTargetDescription color[]={{.format=SCENE_FORMAT},{.format=SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT}};
     SDL_GPUGraphicsPipelineCreateInfo info={
@@ -245,6 +257,7 @@ static void release(Render *r,Model *m) {
     if(m->ramp)SDL_ReleaseGPUTexture(r->gpu,m->ramp);
     if(m->grade)SDL_ReleaseGPUTexture(r->gpu,m->grade);
     if(m->vertices)SDL_ReleaseGPUBuffer(r->gpu,m->vertices);
+    if(m->controls)SDL_ReleaseGPUBuffer(r->gpu,m->controls);
     if(m->indices)SDL_ReleaseGPUBuffer(r->gpu,m->indices);
     if(m->palette)SDL_ReleaseGPUBuffer(r->gpu,m->palette);
     if(m->upload)SDL_ReleaseGPUTransferBuffer(r->gpu,m->upload);
@@ -307,7 +320,7 @@ static bool weave_moments(const Surface *s,int slot){
     return slot==MAP_NORMAL2 && s->shader==SHADER_IBL_ALPHA && s->fx[FX_NORMAL2].format==4;
 }
 bool render_model(Render *r,Actor *a){
-    int vs=a->nv*sizeof(Vertex),is=a->ni*4,bones=0;
+    int vs=a->nv*sizeof(Domain),cs=a->nv*sizeof(Control),is=a->ni*4,bones=0;
     for(int i=0;i<a->ns;i++)bones+=a->surfaces[i].mesh.nb;
     Model m={0};
     m.images=calloc(2*a->ns*MAP_COUNT,sizeof(*m.images));
@@ -315,28 +328,33 @@ bool render_model(Render *r,Actor *a){
     m.count=a->ns*MAP_COUNT;
     m.owned=m.images+m.count;
     m.vertices=buffer(r,vs,SDL_GPU_BUFFERUSAGE_VERTEX);
+    m.controls=buffer(r,cs,SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
     m.indices=buffer(r,is,SDL_GPU_BUFFERUSAGE_INDEX);
     m.palette=buffer(r,bones*sizeof(Mat),SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ);
     m.upload=transfer(r,bones*sizeof(Mat),false);
-    SDL_GPUTransferBuffer *temp=transfer(r,vs+is,false);
-    if(!m.vertices || !m.indices || !m.palette || !m.upload || !temp)goto fail;
-    Vertex *vtx=SDL_MapGPUTransferBuffer(r->gpu,temp,false);
-    if(!vtx)goto fail;
+    SDL_GPUTransferBuffer *temp=transfer(r,cs+vs+is,false);
+    if(!m.vertices || !m.controls || !m.indices || !m.palette || !m.upload || !temp)goto fail;
+    Control *data=SDL_MapGPUTransferBuffer(r->gpu,temp,false);
+    if(!data)goto fail;
+    Domain *vtx=(Domain*)(data+a->nv);
     uint32_t *idx=(uint32_t*)(vtx+a->nv);
-    int base=0;
+    int base=0,first=0;
     for(int i=0;i<a->ns;i++){
-        Mesh s=a->surfaces[i].mesh;
-        memcpy(vtx,s.vertices,s.nv*sizeof(Vertex));
-        memcpy(idx,s.indices,s.ni*4);
-        for(int j=0;j<s.nv;j++)for(int k=0;k<4;k++)vtx[j].joints[k]+=base;
-        vtx+=s.nv;idx+=s.ni;base+=s.nb;
+        const Mesh *s=&a->surfaces[i].mesh;
+        for(int j=0;j<s->nv;j++){
+            data[first+j]=control(s->vertices+j,base);
+            vtx[j]=(Domain){.ids={first+j},.bary={1,0,0,0}};
+        }
+        memcpy(idx,s->indices,s->ni*sizeof(*idx));
+        first+=s->nv;vtx+=s->nv;idx+=s->ni;base+=s->nb;
     }
     SDL_UnmapGPUTransferBuffer(r->gpu,temp);
     SDL_GPUCommandBuffer *cmd=SDL_AcquireGPUCommandBuffer(r->gpu);
     if(!cmd)goto fail;
     SDL_GPUCopyPass *pass=SDL_BeginGPUCopyPass(cmd);
-    copy_buffer(pass,temp,0,m.vertices,vs,false);
-    copy_buffer(pass,temp,vs,m.indices,is,false);
+    copy_buffer(pass,temp,0,m.controls,cs,false);
+    copy_buffer(pass,temp,cs,m.vertices,vs,false);
+    copy_buffer(pass,temp,cs+vs,m.indices,is,false);
     m.line_width=a->light.line_width;
     m.line_depth=a->light.line_depth;
     if(a->ramp.pixels)m.ramp=upload_image(r,pass,a->ramp);
@@ -474,7 +492,8 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
     SDL_GPUBufferBinding vertices={m->vertices},indices={m->indices};
     SDL_BindGPUVertexBuffers(pass,0,&vertices,1);
     SDL_BindGPUIndexBuffer(pass,&indices,SDL_GPU_INDEXELEMENTSIZE_32BIT);
-    SDL_BindGPUVertexStorageBuffers(pass,0,&m->palette,1);
+    SDL_GPUBuffer *storage[]={m->palette,m->controls};
+    SDL_BindGPUVertexStorageBuffers(pass,0,storage,SDL_arraysize(storage));
     typedef struct {int surface,vi,ii,queue;float depth;} Draw;
     Draw order[512];
     int count=0,vi=0,ii=0;

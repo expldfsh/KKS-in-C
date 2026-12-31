@@ -12,7 +12,7 @@ typedef struct {
     bool transparent;
 } Camera;
 typedef struct {
-    SDL_GPUBuffer *vertices,*indices,*palette;
+    SDL_GPUBuffer *vertices,*indices,*palette,*controls;
     SDL_GPUTransferBuffer *upload;
     SDL_GPUTexture **images,**owned;
     SDL_GPUTexture *grade,*ramp;

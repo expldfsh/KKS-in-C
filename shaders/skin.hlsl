@@ -3,17 +3,15 @@ cbuffer Scene : register(b0,space1) {
     column_major float4x4 vp;
     float4 options,face;
 };
-struct Vertex {
-    float3 p:TEXCOORD0;
-    float3 n:TEXCOORD1;
-    float2 uv:TEXCOORD2;
-    float4 weights:TEXCOORD3;
-    uint4 joints:TEXCOORD4;
-    float3 blink:TEXCOORD5;
-    float4 tangent:TEXCOORD6;
-    float3 blinkNormal:TEXCOORD7;
-    float3 brow:TEXCOORD8;
-    float3 browNormal:TEXCOORD9;
+struct Control {
+    float4 p,n,tangent,weights;
+    uint4 joints;
+    float4 blink,blinkNormal,brow;
+};
+StructuredBuffer<Control> controls : register(t1,space0);
+struct Domain {
+    uint4 ids:TEXCOORD0;
+    float4 bary:TEXCOORD1;
 };
 struct Out {
     float4 position:SV_Position;
@@ -22,13 +20,15 @@ struct Out {
     float3 world:TEXCOORD3;
     float4 tangent:TEXCOORD4;
 };
-Out main(Vertex v) {
+Out main(Domain domain) {
+    Control v=controls[domain.ids.x];
     // Recess only the upper scalp under an intersecting headpiece. This
     // disappears automatically when the accessory is hidden.
     if(options.x==1)v.p.y-=max(0,v.p.y-.125)*options.y;
     float closed=v.p.x<0?options.z:options.w;
-    v.p+=closed*v.blink+face.x*v.brow;
-    v.n+=closed*v.blinkNormal+face.x*v.browNormal;
+    float3 browNormal=float3(v.blink.w,v.blinkNormal.w,v.brow.w);
+    v.p.xyz+=closed*v.blink.xyz+face.x*v.brow.xyz;
+    v.n.xyz+=closed*v.blinkNormal.xyz+face.x*browNormal;
     float3 p=0,x=0,y=0,z=0;
     [unroll] for(uint i=0;i<4;i++){
         uint j=4*v.joints[i];
@@ -56,7 +56,7 @@ Out main(Vertex v) {
         o.position.z-=cover*.00048/max(.1,o.position.w);
     }
     if(options.x==6 && closed>.97)o.position=float4(2,2,2,1);
-    o.uv=v.uv;
+    o.uv=float2(v.p.w,v.n.w);
     o.world=p;
     return o;
 }
