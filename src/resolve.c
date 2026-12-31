@@ -18,6 +18,9 @@ bool redirects_read(Redirects *r,Value info) {
     }
     return r->count!=0;
 }
+// The same numeric part ID can occur in different outfits or accessory
+// slots. Scope the match by property as well as category and slot. A
+// standalone outfit has its own property names and no outfit prefix.
 const Reference *redirect(const Redirects *r,int cat,int id,int outfit,int accessory) {
     char prefix[80]={0};
     if(outfit<0){
@@ -320,6 +323,8 @@ static Unity *sibling(Mounted *m,Bytes name){
     }
     return NULL;
 }
+// A path ID is meaningful only inside its serialized file. Return the
+// owner as well as the object so nested references use its external table.
 Object *linked_object(Mounted *m,Unity *src,Field ref,Unity **owner){
     *owner=src;
     if(!src || ref.bytes.n<12)return NULL;

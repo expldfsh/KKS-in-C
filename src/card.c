@@ -43,6 +43,9 @@ void card_free(Card *c) {
     free(c->slots);
     *c=(Card){0};
 }
+// The PNG and the card share a file. Walk chunk lengths and verify CRCs
+// to find the real IEND. Its byte pattern can also occur inside image data.
+// PNG lengths are big-endian. The following product ID is little-endian.
 static CardType header(Bytes src,Bytes *preview,Bytes *tail) {
     *preview=(Bytes){0};
     if(!src.p) return CANNOT_OPEN;
@@ -117,6 +120,8 @@ CardType card_read(Card *c, Bytes src) {
     Value info=member(segment(&b),"lstInfo");
     if(c->legacy && !legacy_layout(info))return LEGACY;
     uint64_t n=u64(&b);
+    // Directory positions start at the block payload, independent of PNG
+    // size and directory order. Bound each block against that region alone.
     Bytes data=take(&b,n);
     if(!data.p || info.kind!=LIST || info.count>1024) return DAMAGED;
     for(size_t i=0;i<info.count;i++) {

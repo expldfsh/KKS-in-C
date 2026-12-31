@@ -131,6 +131,8 @@ static bool open_pack(Unity *u,Bytes bytes) {
     unity_close(u);
     return false;
 }
+// unity_read borrows an archive member until unity_close.
+// unity_open stores its own file mapping in u->source.
 bool unity_read(Unity *u,Bytes bytes) {
     *u=(Unity){0};
     return open_pack(u,bytes);
@@ -144,6 +146,8 @@ Object *object(Unity *u,int64_t id) {
     Object o={.id=id};
     return bsearch(&o,u->objects,u->count,sizeof(Object),compare_object);
 }
+// Pair the type tree with a bounded view of this object's payload.
+// Both halves of a Field depend on the owning Unity instance.
 Field fields(Unity *u,Object *o) {
     if(!o)return (Field){0};
     return (Field){o->type->nodes,bundle_get(&u->pack,u->entry,o->offset,o->size)};

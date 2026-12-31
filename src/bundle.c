@@ -96,6 +96,8 @@ bool bundle_open(Bundle *u,Bytes file) {
            f->size>u->length-f->offset)goto error;
         f->name=(Bytes){(uint8_t*)dest,name.n};
     }
+    // Reserve one contiguous decoded address range. Committing just the
+    // requested blocks later keeps pointers stable even for cross-block reads.
     u->space=VirtualAlloc(NULL,u->length,MEM_RESERVE,PAGE_READWRITE);
     if(!u->space)goto error;
     free(temp);
@@ -109,6 +111,8 @@ Bytes bundle_get(Bundle *u,int entry,size_t offset,size_t n) {
     if(entry<0 || entry>=u->files)return (Bytes){0};
     Entry f=u->entries[entry];
     if(offset>f.size || n>f.size-offset || n>(512ull<<20))return (Bytes){0};
+    // Entry offsets and block starts refer to the decoded stream. Only
+    // Block.offset addresses packed bytes in the original file.
     size_t from=f.offset+offset;
     int lo=0,hi=u->count;
     while(hi-lo>1) {
