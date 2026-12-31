@@ -199,6 +199,7 @@ static bool obscured(V3 eye,V3 end,const Capsule *shapes,int count){
     return false;
 }
 void sweep_dynamics(Actor *a,V3 eye,V3 forward,V3 from,V3 to){
+    const float hover_gain=1.10f;
     V3 stroke=sub(to,from);
     float span=len(stroke);
     if(!(span>1e-7f && span<10))return;
@@ -233,13 +234,13 @@ void sweep_dynamics(Actor *a,V3 eye,V3 forward,V3 from,V3 to){
             // the brush radius and the distance from the anchored root.
             PointState *p=&b->particle.joint;
             float reach=len(sub(end,position(a,s.chain)));
-            float limit=.25f*length*fminf(.25f,radius/fmaxf(reach,length));
+            float limit=hover_gain*.25f*length*fminf(.25f,radius/fmaxf(reach,length));
             V3 push=add(p->impulse,mul(direction,limit*fraction*s.weight));
             p->impulse=len(push)>limit?mul(unit(push),limit):push;
         }else{
             // Preserve any existing collision velocity. Limit only the
             // part imparted by hovering, including coalesced events.
-            const float speed=.75f;
+            const float speed=hover_gain*.75f;
             V3 spin=mul(cross(unit(link),direction),fraction*speed);
             float limit=fmaxf(speed,len(b->velocity));
             b->velocity=add(b->velocity,spin);
