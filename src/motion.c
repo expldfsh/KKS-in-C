@@ -622,7 +622,10 @@ static void aim_link(Actor *a,Bone *b,V4 parent,V3 local,V3 endpoint){
 static V3 joint_link(const Actor *a,int i,Spring *s,float scale){
     V3 link=sub(position(a,i),position(a,a->bones[i].parent));
     if(!s->radius && s->panel_radius>0 && scale>0 && len(s->side)>1e-7f){
-        s->radius=s->panel_radius/scale;
+        // At the attachment there is only the sleeve against the
+        // torso. The lower spans also have the skirt underneath.
+        float gap=a->bones[i].parent==s->chain?.5f*s->panel_radius:s->panel_radius;
+        s->radius=gap/scale;
         return mul(unit(s->side),len(link));
     }
     s->radius=fmaxf(0,s->radius-s->pin_overlap);
