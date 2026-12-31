@@ -206,6 +206,24 @@ static void linked_map(Build *ctx,Unity *source,Unity *owner,Object *mat,Image *
     Object *obj=linked_object(ctx->mount,owner,material_map(owner,mat,key),&file);
     if(texture_read(image,file,obj) && file!=source)ctx->a->cross_maps++;
 }
+// A null material binding can select a shader default. Test the actual
+// property, since a broken nonzero reference still needs a diagnostic.
+static bool white_diffuse(Build *ctx,Unity *owner,Object *mat){
+    if(!mat)return false;
+    Field ref=material_map(owner,mat,"_MainTex");
+    if(ref.bytes.n<12 || number(ref) || pointer(ref))return false;
+    Unity *file;
+    Object *shader=linked_object(ctx->mount,owner,field(fields(owner,mat),"m_Shader"),&file);
+    if(!shader || shader->type->id!=48)return false;
+    Field parsed=field(fields(file,shader),"m_ParsedForm");
+    Array props=array(field(field(parsed,"m_PropInfo"),"m_Props"));
+    while(props.n){
+        Field prop=next_field(&props);
+        if(eq(string(field(prop,"m_Name")),"_MainTex"))
+            return eq(string(field(field(prop,"m_DefTexture"),"m_DefaultName")),"white");
+    }
+    return false;
+}
 static void face_texture(Build *ctx,Image *out,int cat,int id,bool shadow){
     if(id<0)return;
     int head=integer(member(ctx->card->face,"headId"),0);
@@ -420,7 +438,7 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
     if(s->copy && (!s->edited || s->shader==SHADER_OTHER))show=false;
     s->lens=kind==ACCESSORY && SDL_strcasestr(j->name,"glasses_lends");
     bool decal=kind==ACCESSORY && !s->edited && !s->lens &&
-        !s->tex.pixels && (m.ni<=12 || !SDL_strcasecmp(s->name,"O_nosetama"));
+        !s->tex.pixels && (m.ni<=12 || !SDL_strcasecmp(s->name,"O_nosetama")) && !white_diffuse(ctx,owner,mat);
     if(!show || s->opacity<=0)ctx->filtered++;
     if(!show || decal || s->opacity<=0 || ((style==NOSE || style==EYESHADE || (style==FACE_DETAIL && blended(s))) && !s->tex.pixels)){
         for(int k=0;k<MAP_COUNT;k++)release_map(a,surface_map(s,k));
