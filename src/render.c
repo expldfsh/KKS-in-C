@@ -249,8 +249,10 @@ bool render_open(Render *r,SDL_Window *window){
        SDL_GPUTextureSupportsSampleCount(r->gpu,SDL_GPU_TEXTUREFORMAT_D32_FLOAT,SDL_GPU_SAMPLECOUNT_4))
         r->samples=SDL_GPU_SAMPLECOUNT_4;
     if(!pipeline(r))return false;
+    // Keep the actual screen footprint for alpha cutouts and textile
+    // detail. Sharpening the LOD selects underfiltered levels on motion.
     SDL_GPUSamplerCreateInfo si={.min_filter=SDL_GPU_FILTER_LINEAR,.mag_filter=SDL_GPU_FILTER_LINEAR,
-        .mipmap_mode=SDL_GPU_SAMPLERMIPMAPMODE_LINEAR,.max_lod=12,.mip_lod_bias=-.35f,
+        .mipmap_mode=SDL_GPU_SAMPLERMIPMAPMODE_LINEAR,.max_lod=12,
         .enable_anisotropy=true,.max_anisotropy=4};
     r->sampler=SDL_CreateGPUSampler(r->gpu,&si);
     si=(SDL_GPUSamplerCreateInfo){.min_filter=SDL_GPU_FILTER_LINEAR,.mag_filter=SDL_GPU_FILTER_LINEAR,
