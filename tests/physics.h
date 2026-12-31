@@ -87,10 +87,12 @@ static void particle_test(void){
     assert(!len(bones[2].particle.joint.impulse));
     sweep_dynamics(&a,eye,forward,left,right);
     V3 push=bones[2].particle.joint.impulse;
-    assert(push.x>0 && push.x<=.02501f && !len(bones[1].particle.joint.impulse));
+    assert(push.x>0 && push.x<=.00501f && !len(bones[1].particle.joint.impulse));
     bones[2].particle.joint.impulse=ZERO;
     sweep_dynamics(&a,eye,forward,left,forward);
     sweep_dynamics(&a,eye,forward,forward,right);
+    assert(len(sub(push,bones[2].particle.joint.impulse))<1e-6f);
+    sweep_dynamics(&a,eye,forward,left,right);
     assert(len(sub(push,bones[2].particle.joint.impulse))<1e-6f);
     motion_update(&a,&m,NULL,0);
     assert(len(bones[2].particle.joint.impulse)>0);

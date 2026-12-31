@@ -75,6 +75,10 @@ static void predict(PointState *p,V3 start,V3 link,V3 movement,V3 force,Spring s
         p->previous=add(p->at,mul(movement,s.inertia));
         p->at=add(p->previous,add(velocity,force));
         if(s.stiffness<1){
+            // A passing cursor moves the link without towing it. Translate
+            // both Verlet samples so the next tick keeps the chain's own
+            // velocity rather than accelerating on every motion event.
+            p->previous=add(p->previous,p->impulse);
             p->at=add(p->at,p->impulse);
             p->impulse=ZERO;
         }
@@ -164,13 +168,17 @@ void sweep_dynamics(Actor *a,V3 eye,V3 forward,V3 from,V3 to){
             // the brush radius and the distance from the anchored root.
             PointState *p=&b->particle.joint;
             float reach=len(sub(end,position(a,s.chain)));
-            float limit=length*fminf(.25f,radius/fmaxf(reach,length));
-            V3 push=add(p->impulse,mul(direction,length*fraction*s.weight));
+            float limit=.25f*length*fminf(.25f,radius/fmaxf(reach,length));
+            V3 push=add(p->impulse,mul(direction,limit*fraction*s.weight));
             p->impulse=len(push)>limit?mul(unit(push),limit):push;
         }else{
-            V3 spin=mul(cross(unit(link),direction),fraction*3);
+            // Preserve any existing collision velocity. Limit only the
+            // part imparted by hovering, including coalesced events.
+            const float speed=.75f;
+            V3 spin=mul(cross(unit(link),direction),fraction*speed);
+            float limit=fmaxf(speed,len(b->velocity));
             b->velocity=add(b->velocity,spin);
-            if(len(b->velocity)>3)b->velocity=mul(unit(b->velocity),3);
+            if(len(b->velocity)>limit)b->velocity=mul(unit(b->velocity),limit);
         }
     }
 }
