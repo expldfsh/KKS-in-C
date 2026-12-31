@@ -118,6 +118,10 @@ static bool obscured(V3 eye,V3 end,const Capsule *shapes,int count){
     for(int i=0;i<count;i++){
         Capsule c=shapes[i];
         if(c.inside)continue;
+        // The closest axis point may be behind a mounted accessory
+        // even though the ray already entered the volume containing it.
+        V3 mount=capsule_delta(end,c.a,c.b);
+        if(dot(mount,mount)<c.radius*c.radius)return true;
         V3 near=segment_near_ray(eye,ray,c.a,c.b);
         if(dot(sub(near,end),ray)>=0 || dot(sub(near,eye),ray)<=0)continue;
         V3 offset=perpendicular(sub(near,eye),ray);

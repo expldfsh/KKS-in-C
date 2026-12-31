@@ -103,6 +103,10 @@ static void particle_test(void){
     a.colliders=1;
     sweep_dynamics(&a,eye,forward,left,right);
     assert(!len(bones[2].particle.joint.impulse));
+    // Embedded mount with the collider center behind the endpoint.
+    a.collider[0].center.z=-.04f;
+    sweep_dynamics(&a,eye,forward,left,right);
+    assert(!len(bones[2].particle.joint.impulse));
     a.colliders=0;
     bones[2].spring.stiffness=1;
     sweep_dynamics(&a,eye,forward,left,right);
