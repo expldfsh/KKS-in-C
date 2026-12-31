@@ -1,7 +1,7 @@
 StructuredBuffer<float4> palette : register(t0,space0);
 cbuffer Scene : register(b0,space1) {
     column_major float4x4 vp;
-    float4 options,face;
+    float4 options,face,patchEye,tess;
 };
 struct Control {
     float4 p,n,tangent,weights;
@@ -12,6 +12,7 @@ StructuredBuffer<Control> controls : register(t1,space0);
 struct Domain {
     uint4 ids:TEXCOORD0;
     float4 bary:TEXCOORD1;
+    float coarse:TEXCOORD2;
 };
 struct Out {
     float4 position:SV_Position;
@@ -65,6 +66,27 @@ Posed skin(Control v) {
 float3 projectPlane(float3 p,Posed vertex){
     return dot(p-vertex.p,vertex.plane)*vertex.plane;
 }
+// Main (not outline or shadow) PlusTess hull pass. This depends only
+// on the two posed endpoints, including when a UV edge is reversed.
+float edgeLevel(float3 a,float3 b,uint mask){
+    float3 delta=patchEye.xyz-.5*(a+b);
+    float factor=3*tess.x*length(a-b)/max(dot(delta,delta),1e-10);
+    return max(tess.y,min(tess.z,factor)*(mask/1023.0));
+}
+// SDL GPU has no fractional-odd partitioner. Retain the bounded lattice
+// and morph from the corner plane to the sampled domain. A quadratic
+// patch's chord error scales as 1/n^2. At one segment it is flat, at the
+// lattice limit it retains all sampled detail. Each boundary depends on
+// exactly one factor, while the centroid uses the three-edge mean.
+float refinement(Domain d,float3 a,float3 b,float3 c){
+    if(tess.w<2)return 1;
+    uint masks=d.ids.w;
+    float3 factors=float3(edgeLevel(b,c,masks&1023),edgeLevel(a,c,(masks>>10)&1023),
+                          edgeLevel(a,b,masks>>20));
+    float3 weight=d.bary.yzx*d.bary.zxy;
+    float n=max(1,dot(weight,factors)/max(dot(weight,float3(1,1,1)),1e-10));
+    return saturate((1-1/(n*n))/(1-1/(tess.w*tess.w)));
+}
 Posed evaluate(Domain d){
     Posed a=skin(controls[d.ids.x]);
     if(!face.y)return a;
@@ -86,7 +108,11 @@ Posed evaluate(Domain d){
         float inward=max(0,dot(correction,r.plane));
         correction-=r.plane*(inward/max(dot(r.plane,r.plane),1e-8));
     }
-    r.p=p-face.z*correction+d.bary.w*r.plane;
+    float detail=refinement(d,a.p,b.p,c.p);
+    // A shared fitted shell remains coincident with its non-tessellated
+    // overlays. Only authored smoothing and height detail change with LOD.
+    float bend=face.w?face.z:face.z*detail;
+    r.p=p-bend*correction+lerp(d.coarse,d.bary.w,detail)*r.plane;
     return r;
 }
 Out main(Domain domain) {

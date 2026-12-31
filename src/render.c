@@ -146,7 +146,8 @@ static bool pipeline(Render *r){
     SDL_GPUVertexBufferDescription layout={.pitch=sizeof(Domain)};
     SDL_GPUVertexAttribute attrs[]={
         {0,0,SDL_GPU_VERTEXELEMENTFORMAT_UINT4,offsetof(Domain,ids)},
-        {1,0,SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,offsetof(Domain,bary)}
+        {1,0,SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,offsetof(Domain,bary)},
+        {2,0,SDL_GPU_VERTEXELEMENTFORMAT_FLOAT,offsetof(Domain,coarse)}
     };
     SDL_GPUColorTargetDescription color[]={{.format=SCENE_FORMAT},{.format=SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT}};
     SDL_GPUGraphicsPipelineCreateInfo info={
@@ -514,7 +515,8 @@ static bool split_alpha(const Surface *s){
 static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,const Actor *a,Camera cam,bool translucent){
     Model *m=&r->model;
     V3 eye;
-    struct {Mat vp;V4 options,face;} scene={view(cam,r->w,r->h,&eye)};
+    struct {Mat vp;V4 options,face,patch_eye,tess;} scene={view(cam,r->w,r->h,&eye)};
+    scene.patch_eye=v4(eye,0);
     for(int i=0;i<a->ns;i++)if(!a->surfaces[i].hidden)
         scene.options.y=fmaxf(scene.options.y,a->surfaces[i].crown);
     SDL_GPUGraphicsPipeline *active=translucent?r->translucent:r->pipeline;
@@ -571,6 +573,7 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
         scene.face.y=s->patch.nv!=0;
         scene.face.z=s->patch.smooth;
         scene.face.w=s->patch.fitted;
+        scene.tess=v4(s->patch.levels,s->patch.levels.z>0?s->patch.divisions:0);
         int indices_count=s->patch.ni?s->patch.ni:s->mesh.ni;
         SDL_PushGPUVertexUniformData(cmd,0,&scene,sizeof(scene));
         V3 gaze=a->eye_look;

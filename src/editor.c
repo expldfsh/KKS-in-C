@@ -571,6 +571,10 @@ static bool patch_build(Surface *s,int n,float smooth,const Image *map,const Ima
             at++;
         }
     }
+    if(s->displacement.enabled){
+        const Displacement *d=&s->displacement;
+        patch.levels=v(d->bias,d->minimum,d->maximum);
+    }
     s->patch=patch;
     *budget-=patch.nv;
     return true;
@@ -654,7 +658,7 @@ static void refine_cloth(Actor *a){
         // Use a common odd partition across fitted layers, including material
         // copies. The half projection reproduces the leading term of the
         // circular arc's sagitta at the edge midpoint on unmarked surfaces.
-        int count=0,n=3;
+        int count=0,n=3,driver=-1;
         bool fitted=true;
         float curvature=.5f;
         const Mesh *guide=&s->mesh;
@@ -668,6 +672,7 @@ static void refine_cloth(Actor *a){
             else{
                 n=(int)ceilf(setting->maximum)|1;
                 if(setting->smooth_set){
+                    driver=j;
                     fitted=false;
                     curvature=setting->smooth;
                 }
@@ -684,6 +689,17 @@ static void refine_cloth(Actor *a){
             p->patch.planes=malloc(bytes);
             if(p->patch.planes)memcpy(p->patch.planes,planes,bytes);
             else p->patch.smooth=0;
+        }
+        // Authored curvature on a shared template must not vary with
+        // the overlay's shader. Drive all copies with the same edge field.
+        if(driver>=0 && planes){
+            Patch *source=&a->surfaces[driver].patch;
+            for(int j=i;j<a->ns;j++)if(group[j]==i+1 && j!=driver){
+                Patch *target=&a->surfaces[j].patch;
+                if(target->nv!=source->nv)continue;
+                target->levels=source->levels;
+                for(int k=0;k<target->nv;k++)target->points[k].ids[3]=source->points[k].ids[3];
+            }
         }
         free(planes);
     }

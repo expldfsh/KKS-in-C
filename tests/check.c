@@ -316,6 +316,16 @@ static void displacement_test(void){
         free(p.points);free(p.indices);free(p.planes);
     }
     assert(seam[0].normal.x>0 && seam[4].normal.x<0 && copy[0].normal.x==0);
+    layers[0].patch=layers[1].patch=(Patch){0};
+    layers[0].displacement=(Displacement){.enabled=true,.maximum=4,.minimum=1,.bias=75,
+        .smooth_set=true,.smooth=1};
+    load_details(&a);
+    for(int i=0;i<2;i++){
+        Patch p=layers[i].patch;
+        assert(!p.fitted && p.smooth==1 && p.divisions==5);
+        assert(p.levels.x==75 && p.levels.y==1 && p.levels.z==4);
+        free(p.points);free(p.indices);free(p.planes);
+    }
 }
 static void shared_maps(void){
     // Two opposing normals have zero mean slope but nonzero variance.

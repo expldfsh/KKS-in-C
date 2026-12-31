@@ -71,6 +71,7 @@ typedef struct {
     int nv,ni;
     V3 *planes;
     int divisions;
+    V3 levels;
     float smooth;
     bool fitted;
 } Patch;
