@@ -162,7 +162,7 @@ static bool pipeline(Render *r){
     };
     if(vs && ps)r->pipeline=SDL_CreateGPUGraphicsPipeline(r->gpu,&info);
     if(r->pipeline){
-        // IBL cloth has a front-facing depth pass immediately before
+        // Some cloth shaders have a front-facing depth pass before
         // the blended draw. Neither radiance nor the guide may be touched.
         color[0].blend_state.enable_color_write_mask=color[1].blend_state.enable_color_write_mask=true;
         r->cloth_depth=SDL_CreateGPUGraphicsPipeline(r->gpu,&info);
@@ -509,7 +509,7 @@ static float draw_depth(const Actor *a,const Mesh *mesh,V3 forward){
     return depth/SDL_max(1,samples);
 }
 static bool split_alpha(const Surface *s){
-    return !s->copy && !s->fabric_decal && !s->lens && s->kind!=EYESHADE && s->opacity==1 &&
+    return !s->cap.uts && !s->copy && !s->fabric_decal && !s->lens && s->kind!=EYESHADE && s->opacity==1 &&
         s->shader==SHADER_ALPHA;
 }
 static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,const Actor *a,Camera cam,bool translucent){
@@ -557,7 +557,9 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
         SDL_GPUTexture **images=m->images+MAP_COUNT*i;
         // Eye layers test against the face but do not write depth.
         SDL_GPUGraphicsPipeline *next=translucent || s->kind==WHITE || s->kind==IRIS?r->translucent:r->pipeline;
-        bool prepass=translucent && s->shader==SHADER_IBL_ALPHA;
+        // KKUTSalpha's first pass writes the front surface with ColorMask
+        // zero, independently of the alpha limit of the following pass.
+        bool prepass=translucent && (s->shader==SHADER_IBL_ALPHA || s->cap.uts);
         SDL_GPUGraphicsPipeline *first=prepass?r->cloth_depth:next;
         if(active!=first)SDL_BindGPUGraphicsPipeline(pass,first);
         active=next;
