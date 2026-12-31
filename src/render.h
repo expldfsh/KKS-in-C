@@ -17,7 +17,7 @@ typedef struct {
     SDL_GPUTexture **images,**owned;
     SDL_GPUTexture *grade,*ramp;
     int grade_size;
-    float line_width,line_depth;
+    float line_width,line_depth,shadow_depth;
     int count,unique,upload_batches;
     size_t peak_staging;
 } Model;

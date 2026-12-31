@@ -608,7 +608,13 @@ Shaded main(float4 position:SV_Position,centroid float3 normal:TEXCOORD0,centroi
     // An explicit CullMode only applies to the color pass.
     if(capShadow.z>0 && capShadow.w==(front?1:2))discard;
     if((knitPattern.z>0 || style.x==3 || color.w==6 || color.w==5) && !front)discard;
+    if(layers.w>0 && front)discard;
     o.color=shadePixel(normal,uv,bodyLayer,world,tangent);
+    if(layers.w>0){
+        float alpha=layers.w-1;
+        float3 paint=saturate(o.color.rgb);
+        o.color.rgb=alpha<=.5?paint*alpha:1-(1-alpha)*(2-paint);
+    }
     // Opaque texels of cutout/blended clothing occlude the character
     // and other layers. Submit the remaining coverage back-to-front.
     if(finish.z>0){
@@ -630,9 +636,6 @@ Shaded main(float4 position:SV_Position,centroid float3 normal:TEXCOORD0,centroi
     // The face and its painted parts already carry their own crease lines.
     // Keep their resolved fraction separate from total coverage in alpha.
     float facial=facePaint((int)color.w) || color.w==11;
-    // UTS alpha has a depth mask but no ink pass. The knit shell's
-    // default outline width is zero. Record their actual coverage so the
-    // underlying object can still contribute a line through sheer cloth.
-    o.guide=float4(z-depthOrigin.x,facial,layers.w>0?-1:neutral,o.color.a);
+    o.guide=float4(z-depthOrigin.x,facial,neutral,o.color.a);
     return o;
 }

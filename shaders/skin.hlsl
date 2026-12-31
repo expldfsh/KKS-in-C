@@ -118,6 +118,12 @@ Posed evaluate(Domain d){
 Out main(Domain domain) {
     Posed v=evaluate(domain);
     Out o;
+    // Expand in posed space. Only the extruded back faces that survive
+    // the original depth test contribute a visible silhouette.
+    if(patchEye.w>0){
+        float width=saturate(.005*patchEye.w*(.3+.1*distance(patchEye.xyz,v.p)));
+        v.p+=normalize(v.n)*width;
+    }
     o.position=mul(vp,float4(v.p,1));
     // Only bias depth under an actual opaque outer layer. Taper each
     // separately so removing the top cannot push bare shoulders backwards.

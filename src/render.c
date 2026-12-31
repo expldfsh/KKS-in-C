@@ -388,6 +388,7 @@ bool render_model(Render *r,Actor *a){
     copy_buffer(pass,temp,cs+vs,m.indices,is,false);
     m.line_width=a->light.line_width;
     m.line_depth=a->light.line_depth;
+    m.shadow_depth=a->light.shadow_depth;
     if(a->ramp.pixels)m.ramp=upload_image(r,pass,a->ramp);
     if(a->grade.pixels){
         m.grade=upload_image(r,pass,a->grade);
@@ -567,6 +568,7 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
         for(int j=0;j<MAP_COUNT;j++)maps[j]=(SDL_GPUTextureSamplerBinding){images[j]?images[j]:r->white,r->sampler};
         maps[MAP_COUNT]=(SDL_GPUTextureSamplerBinding){m->ramp?m->ramp:r->white,r->bilinear};
         SDL_BindGPUFragmentSamplers(pass,0,maps,SDL_arraysize(maps));
+        scene.patch_eye.w=0;
         scene.options.x=(float)s->kind;
         unsigned outer=a->garments & ~a->partial;
         scene.options.z=s->kind==BODY?(float)((outer&1)!=0):a->blink_meshes?lids[0]:0;
@@ -594,8 +596,7 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
             .secondary=v4(s->colors[1],images[0]!=NULL),
             .trim=v4(s->colors[2],images[1]?(s->kind==BODY && (a->partial&1)?2.f:1.f):0),
             .camera=v4(eye,cam.light),
-            .layers={(float)(images[2]!=NULL),s->replace?-1.f:(float)(images[3]!=NULL),(float)s->lens,
-                (float)(cap->uts || (k->enabled && !k->outline))},
+            .layers={(float)(images[2]!=NULL),s->replace?-1.f:(float)(images[3]!=NULL),(float)s->lens,0},
             .texST=s->uv,
             .maskST=s->mask_uv,
             .properties={s->cutoff,s->opacity,s->gloss,s->rim},
@@ -656,6 +657,17 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
         }
         SDL_PushGPUFragmentUniformData(cmd,0,&settings,sizeof(settings));
         SDL_DrawGPUIndexedPrimitives(pass,indices_count,1,order[j].ii,order[j].vi,0);
+        // Skin, hair and solid clothes use a back-face outline. Eyes,
+        // decals and blended fabric do not have that extra forward pass.
+        if(cam.channel==BEAUTY && !translucent && !blended(s) && m->line_width>0 &&
+           (s->kind==BODY || s->kind==FACE || s->kind==FACE_SKIN || s->kind==HAIR ||
+            s->kind==CLOTH || s->kind==ACCESSORY)){
+            scene.patch_eye.w=m->line_width;
+            settings.layers.w=2-m->line_depth;
+            SDL_PushGPUVertexUniformData(cmd,0,&scene,sizeof(scene));
+            SDL_PushGPUFragmentUniformData(cmd,0,&settings,sizeof(settings));
+            SDL_DrawGPUIndexedPrimitives(pass,indices_count,1,order[j].ii,order[j].vi,0);
+        }
     }
 }
 static bool scene_targets(Render *r){
@@ -746,8 +758,8 @@ static void finish_scene(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPUTexture *tar
     SDL_BindGPUFragmentSamplers(pass,0,maps,SDL_arraysize(maps));
     float rect[]={-1,1,2,-2};
     float params[]={1.f/r->w,1.f/r->h,r->h/(2*tanf(cam.fov*PI/360)),
-        cam.channel!=BEAUTY?-1.f:r->model.line_width,bg.r,bg.g,bg.b,bg.a,
-        cam.distance,(float)r->model.grade_size,glow?.4f:0,r->model.line_depth};
+        cam.channel!=BEAUTY?-1.f:r->model.shadow_depth,bg.r,bg.g,bg.b,bg.a,
+        cam.distance,(float)r->model.grade_size,glow?.4f:0,0};
     SDL_PushGPUVertexUniformData(cmd,0,rect,sizeof(rect));
     SDL_PushGPUFragmentUniformData(cmd,0,params,sizeof(params));
     SDL_DrawGPUPrimitives(pass,4,1,0,0);
