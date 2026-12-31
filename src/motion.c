@@ -73,13 +73,25 @@ static void predict(PointState *p,V3 start,V3 link,V3 movement,V3 force,Spring s
     if(integrate){
         V3 velocity=mul(sub(p->at,p->previous),1-s.damping);
         p->previous=add(p->at,mul(movement,s.inertia));
-        p->at=add(p->previous,add(velocity,add(force,p->impulse)));
-        p->impulse=ZERO;
+        p->at=add(p->previous,add(velocity,force));
+        if(s.stiffness<1){
+            p->at=add(p->at,p->impulse);
+            p->impulse=ZERO;
+        }
         p->at=lerp(p->at,add(start,link),s.elasticity);
     }else{
         p->at=add(p->at,movement);
     }
     p->at=constrain(p->at,start,link,s);
+    if(s.stiffness>=1 && dot(p->impulse,p->impulse)>0){
+        // Like collider contact, this is a temporary displacement, never
+        // a change to the rest pose. Release over successive physics ticks.
+        p->at=add(p->at,p->impulse);
+        if(integrate){
+            p->impulse=mul(p->impulse,expf(-12.f/(s.rate>0?s.rate:60)));
+            if(dot(p->impulse,p->impulse)<1e-12f)p->impulse=ZERO;
+        }
+    }
 }
 static V3 fixed_length(V3 start,V3 link,V3 p){
     V3 d=sub(p,start);
@@ -124,7 +136,7 @@ void sweep_dynamics(Actor *a,V3 eye,V3 forward,V3 from,V3 to){
         Bone *b=a->bones+i;
         if(!mobile(b))continue;
         Spring s=b->spring;
-        if(s.authored && (s.weight<=0 || s.stiffness>=1))continue;
+        if(s.authored && s.weight<=0)continue;
         V3 end=position(a,i),link=sub(end,position(a,b->parent));
         float length=len(link);
         if(length<1e-5f)continue;
@@ -143,11 +155,14 @@ void sweep_dynamics(Actor *a,V3 eye,V3 forward,V3 from,V3 to){
         V3 direction=perpendicular(along,unit(link));
         float fraction=travel/(2*radius);
         if(s.authored){
-            // Consume once at the next actual simulation tick, before
-            // stiffness, axis, contact and length constraints are applied.
-            V3 push=add(b->particle.joint.impulse,mul(direction,length*fraction*s.weight));
-            float limit=length*fminf(.25f,1-s.stiffness);
-            b->particle.joint.impulse=len(push)>limit?mul(unit(push),limit):push;
+            // A fully stiff chain rejects all forces, but still accepts
+            // external contact after stiffness. Limit deflection by both
+            // the brush radius and the distance from the anchored root.
+            PointState *p=&b->particle.joint;
+            float reach=len(sub(end,position(a,s.chain)));
+            float limit=length*fminf(.25f,radius/fmaxf(reach,length));
+            V3 push=add(p->impulse,mul(direction,length*fraction*s.weight));
+            p->impulse=len(push)>limit?mul(unit(push),limit):push;
         }else{
             V3 spin=mul(cross(unit(link),direction),fraction*3);
             b->velocity=add(b->velocity,spin);

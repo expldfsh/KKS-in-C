@@ -104,6 +104,13 @@ static void particle_test(void){
     sweep_dynamics(&a,eye,forward,left,right);
     assert(!len(bones[2].particle.joint.impulse));
     a.colliders=0;
+    bones[2].spring.stiffness=1;
+    sweep_dynamics(&a,eye,forward,left,right);
+    motion_update(&a,&m,NULL,1.f/60);
+    assert(position(&a,2).x>0 && fabsf(len(sub(position(&a,2),position(&a,1)))-.1f)<1e-5f);
+    for(int i=0;i<100;i++)motion_update(&a,&m,NULL,1.f/60);
+    assert(!len(bones[2].particle.joint.impulse) && fabsf(position(&a,2).x)<1e-6f);
+    bones[2].spring.stiffness=.3f;
     V3 target=ZERO;
     for(int hz=30;hz<=120;hz*=2){
         reset_dynamics(&a);
