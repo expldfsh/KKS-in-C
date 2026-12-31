@@ -211,6 +211,18 @@ static void shared_maps(void){
     assert(!a.body_masks);
     clothes_overlays(&a,plugin,4);
     assert(a.body_masks==1 && !memcmp(a.surfaces[0].mask.pixels,pixels,8));
+    Surface *inner=a.surfaces+1;
+    inner->kind=CLOTH;inner->category=200;
+    const uint8_t inner_head[]="\x81\xa4" "KCOX" "\x92\x02\x81\xa8" "Overlays"
+        "\x81\x04\x81\xa9" "InnerMask" "\x92\xc4";
+    memcpy(msg,inner_head,sizeof(inner_head)-1);
+    msg[sizeof(inner_head)-1]=(uint8_t)n;
+    memcpy(msg+sizeof(inner_head),png,n);
+    msg[sizeof(inner_head)+n]=0;
+    wire=(Bytes){msg,sizeof(inner_head)+n+1};
+    plugin=unpack(&wire);
+    clothes_overlays(&a,plugin,4);
+    assert(inner->coverage && inner->under.pixels && !inner->over.pixels);
     actor_free(&a);mz_free(png);
 }
 #include "motion.h"

@@ -176,6 +176,8 @@ typedef struct {
     const char *root;
     const Catalog *db;
     Bytes body_curve;
+    Image bra_mask,inner_mask;
+    bool allow_bra,no_bra;
     Card *card;
     Actor *a;
     ModIndex index;
@@ -553,6 +555,31 @@ static void expression(Build *ctx,Field controller,Field source,Joint *j,int sty
         face_frames(m,source,field(controller,"MouthCtrl"),j->go->id,mouth,rate,MORPH_MOUTH);
     }
 }
+static void layer_mask(Build *ctx,Unity *u,const Part *part,Image *out,const char *name,const char *bundle){
+    Actor *a=ctx->a;
+    if(out->pixels || !name[0] || !strcmp(name,"0") || a->texture_bytes>=a->texture_limit*7/8)return;
+    Part mask=*part;
+    strcpy(mask.mask,name);strcpy(mask.mask_ab,bundle);
+    if(named_texture(out,u,ctx->mount,ctx->root,&mask,true,&a->cross_maps,&a->loose))
+        a->texture_bytes+=out->size;
+}
+// The mask belongs to the outer part's bundle, but is sampled by one
+// or more renderers of the inner layer. Keep dye and decal maps intact.
+static void bind_coverage(Actor *a,Image *img,bool bra){
+    if(!img->pixels)return;
+    img->ref=calloc(1,sizeof(ImageRef));
+    if(!img->ref){release_map(a,img);return;}
+    img->ref->users=1;
+    img->ref->mask=true;
+    for(int i=0;i<a->ns;i++){
+        Surface *s=a->surfaces+i;
+        if(s->kind!=CLOTH || (bra?s->category!=107:s->category!=200 && s->category!=210))continue;
+        if(s->under.pixels)continue;
+        s->under=*img;s->coverage=true;
+        img->ref->users++;
+    }
+    release_map(a,img);
+}
 static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value spec,const Part *part) {
     Prefab p;
     Actor *a=ctx->a;
@@ -694,18 +721,21 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
         }
         mesh_free(&m);
     }
-    // A missing or filtered garment must never cut holes in skin. Resolve
-    // the selected top's coverage atlas while its package is still mounted.
-    if(garment && ctx->clothing==0 && part && a->ns>before && part->body_mask[0] && a->texture_bytes<a->texture_limit*7/8){
-        for(int i=0;i<before;i++){
-            Surface *skin=a->surfaces+i;
-            if(skin->kind!=BODY || skin->mask.pixels)continue;
-            Part mask=*part;
-            strcpy(mask.mask,part->body_mask);strcpy(mask.mask_ab,part->body_mask_ab);
-            if(named_texture(&skin->mask,u,ctx->mount,ctx->root,&mask,true,&a->cross_maps,&a->loose))
-                a->texture_bytes+=skin->mask.size;
+    // Do not cut the underlying mesh when the covering part failed.
+    if(kind==CLOTH && ctx->clothing==0 && part && a->ns>before){
+        int cat=part->category;
+        if(cat==105 || cat==200 || cat==210){
+            for(int i=0;i<before;i++)if(a->surfaces[i].kind==BODY)
+                layer_mask(ctx,u,part,&a->surfaces[i].mask,part->body_mask,part->body_mask_ab);
+            layer_mask(ctx,u,part,&ctx->bra_mask,part->bra_mask,part->bra_mask_ab);
         }
+        if(cat==201 || cat==211)
+            layer_mask(ctx,u,part,&ctx->inner_mask,part->inner_mask,part->inner_mask_ab);
+        ctx->no_bra|=part->not_bra;
+        ctx->allow_bra|=part->bra_flag || ctx->bra_mask.pixels!=NULL;
     }
+    if(kind==CLOTH && part && part->category==107)
+        for(int i=before;i<a->ns;i++)a->surfaces[i].bra_atlas=part->bra_atlas;
     if(legwear && a->ns>before)a->garments|=1u<<layer;
     if(selected==2 && a->ns>before)a->partial|=1u<<layer;
 done:
@@ -836,7 +866,8 @@ static bool build_actor(Build *job,Outfit *override){
         if(id>0 || replacement)a->configured|=bit;
         if(a->wear.off&bit)continue;
         unsigned outer=a->garments & ~a->partial;
-        if((i==2 && (outer&1)) || (i==3 && (outer&2)))continue;
+        if(i==2 && (outer&1) && (ctx.no_bra || !ctx.allow_bra))continue;
+        if(i==3 && (outer&2))continue;
         ctx.clothing=i;
         int before=a->ns;
         if(!i && (id==1 || id==2) && o.sub.count>=3 && !replacement){
@@ -847,6 +878,8 @@ static bool build_actor(Build *job,Outfit *override){
         }else if(id>=0)piece(&ctx,cat,id,CLOTH,0,item(o.clothes,i));
         if(a->ns>before)a->garments|=1u<<i;
     }
+    bind_coverage(a,&ctx.bra_mask,true);
+    bind_coverage(a,&ctx.inner_mask,false);
     Value list=o.accessories;
     for(size_t i=0;i<o.accessories.count && i<512;i++){
         Value spec=unpack(&list.raw);

@@ -522,7 +522,7 @@ BodyFit outfit_fit(Value sliders,Value plugins,Value *coordinate,int slot,unsign
 }
 static const char *cloth_key(int category){
     static const char *parts[]={"ct_top_parts_A","ct_top_parts_B","ct_top_parts_C"};
-    static const char *names[]={"ct_clothesTop","ct_clothesBot",NULL,NULL,"ct_gloves",
+    static const char *names[]={"ct_clothesTop","ct_clothesBot","ct_bra","ct_shorts","ct_gloves",
                                 "ct_panst","ct_socks","ct_shoes_outer"};
     if(category>=200 && category<=202)return parts[category-200];
     if(category>=210 && category<=212)return parts[category-210];
@@ -543,6 +543,17 @@ void clothes_overlays(Actor *a,Value plugins,int outfit){
         // Only the top drives body coverage. Half wear switches the
         // active channels in the shader, including for a saved KCOX mask.
         if(s->kind==BODY && (!(a->garments&1) || (a->wear.off&1)))continue;
+        if(s->kind==CLOTH && (a->garments&1) && !(a->wear.off&1)){
+            const char *mask=s->category==107?"BraMask":
+                (s->category==200 || s->category==210)?"InnerMask":NULL;
+            if(mask){
+                Value atlas=item(member(row,mask),0);
+                if(atlas.kind==BIN && atlas.raw.n){
+                    if(install_map(a,&s->under,atlas.raw,true))s->coverage=true;
+                    else a->ignored++;
+                }
+            }
+        }
         const char *key=s->kind==BODY?"BodyMask":s->kind==CLOTH?cloth_key(s->category):NULL;
         if(!key)continue;
         Value record=member(row,key);

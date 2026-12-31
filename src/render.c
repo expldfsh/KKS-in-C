@@ -508,7 +508,8 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
             v4(k->skin,k->enabled?1-k->denier:0),v4(k->tint,k->mask),
             v4(k->light,k->highlight),v4(k->edge,k->rim),
             {k->scale,k->repeat_x,k->repeat_y,k->exponent},
-            {images[MAP_DETAIL]?k->pattern:0,images[MAP_RAMP]?k->pattern2:0,(float)k->enabled,0}};
+            {images[MAP_DETAIL]?k->pattern:0,images[MAP_RAMP]?k->pattern2:0,(float)k->enabled,0},
+            {(float)(s->coverage && images[MAP_UNDER]),(float)s->bra_atlas,(float)(a->partial&1),0}};
         SDL_PushGPUFragmentUniformData(cmd,0,settings,sizeof(settings));
         SDL_DrawGPUIndexedPrimitives(pass,s->mesh.ni,1,order[j].ii,order[j].vi,0);
     }

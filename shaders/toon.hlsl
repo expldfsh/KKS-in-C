@@ -33,6 +33,7 @@ cbuffer Material : register(b0,space3) {
     float4 depthOrigin;
     float4 cap,capMasking,capTint,viewAxis,capST,capMaskST,capNormalST;
     float4 knitSkin,knitTint,knitLight,knitRim,knitScale,knitPattern;
+    float4 outerMask;
 };
 // Card exports can contain RGB tangent normals or an AG pair with a
 // replicated green channel. Only RGB passes through the export gamma curve.
@@ -171,6 +172,12 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
     float2 maskUV=uv*maskST.xy+maskST.zw;
     if(kind!=6 && any(texST!=float4(1,1,0,0)))baseUV=frac(baseUV);
     if(any(maskST!=float4(1,1,0,0)))maskUV=frac(maskUV);
+    if(outerMask.x>0){
+        float2 st=uv;
+        if(outerMask.y>0)st.y=2*st.y-1;
+        float2 cover=underMap.Sample(underSampler,st).rg;
+        clip((outerMask.z>0?cover.g:min(cover.r,cover.g))-.5);
+    }
     float4 t=baseMap.Sample(tex,baseUV);
     if(knitPattern.z>0){
         // The authored pattern and denier tint the yarn, while Maintex.a
@@ -227,7 +234,7 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
     float4 under=underMap.Sample(underSampler,layerUV);
     float4 over=overMap.Sample(overSampler,layerUV);
     if(kind==2 || kind==3 || kind==8){
-        if(layers.x>0)clip(under.r-properties.x);
+        if(layers.x>0 && !outerMask.x)clip(under.r-properties.x);
     }else if(kind!=6)albedo=lerp(albedo,under.rgb,layers.x*under.a);
     float3 n=normalize(normal),eye=normalize(camera.xyz-world);
     float4 detail=0;
