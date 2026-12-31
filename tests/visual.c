@@ -211,7 +211,8 @@ static int open_batch(const char *root,const char *dir,int limit,Render *r){
 // attachments. The resolve must always use the current output dimensions.
 static bool check_resize(Render *r,Actor *a,Camera cam){
     static const int sizes[][3]={
-        {640,880,2},{1280,1760,1},{975,1073,2},{1920,1080,1},{640,880,2}
+        {640,880,20},{1280,1760,15},{975,1073,20},{1601,901,15},
+        {1920,1080,15},{2560,1440,12},{2561,1441,10},{640,880,20}
     };
     size_t bytes=640*880*4;
     Uint8 *first=malloc(bytes);
@@ -223,7 +224,7 @@ static bool check_resize(Render *r,Actor *a,Camera cam){
         Camera view=cam;
         camera_fit(&view,a,w,h);
         ok=pixels && render_frame(r,a,view,pixels,w,h) && r->graded &&
-           r->w==scale*w && r->h==scale*h;
+           r->w==scale*w/10 && r->h==scale*h/10;
         int clear=0,partial=0,solid=0;
         for(int j=3;ok && j<w*h*4;j+=4){
             if(!pixels[j])clear++;

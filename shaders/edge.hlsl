@@ -4,7 +4,23 @@ cbuffer Frame : register(b0,space3) {
     float4 stepUV,background;
 };
 float4 tap(float2 uv){
-    return image.SampleLevel(linearSampler,uv,0);
+    if(!stepUV.z)return image.SampleLevel(linearSampler,uv,0);
+    // A fractional output pixel overlaps at most three graded texels
+    // per axis. Integrate their areas to avoid repeating sharp/soft
+    // stripes. Merge the first two taps with the bilinear sampler.
+    float2 size=stepUV.zw,span=stepUV.xy*size;
+    float2 start=round(uv/stepUV.xy-.5)*span;
+    float2 base=floor(start);
+    float2 first=1-(start-base),second=min(1,span-first);
+    float2 a=(base+.5+second/(first+second))/size;
+    float2 weight=max(0,span-first-second)/span;
+    float4 c=image.SampleLevel(linearSampler,a,0);
+    if(!any(weight))return c;
+    float2 b=(base+2.5)/size;
+    float4 right=image.SampleLevel(linearSampler,float2(b.x,a.y),0);
+    float4 bottom=image.SampleLevel(linearSampler,float2(a.x,b.y),0);
+    float4 corner=image.SampleLevel(linearSampler,b,0);
+    return lerp(lerp(c,right,weight.x),lerp(bottom,corner,weight.x),weight.y);
 }
 float2 signal(float4 c){
     return float2(dot(c.rgb,float3(.299,.587,.114)),c.a);

@@ -699,18 +699,25 @@ static bool scene_targets(Render *r){
     return false;
 }
 // Resolve shader cutouts and the post-lighting contours as well as mesh
-// edges. Limit the large MSAA and depth attachments to about 5 MP at 2x.
+// edges. Keep the same 5 MP limit across all supersampling levels.
 // Cache a native-resolution fallback until the next resize.
 static bool prepare_scene(Render *r,int width,int height,bool beauty){
-    bool twice=beauty && r->edge && width<=4096 && height<=4096 &&
-               (uint64_t)width*height<=1152*1152;
-    int w=twice?width*2:width,h=twice?height*2:height;
+    int w=width,h=height;
+    if(beauty && r->edge && width<=8192 && height<=8192){
+        // 2x for compact windows, 3/2 at 1080p and 6/5 at 1440p.
+        static const int scale[]={20,15,12};
+        for(int i=0;i<SDL_arraysize(scale);i++){
+            int x=width*scale[i]/10,y=height*scale[i]/10;
+            if(x<=8192 && y<=8192 && x*y<=2304*2304){w=x;h=y;break;}
+        }
+    }
+    bool larger=w!=width || h!=height;
     if(r->depth && r->requested_w==w && r->requested_h==h &&
-       (r->w==w || (twice && r->w==width && r->h==height)))return true;
+       ((r->w==w && r->h==h) || (larger && r->w==width && r->h==height)))return true;
     release_targets(r);
     r->requested_w=r->w=w;
     r->requested_h=r->h=h;
-    if(!twice)return scene_targets(r);
+    if(!larger)return scene_targets(r);
     if(scene_targets(r) && r->graded)return true;
     release_targets(r);
     r->w=width;r->h=height;
@@ -775,7 +782,8 @@ static void finish_scene(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPUTexture *tar
     SDL_BindGPUGraphicsPipeline(pass,r->edge);
     SDL_GPUTextureSamplerBinding source={r->graded,r->bilinear};
     SDL_BindGPUFragmentSamplers(pass,0,&source,1);
-    float edge[]={1.f/width,1.f/height,0,0,backdrop.r,backdrop.g,backdrop.b,backdrop.a};
+    bool fractional=(r->w!=width || r->h!=height) && (r->w!=2*width || r->h!=2*height);
+    float edge[]={1.f/width,1.f/height,fractional?r->w:0,fractional?r->h:0,backdrop.r,backdrop.g,backdrop.b,backdrop.a};
     SDL_PushGPUVertexUniformData(cmd,0,rect,sizeof(rect));
     SDL_PushGPUFragmentUniformData(cmd,0,edge,sizeof(edge));
     SDL_DrawGPUPrimitives(pass,4,1,0,0);
