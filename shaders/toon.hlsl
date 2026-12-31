@@ -38,6 +38,9 @@ cbuffer Material : register(b0,space3) {
     float4 layerFlags; // outer coverage, atlas UV, half, item emission mode
     float4 rampControl; // native ramp mode, shadow extent, scene depth, line mask
 };
+float3 linearColor(float3 c){
+    return lerp(c/12.92,pow((c+.055)/1.055,2.4),step(.04045,c));
+}
 float3 displayColor(float3 linearRGB){
     float3 c=max(0,linearRGB);
     return lerp(12.92*c,1.055*pow(c,1/2.4)-.055,step(.0031308,c));
@@ -99,7 +102,10 @@ float3 matcapLight(float3 lit,float3 geom,float3 mapped,float4 tangent,float3 wo
         sincos(knitPattern.w,sn,cs);
         float2 rotated=.5+float2(dot(pos,float2(cs,sn)),dot(pos,float2(-sn,cs)));
         float3 reflection=capMap.Sample(capSampler,rotated*capST.xy+capST.zw).rgb;
-        return lit+reflection*capTint.rgb*cap.x;
+        // On layered hosiery use the capture as illumination. Its baked
+        // environment hue is independent of both the yarn and the cap dye.
+        float energy=dot(linearColor(reflection),float3(.2126,.7152,.0722));
+        return displayColor(linearColor(max(0,lit))+energy*capTint.rgb*cap.x);
     }
     float2 st=saturate(.5+.5*float2(dot(n,right),-dot(n,up))/(1-2*cap.z));
     float3 sampleColor=capMap.SampleLevel(capSampler,clamp(st*capST.xy+capST.zw,.001,.999),cap.w).rgb;
@@ -123,9 +129,6 @@ bool facePaint(int kind){
 // linear space, then convert back for the gamma-space material.
 static const float3 skyColor=float3(.318,.340,.389);
 static const float3 groundColor=float3(.0705,.0645,.0525);
-float3 linearColor(float3 c){
-    return lerp(c/12.92,pow((c+.055)/1.055,2.4),step(.04045,c));
-}
 // The three-band environment is constant + y + abs(y). Project
 // abs(y) through SH2 and convolve with the clamped cosine.
 float3 irradiance(float y){
