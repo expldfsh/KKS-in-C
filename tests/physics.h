@@ -191,7 +191,20 @@ static void particle_test(void){
         V3 at=position(&a,1);
         assert(at.x>.024f && at.x<.026f && fabsf(len(at)-.1f)<1e-6f);
     }
+    // Freeing the axis gives a nearby intersection of both contacts
+    // and the link sphere. Both clearances must hold on redraw too.
     bones[1].spring.stiffness=saved_stiffness;
+    bones[1].spring.axis=0;
+    a.collider[0]=(Collider){.joint=0,.center={-.04f,-.1f,-.02f},.radius=.05f};
+    a.collider[1]=(Collider){.joint=0,.center={.04f,-.1f,-.02f},.radius=.05f};
+    reset_dynamics(&a);
+    for(int frame=0;frame<12;frame++){
+        motion_update(&a,&m,NULL,1.f/120);
+        V3 at=position(&a,1);
+        assert(at.z>0 && fabsf(len(at)-.1f)<1e-6f);
+        for(int j=0;j<2;j++)assert(len(sub(at,a.collider[j].center))>=.05f-1e-6f);
+    }
+    bones[1].spring.axis=3;
     reset_dynamics(&a);
     a.colliders=0;
     bones[2].spring.end_length=1;

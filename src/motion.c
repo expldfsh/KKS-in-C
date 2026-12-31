@@ -139,7 +139,7 @@ static float contact_slope(V3 p,V3 tangent,float particle,const Capsule *shapes,
 // or waist capsule. Intersect the link sphere with the contact sphere at
 // the nearest point on the capsule. Of that circle, keep the point closest
 // to the predicted link. Re-evaluate the nearest point as it slides.
-static V3 fit_arc(V3 p,V3 start,V3 plane,float particle,const Capsule *shapes,int count){
+static V3 fit_arc(V3 p,V3 start,V3 plane,float particle,const Capsule *shapes,int count,bool *conflict){
     V3 best=p;
     float best_error=INFINITY;
     float length2=dot(sub(p,start),sub(p,start));
@@ -176,6 +176,7 @@ static V3 fit_arc(V3 p,V3 start,V3 plane,float particle,const Capsule *shapes,in
         best=p;
         best_error=error;
         if(error<1e-12f || pass==4)break;
+        *conflict=true;
         V3 chord=sub(next,p);
         if(dot(chord,chord)<1e-14f)break;
         // Projecting onto one surface can penetrate a second. A sign
@@ -205,11 +206,41 @@ static float overlap(V3 p,float particle,const Capsule *shapes,int count){
     }
     return error;
 }
+// On the link sphere each neighboring sphere bounds a half-space.
+// The two boundary planes meet in a line. Its nearest intersection
+// with the link sphere can clear both contacts without changing length.
+// Refit the local spheres when their centers slide on capsule axes.
+static V3 contact_pair(V3 p,V3 start,float particle,Capsule a,Capsule b){
+    V3 guide=sub(p,start),q=p;
+    float l2=dot(guide,guide);
+    float ra=a.radius+particle,rb=b.radius+particle;
+    for(int pass=0;pass<5;pass++){
+        V3 ca=sub(sub(q,start),capsule_delta(q,a.a,a.b));
+        V3 cb=sub(sub(q,start),capsule_delta(q,b.a,b.b));
+        float la=len(ca);
+        if(la<1e-7f)return p;
+        V3 x=mul(ca,1/la),y=perpendicular(cb,x);
+        float ly=len(y);
+        if(ly<1e-7f)return p;
+        y=mul(y,1/ly);
+        V3 z=cross(x,y);
+        float u=(l2+dot(ca,ca)-ra*ra)*.5f/la;
+        float v=((l2+dot(cb,cb)-rb*rb)*.5f-u*dot(x,cb))/ly;
+        float w2=l2-u*u-v*v,side=dot(guide,z);
+        if(w2<0 || fabsf(side)<1e-7f)return p;
+        V3 link=add(add(mul(x,u),mul(y,v)),mul(z,copysignf(sqrtf(w2),side)));
+        if(dot(guide,link)<=0)return p;
+        V3 next=add(start,link);
+        if(len(sub(next,q))<1e-6f)return next;
+        q=next;
+    }
+    return q;
+}
 // An accessory's first joint may be intentionally mounted inside the
 // head. If the entire arc lies inside, preserve the authored clearance
 // against inward movement. Neither stretch the link nor pin it to a
 // world direction. Other contacts retain their full radius.
-static V3 fit_contacts(V3 p,V3 start,V3 link,V3 plane,float particle,const Capsule *shapes,int count){
+static V3 fit_contacts(V3 p,V3 start,V3 link,V3 plane,float particle,const Capsule *shapes,int count,Spring s){
     Capsule local[MAX_COLLIDERS];
     float reach=len(link);
     for(int i=0;i<count;i++){
@@ -223,7 +254,24 @@ static V3 fit_contacts(V3 p,V3 start,V3 link,V3 plane,float particle,const Capsu
         float rest=len(capsule_delta(add(start,link),c.a,c.b));
         local[i].radius=rest-particle;
     }
-    return fit_arc(p,start,plane,particle,shapes,count);
+    bool conflict=false;
+    V3 best=fit_arc(p,start,plane,particle,shapes,count,&conflict);
+    if(!conflict || s.stiffness>=1 || dot(plane,plane)>0 || count<2)return best;
+    // At a waist or hip two contact planes may each undo the other's
+    // correction. Only use the joint solution inside the available swing.
+    int first=-1,second=-1;
+    float worst=0,other=0;
+    for(int i=0;i<count;i++){
+        Capsule c=shapes[i];
+        if(c.inside)continue;
+        float gap=c.radius+particle-len(capsule_delta(best,c.a,c.b));
+        if(gap>worst){second=first;other=worst;first=i;worst=gap;}
+        else if(gap>other){second=i;other=gap;}
+    }
+    if(second<0 || worst<1e-6f)return best;
+    V3 better=contact_pair(best,start,particle,shapes[first],shapes[second]);
+    if(len(sub(better,best))>2*reach*(1-s.stiffness)*s.weight)return best;
+    return overlap(better,particle,shapes,count)<overlap(best,particle,shapes,count)?better:best;
 }
 static void solve_point(PointState *p,V3 start,V3 link,V4 parent,Spring s,const Particle *root,
                         int step,const Capsule *shapes,int count){
@@ -248,7 +296,7 @@ static void solve_point(PointState *p,V3 start,V3 link,V4 parent,Spring s,const 
         if(displaced && s.contacts)at=collide(shapes,count,at,radius,start,len(link));
         if(axis)at=add(start,perpendicular(sub(at,start),normal));
         at=fixed_length(start,link,at);
-        if(s.contacts && count)at=fit_contacts(at,start,link,normal,radius,shapes,count);
+        if(s.contacts && count)at=fit_contacts(at,start,link,normal,radius,shapes,count,s);
         if(i && overlap(at,radius,shapes,count)>=overlap(p->at,radius,shapes,count))break;
         p->at=at;
         if(!root->initial || !s.contacts || !count || overlap(at,radius,shapes,count)<1e-12f)break;
@@ -272,7 +320,7 @@ static V3 present_point(const PointState *p,V3 start,V3 link,V4 parent,Spring s,
         at=add(start,perpendicular(sub(at,start),normal));
     }
     at=fixed_length(start,link,at);
-    return s.contacts && count?fit_contacts(at,start,link,normal,s.radius*root->scale,shapes,count):at;
+    return s.contacts && count?fit_contacts(at,start,link,normal,s.radius*root->scale,shapes,count,s):at;
 }
 static void aim_link(Actor *a,Bone *b,V4 parent,V3 local,V3 endpoint){
     V3 target=sub(endpoint,b->particle.joint.display);
