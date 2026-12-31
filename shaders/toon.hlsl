@@ -462,17 +462,18 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
     if(kind!=6)albedo=lerp(albedo,over.rgb,saturate(layers.y)*over.a);
     if(kind==6){
         // The two highlight layers share a single maximum-coverage pass.
-        // Their authored offsets are applied before rotating the iris.
+        // Mask each source's intensity before taking the RGB maximum.
+        // Otherwise a transparent pixel from one atlas can tint the other.
         float4 top=0,bottom=0;
         if(upperTint.a>0){
             float2 p=irisUV(uv,glintOffset.xy);
             float4 h=upperMap.Sample(upperSampler,saturate(p));
-            top=float4(h.r*upperTint.rgb,h.a*upperTint.a);
+            top=float4(h.a*h.r*upperTint.rgb,h.a*upperTint.a);
         }
         if(lowerTint.a>0){
             float2 p=irisUV(uv,glintOffset.zw);
             float4 h=lowerMap.Sample(lowerSampler,saturate(p));
-            bottom=float4(h.r*lowerTint.rgb,h.a*lowerTint.a);
+            bottom=float4(h.a*h.r*lowerTint.rgb,h.a*lowerTint.a);
         }
         float4 highlight=max(top,bottom);
         albedo=lerp(albedo,highlight.rgb,highlight.a);
