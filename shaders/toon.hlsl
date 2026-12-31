@@ -33,7 +33,7 @@ cbuffer Material : register(b0,space3) {
     float4 depthOrigin;
     float4 cap,capMasking,capTint,viewAxis,capST,capMaskST,capNormalST;
     float4 knitSkin,knitTint,knitLight,knitRim,knitScale,knitPattern;
-    float4 outerMask;
+    float4 layerFlags; // outer coverage, atlas UV, half, item emission mode
 };
 // Card exports can contain RGB tangent normals or an AG pair with a
 // replicated green channel. Only RGB passes through the export gamma curve.
@@ -172,11 +172,11 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
     float2 maskUV=uv*maskST.xy+maskST.zw;
     if(kind!=6 && any(texST!=float4(1,1,0,0)))baseUV=frac(baseUV);
     if(any(maskST!=float4(1,1,0,0)))maskUV=frac(maskUV);
-    if(outerMask.x>0){
+    if(layerFlags.x>0){
         float2 st=uv;
-        if(outerMask.y>0)st.y=2*st.y-1;
+        if(layerFlags.y>0)st.y=2*st.y-1;
         float2 cover=underMap.Sample(underSampler,st).rg;
-        clip((outerMask.z>0?cover.g:min(cover.r,cover.g))-.5);
+        clip((layerFlags.z>0?cover.g:min(cover.r,cover.g))-.5);
     }
     float4 t=baseMap.Sample(tex,baseUV);
     if(knitPattern.z>0){
@@ -234,11 +234,11 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
     float4 under=underMap.Sample(underSampler,layerUV);
     float4 over=overMap.Sample(overSampler,layerUV);
     if(kind==2 || kind==3 || kind==8){
-        if(layers.x>0 && !outerMask.x)clip(under.r-properties.x);
+        if(layers.x>0 && !layerFlags.x)clip(under.r-properties.x);
     }else if(kind!=6)albedo=lerp(albedo,under.rgb,layers.x*under.a);
     float3 n=normalize(normal),eye=normalize(camera.xyz-world);
     float4 detail=0;
-    if(channels.z>0)detail=detailMap.Sample(detailSampler,uv*detailST.xy+detailST.zw);
+    if(channels.z>0 || layerFlags.w==2)detail=detailMap.Sample(detailSampler,uv*detailST.xy+detailST.zw);
     float3 mapped=materialNormal(n,tangent,world,uv);
     n=normalize(lerp(n,mapped,capMasking.w));
     float facing=saturate(abs(dot(n,eye)));
@@ -296,7 +296,12 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
             albedo=over.rgb;
         }else{
             if(!blendAlpha && !opaque)clip(t.a-properties.x);
-            if(trim.w>0)albedo=lerp(1,color.rgb,m.r)*lerp(1,secondary.rgb,m.g)*lerp(1,trim.rgb,m.b);
+            if(layerFlags.w>0){
+                float3 dye=lerp(lerp(lerp(1,color.rgb,m.r),secondary.rgb,m.g),trim.rgb,m.b);
+                float pattern=capMask.Sample(capMaskSampler,uv*capMaskST.xy+capMaskST.zw).r;
+                float level=max(min(pattern,detail.r),.5*(1-detail.r));
+                albedo=lerp(2*dye*level,1-2*(1-dye)*(1-level),step(.5,dye));
+            }else if(trim.w>0)albedo=lerp(1,color.rgb,m.r)*lerp(1,secondary.rgb,m.g)*lerp(1,trim.rgb,m.b);
             albedo*=t.rgb;
         }
     }else if(kind==10 || kind==12){
@@ -352,7 +357,7 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
     if(shadowTint.a>0)tone*=lerp(shadowTint.rgb,1,shade);
     // Detail red selects highlights. In skin atlases it marks the bridge of
     // the nose and cheek glints, not a dye or a dark decal.
-    float glint=saturate(detail.r*channels.z);
+    float glint=layerFlags.w>0?0:saturate(detail.r*channels.z);
     if(kind!=6)albedo=lerp(albedo,over.rgb,saturate(layers.y)*over.a);
     if(kind==6){
         if(upperTint.a>0){
@@ -385,9 +390,11 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
     float3 lit=albedo*tone+rim+spec*specular.rgb;
     if(cap.x>0)lit=matcapLight(lit,normalize(normal),mapped,tangent,world,uv);
     lit*=camera.w;
-    // Painted item emission follows the dyed albedo, independent of the
-    // key light. It never makes transparent texels cover the face.
-    lit+=albedo*finish.w;
+    // main_item_emission gates both stages by the saved power.
+    // R selects the lit area and G excludes it, including neutral decals.
+    float emission=finish.w;
+    if(layerFlags.w>0)emission=3*emission*emission*detail.r*(1-detail.g);
+    lit+=albedo*emission;
     return float4(saturate(lit),alpha);
 }
 

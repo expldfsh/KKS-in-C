@@ -69,7 +69,7 @@ typedef struct {
     Bytes requested[FX_COUNT];
     int encoding[2];
     float detail_strength,shadow_edge,emission,parallax,occlusion;
-    bool coverage,bra_atlas;
+    bool coverage,bra_atlas,item_emission;
     bool hosiery,fabric_decal,edited,copy,lens,hidden,clothes_map,replace,hide_hair,hair_layer;
     int accessory,category;
 } Surface;

@@ -113,7 +113,7 @@ ShaderKind shader_kind(Bytes name){
        eq(name,"xukmi/MainAlphaPlus") || eq(name,"xukmi/MainAlphaPlusTess") ||
        eq(name,"xukmi/MainItemStudioAlphaPlus") || eq(name,"Koikano/main_clothes_alpha") ||
        eq(name,"KKUTSalpha") || eq(name,"Rinfu/StockingShader"))return SHADER_ALPHA;
-    if(eq(name,"Shader Forge/main_opaque") || eq(name,"Shader Forge/main_opaque2") ||
+    if(eq(name,"Shader Forge/main_item_emission") || eq(name,"Shader Forge/main_opaque") || eq(name,"Shader Forge/main_opaque2") ||
        eq(name,"xukmi/MainOpaquePlus") || eq(name,"xukmi/MainOpaquePlusTess") ||
        eq(name,"Koikano/main_clothes_opaque") || eq(name,"IBL_Shader"))return SHADER_OPAQUE;
     if(eq(name,"Shader Forge/main_hair_front") || eq(name,"Shader Forge/main_hair") ||
@@ -274,6 +274,7 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
             if(name.kind==TEXT){
                 ShaderKind shader=shader_kind(name.raw);
                 if(s->kind==CLOTH || s->kind==ACCESSORY){
+                    s->item_emission=eq(name.raw,"Shader Forge/main_item_emission");
                     s->cap.uts=eq(name.raw,"KKUTSalpha");
                     s->knit.enabled=eq(name.raw,"Rinfu/StockingShader");
                 }
@@ -344,6 +345,8 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
         Bytes key=member(row,"Property").raw;
         int id=integer(member(row,"TexID"),-1);
         int extra=eq(key,"NormalMap")?0:(eq(key,"NormalMap2") || eq(key,"NormalMapDetail"))?1:eq(key,"DetailMask")?2:eq(key,"AnotherRamp")?3:-1;
+        // The item shader has an animation mask in place of MatCap.
+        if(s->item_emission && eq(key,"AnimationMask"))extra=FX_CAP_MASK;
         if(s->cap.uts){
             if(eq(key,"MatCap_Sampler"))extra=FX_CAP;
             if(eq(key,"Set_MatcapMask"))extra=FX_CAP_MASK;
@@ -419,7 +422,7 @@ void load_details(Actor *a){
         Surface *s=a->surfaces+i;
         Bytes data=s->requested[k];
         s->requested[k]=(Bytes){0};
-        if(k>=FX_CAP && s->cap.amount<=0 && !(s->knit.enabled && k==FX_CAP_MASK))continue;
+        if(k>=FX_CAP && s->cap.amount<=0 && !((s->knit.enabled || s->item_emission) && k==FX_CAP_MASK))continue;
         if(k==FX_CAP_NORMAL && s->cap.normal<=0)continue;
         if(!data.n)continue;
         if(install_layer(a,&s->fx[k],data,true,true)){
