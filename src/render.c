@@ -613,6 +613,11 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
                 (float)(s->dual_ramp && images[MAP_CAP_MASK]!=NULL)},
             .capProjection={cap->rotation,cap->normal_rotation,cap->bump,cap->ortho},
             .capShadow={cap->shadow_mix,cap->shadow_level,(float)cap->uts,(float)cap->cull},
+            .utsRim=v4(cap->rim_color,cap->rim),
+            .utsEdge={cap->rim_power,cap->rim_inside,cap->rim_normal,cap->rim_hard},
+            .utsDirection={cap->rim_direction,cap->rim_bias,cap->base_as_first,cap->first_as_second},
+            .firstST=s->fx_uv[FX_SHADE1],
+            .secondST=s->fx_uv[FX_SHADE2],
         };
         if(prepass){
             // Depth only. Skip every texture lookup and lighting operation.

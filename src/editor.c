@@ -153,6 +153,15 @@ static bool cap_property(Surface *s,Bytes key,float x){
     MatCap *m=&s->cap;
     if(eq(key,"MatCap"))m->amount=clampf(x,0,1);
     else if(eq(key,"CullMode"))m->cull=(uint8_t)clampf(x+.5f,0,2);
+    else if(eq(key,"Use_BaseAs1st"))m->base_as_first=clampf(x,0,1);
+    else if(eq(key,"Use_1stAs2nd"))m->first_as_second=clampf(x,0,1);
+    else if(eq(key,"RimLight"))m->rim=clampf(x,0,1);
+    else if(eq(key,"RimLight_Power"))m->rim_power=clampf(x,0,1);
+    else if(eq(key,"RimLight_InsideMask"))m->rim_inside=clampf(x,0,1);
+    else if(eq(key,"Is_NormalMapToRimLight"))m->rim_normal=clampf(x,0,1);
+    else if(eq(key,"RimLight_FeatherOff"))m->rim_hard=clampf(x,0,1);
+    else if(eq(key,"LightDirection_MaskOn"))m->rim_direction=clampf(x,0,1);
+    else if(eq(key,"Tweak_LightDirection_MaskLevel"))m->rim_bias=clampf(x,-1,1);
     else if(eq(key,"Is_BlendAddToMatCap"))m->add=clampf(x,0,1);
     else if(eq(key,"Tweak_MatCapUV"))m->zoom=clampf(x,-.5f,.49f);
     else if(eq(key,"Rotate_MatCapUV"))m->rotation=PI*clampf(x,-1,1);
@@ -336,6 +345,13 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
     }
     if(s->cap.uts){
         s->cap.tint=ONE;
+        // The shader package sets Use_BaseAs1st when swapping a material.
+        s->cap.base_as_first=1;
+        s->cap.rim_color=ONE;
+        s->cap.rim_power=.1f;
+        s->shade=(V4){.5f,.001f,0,.001f};
+        s->shade_color[0]=(V4){.75f,.75f,.75f,1};
+        s->shade_color[1]=(V4){.6f,.6f,.6f,1};
         s->cap.base_normal=1;
         s->cap.bump=1;
         s->cap.cull=2;
@@ -360,6 +376,8 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
             s->shadow=v4(vector(member(row,"Value"),ONE),1);a->edited++;
         }else if(eq(key,"1st_ShadeColor") || eq(key,"2nd_ShadeColor")){
             s->shade_color[key.p[0]=='2']=v4(vector(member(row,"Value"),ONE),1);a->edited++;
+        }else if(s->cap.uts && eq(key,"RimLightColor")){
+            s->cap.rim_color=vector(member(row,"Value"),ONE);a->edited++;
         }else if(s->cap.uts && eq(key,"MatCapColor")){
             s->cap.tint=vector(member(row,"Value"),ONE);a->edited++;
         }else if(eq(key,"SpecularColor")){
@@ -399,6 +417,8 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
         if(s->item_emission && eq(key,"AnimationMask"))extra=FX_CAP_MASK;
         if((s->dual_ramp || s->shader==SHADER_BASE) && eq(key,"LineMask"))extra=FX_CAP_MASK;
         if(s->cap.uts){
+            if(eq(key,"1st_ShadeMap"))extra=FX_SHADE1;
+            if(eq(key,"2nd_ShadeMap"))extra=FX_SHADE2;
             if(eq(key,"MatCap_Sampler"))extra=FX_CAP;
             if(eq(key,"Set_MatcapMask"))extra=FX_CAP_MASK;
             if(eq(key,"NormalMapForMatCap"))extra=FX_CAP_NORMAL;
@@ -652,13 +672,15 @@ static int normal_encoding(const Image *map){
 void load_details(Actor *a){
     refine_cloth(a);
     // Small ramps first. A large detail mask must not displace them.
-    static const int order[]={FX_RAMP,FX_CAP,FX_CAP_MASK,FX_DETAIL,FX_NORMAL2,FX_NORMAL,FX_CAP_NORMAL};
+    static const int order[]={FX_RAMP,FX_SHADE1,FX_SHADE2,FX_CAP,FX_CAP_MASK,FX_DETAIL,FX_NORMAL2,FX_NORMAL,FX_CAP_NORMAL};
+    _Static_assert(SDL_arraysize(order)==FX_COUNT,"texture load order");
     for(int pass=0;pass<FX_COUNT;pass++)for(int i=0;i<a->ns;i++){
         int k=order[pass];
         Surface *s=a->surfaces+i;
         Bytes data=s->requested[k];
         s->requested[k]=(Bytes){0};
-        if(k>=FX_CAP && s->cap.amount<=0 && !((s->knit.enabled || s->item_emission || s->dual_ramp) && k==FX_CAP_MASK))continue;
+        if(k>=FX_CAP && k<=FX_CAP_NORMAL && s->cap.amount<=0 &&
+           !((s->knit.enabled || s->item_emission || s->dual_ramp) && k==FX_CAP_MASK))continue;
         if(k==FX_CAP_NORMAL && s->cap.normal<=0)continue;
         if(!data.n)continue;
         if(install_layer(a,&s->fx[k],data,true,true)){

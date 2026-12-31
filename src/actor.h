@@ -39,12 +39,15 @@ typedef struct {
     V3 swing,velocity,anchor;
     bool anchored;
 } Bone;
-enum {FX_NORMAL,FX_NORMAL2,FX_DETAIL,FX_RAMP,FX_CAP,FX_CAP_MASK,FX_CAP_NORMAL,FX_COUNT};
+enum {FX_NORMAL,FX_NORMAL2,FX_DETAIL,FX_RAMP,FX_CAP,FX_CAP_MASK,FX_CAP_NORMAL,FX_SHADE1,FX_SHADE2,FX_COUNT};
 typedef struct {
     bool uts;
     uint8_t cull;
     float amount,add,zoom,blur,mask_bias,inverse,normal,base_normal,alpha_bias;
     float rotation,normal_rotation,bump,ortho,shadow_mix,shadow_level;
+    V3 rim_color;
+    float base_as_first,first_as_second;
+    float rim,rim_power,rim_inside,rim_normal,rim_hard,rim_direction,rim_bias;
     int encoding;
     V3 tint;
 } MatCap;
@@ -100,7 +103,8 @@ static inline bool face_line(int kind){
 static inline bool blended(const Surface *s){
     return s->lens || s->opacity<1 || s->shader==SHADER_ALPHA || s->shader==SHADER_IBL_ALPHA;
 }
-enum { MAP_MAIN,MAP_MASK,MAP_UNDER,MAP_OVER,MAP_NORMAL,MAP_NORMAL2,MAP_DETAIL,MAP_RAMP,MAP_CAP,MAP_CAP_MASK,MAP_CAP_NORMAL,MAP_GLINT_UP,MAP_GLINT_DOWN,MAP_COUNT };
+enum { MAP_MAIN,MAP_MASK,MAP_UNDER,MAP_OVER,MAP_NORMAL,MAP_NORMAL2,MAP_DETAIL,MAP_RAMP,MAP_CAP,MAP_CAP_MASK,MAP_CAP_NORMAL,
+       MAP_SHADE1,MAP_SHADE2,MAP_GLINT_UP,MAP_GLINT_DOWN,MAP_COUNT };
 static inline Image *surface_map(Surface *s,int k){
     Image *maps[]={&s->tex,&s->mask,&s->under,&s->over};
     if(k>=MAP_GLINT_UP)return &s->glint[k-MAP_GLINT_UP];

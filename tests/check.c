@@ -170,6 +170,21 @@ static void fabric_controls(void){
     data=(Bytes){sides,sizeof(sides)-1};
     e.floats=unpack(&data);
     assert(editor_apply(&e,&a,&plain,name,1,5) && !plain.cap.cull);
+    assert(plain.shade_color[1].x==.6f && !plain.cap.rim && plain.cap.rim_power==.1f);
+    assert(plain.cap.base_as_first==1 && plain.cap.first_as_second==0);
+    const uint8_t uts[]="\x93"
+        "\x86\xaa" "ObjectType" "\x01\xa4" "Slot" "\x05\xaf" "CoordinateIndex"
+        "\x04\xac" "MaterialName" "\xa1x\xa8" "Property" "\xac" "Use_1stAs2nd" "\xa5" "Value" "\xa4" "0.85"
+        "\x86\xaa" "ObjectType" "\x01\xa4" "Slot" "\x05\xaf" "CoordinateIndex"
+        "\x04\xac" "MaterialName" "\xa1x\xa8" "Property" "\xa8" "RimLight" "\xa5" "Value" "\xa3" "0.2"
+        "\x86\xaa" "ObjectType" "\x01\xa4" "Slot" "\x05\xaf" "CoordinateIndex"
+        "\x04\xac" "MaterialName" "\xa1x\xa8" "Property" "\xb3" "RimLight_InsideMask" "\xa5" "Value" "\xa4" "0.07";
+    data=(Bytes){uts,sizeof(uts)-1};
+    e.floats=unpack(&data);
+    assert(editor_apply(&e,&a,&plain,name,1,5) && plain.cap.rim==.2f && plain.cap.rim_inside==.07f);
+    assert(!plain.cap.rim_hard && !plain.cap.rim_normal && !plain.cap.rim_direction);
+    assert(plain.cap.first_as_second==.85f && surface_map(&plain,MAP_SHADE1)==plain.fx+FX_SHADE1);
+    assert(surface_map(&plain,MAP_SHADE2)==plain.fx+FX_SHADE2);
     data=(Bytes){matcap,sizeof(matcap)-1};
     e.floats=unpack(&data);
     const uint8_t knit[]="\x91\x86\xaa" "ObjectType" "\x01\xa4" "Slot" "\x05\xaf" "CoordinateIndex"

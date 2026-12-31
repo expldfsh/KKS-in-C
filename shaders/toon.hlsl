@@ -20,12 +20,16 @@ Texture2D capMask:register(t9,space2);
 SamplerState capMaskSampler:register(s9,space2);
 Texture2D capNormal:register(t10,space2);
 SamplerState capNormalSampler:register(s10,space2);
-Texture2D upperMap:register(t11,space2);
-SamplerState upperSampler:register(s11,space2);
-Texture2D lowerMap:register(t12,space2);
-SamplerState lowerSampler:register(s12,space2);
-Texture2D sceneRamp:register(t13,space2);
-SamplerState sceneSampler:register(s13,space2);
+Texture2D firstMap:register(t11,space2);
+SamplerState firstSampler:register(s11,space2);
+Texture2D secondMap:register(t12,space2);
+SamplerState secondSampler:register(s12,space2);
+Texture2D upperMap:register(t13,space2);
+SamplerState upperSampler:register(s13,space2);
+Texture2D lowerMap:register(t14,space2);
+SamplerState lowerSampler:register(s14,space2);
+Texture2D sceneRamp:register(t15,space2);
+SamplerState sceneSampler:register(s15,space2);
 cbuffer Material : register(b0,space3) {
 #define MATERIAL_VECTOR float4
 #include "material_fields.inc"
@@ -470,7 +474,7 @@ float4 shadePixel(float3 normal,float2 uv,float3 world,float4 tangent){
         float3 ramp=rampMap.Sample(rampSampler,rampUV*rampST.xy+rampST.zw).rgb;
         tone=lerp(ambientShadow(albedo),1,ramp);
     }
-    if(shade1.a>0 || shade2.a>0){
+    if(!capShadow.z && (shade1.a>0 || shade2.a>0)){
         float l=saturate(.5+.5*light);
         float3 mid=shade1.a>0?shade1.rgb:1;
         float3 dark=shade2.a>0?shade2.rgb:mid;
@@ -514,7 +518,17 @@ float4 shadePixel(float3 normal,float2 uv,float3 world,float4 tangent){
     // The camera applies its color response once, after transparency.
     bool fabric=kind==3 || kind==8;
     float3 rim=0;
-    if(strand || fabric){
+    if(capShadow.z>0){
+        // Rim strength belongs to this pass, independent of the MatCap
+        // normal and the ordinary fabric highlight.
+        float3 geom=normalize(normal);
+        float incidence=saturate(dot(lerp(geom,mapped,utsEdge.z),eye));
+        float signal=pow(1-incidence,exp2(3*(1-utsEdge.x)));
+        float mask=(signal-utsEdge.y)/max(1-utsEdge.y,.0001);
+        mask=saturate(lerp(mask,step(utsEdge.y,signal),utsEdge.w));
+        float directional=saturate(mask+.5*dot(geom,key)-.5-utsDirection.y);
+        rim=utsRim.rgb*utsRim.w*lerp(mask,directional,utsDirection.x);
+    }else if(strand || fabric){
         rim=properties.w*float3(.92,.82,1)*pow(1-facing,finish.x)*(.5+.5*shade);
     }else if(skin){
         rim=properties.w*specular.rgb*(1-facing);
@@ -522,7 +536,20 @@ float4 shadePixel(float3 normal,float2 uv,float3 world,float4 tangent){
     float spec=properties.z*pow(saturate(dot(n,normalize(eye+key))),32)*.22;
     spec+=glint*(skin?.105:.22)*smoothstep(-.15,.45,light)*(.35+.65*facing);
     spec+=specular.w*pow(saturate(dot(n,normalize(eye+key))),24)*.18;
-    float3 lit=albedo*tone+rim+spec*specular.rgb;
+    float3 lit=albedo*tone;
+    if(capShadow.z>0){
+        // Map reuse is continuous and happens before tint. Missing shade
+        // maps default to white. The two feather intervals are nested.
+        float3 first=firstMap.Sample(firstSampler,uv*firstST.xy+firstST.zw).rgb;
+        float3 second=secondMap.Sample(secondSampler,uv*secondST.xy+secondST.zw).rgb;
+        first=lerp(first,t.rgb,utsDirection.z);
+        second=lerp(second,first,utsDirection.w);
+        float halfLambert=saturate(.5+.5*light);
+        float2 amount=saturate((steps.xz-halfLambert)/max(steps.yw,.001));
+        float3 mid=first*shade1.rgb;
+        lit=lerp(lerp(albedo,mid,amount.x),lerp(mid,second*shade2.rgb,amount.y),amount.x);
+    }
+    lit+=rim+spec*specular.rgb;
     if(cap.x>0){
         float shadow=saturate((steps.x-(.5+.5*light))/max(.001,steps.y));
         lit=matcapLight(lit,normalize(normal),mapped,tangent,world,uv,shadow);
