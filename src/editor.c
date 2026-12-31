@@ -254,6 +254,7 @@ bool install_map(Actor *a,Image *dst,Bytes data,bool mask){
 }
 bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,int slot){
     bool color_set=false;
+    s->render_queue=-1;
     if(type==2 && integer(member(map_index(e->hair,slot),"ColorMatch"),0)){
         for(int i=0;i<a->ns-1;i++)if(a->surfaces[i].kind==HAIR){
             memcpy(s->colors,a->surfaces[i].colors,sizeof(s->colors));color_set=true;break;
@@ -274,6 +275,8 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
         for(int i=0;list.raw.n && i<4096;i++){
             Value row=unpack(&list.raw);
             if(!matches(row,type,slot,e->standalone?-1:a->slot) || !same(member(row,"MaterialName").raw,material))continue;
+            int queue=integer(member(row,"RenderQueue"),-1);
+            if(queue>=0 && queue<=5000)s->render_queue=queue;
             Value name=member(row,"ShaderName");
             if(name.kind==TEXT){
                 ShaderKind shader=shader_kind(name.raw);

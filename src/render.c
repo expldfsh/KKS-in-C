@@ -468,7 +468,7 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
     SDL_BindGPUVertexBuffers(pass,0,&vertices,1);
     SDL_BindGPUIndexBuffer(pass,&indices,SDL_GPU_INDEXELEMENTSIZE_32BIT);
     SDL_BindGPUVertexStorageBuffers(pass,0,&m->palette,1);
-    typedef struct {int surface,vi,ii;float depth;} Draw;
+    typedef struct {int surface,vi,ii,queue;float depth;} Draw;
     Draw order[512];
     int count=0,vi=0,ii=0;
     const float *lids=a->eyelids;
@@ -480,9 +480,15 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
             // background for the iris, even where their meshes intersect.
             float z=translucent?draw_depth(a,&s->mesh,forward):
                 s->kind==WHITE?-1.f:s->kind==IRIS?-2.f:0;
+            // A material copy can be deliberately queued before its parent.
+            // Sort within the depth-writing and blended passes separately.
+            int queue=s->render_queue<0?(translucent?3000:2000):s->render_queue;
             int j=count++;
-            while(j && z>order[j-1].depth){order[j]=order[j-1];j--;}
-            order[j]=(Draw){i,vi,ii,z};
+            while(j && (queue<order[j-1].queue ||
+                        (queue==order[j-1].queue && z>order[j-1].depth))){
+                order[j]=order[j-1];j--;
+            }
+            order[j]=(Draw){i,vi,ii,queue,z};
         }
         vi+=s->mesh.nv;ii+=s->mesh.ni;
     }

@@ -71,7 +71,7 @@ typedef struct {
     float detail_strength,shadow_edge,shadow_extend,emission,parallax,occlusion;
     bool coverage,bra_atlas,item_emission,dual_ramp;
     bool hosiery,fabric_decal,edited,copy,lens,hidden,clothes_map,replace,hide_hair,hair_layer;
-    int accessory,category;
+    int accessory,category,render_queue;
 } Surface;
 
 static inline bool face_line(int kind){
