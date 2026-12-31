@@ -477,13 +477,15 @@ float4 shadePixel(float3 normal,float2 uv,float3 bodyLayer,float3 world,float4 t
         // The overlay blit stores straight color and the maximum alpha
         // of the two layers. It does not unpremultiply the iris twice.
         alpha*=max(t.a,max(below,above));
-        float3 paint=lerp(t.rgb,under.rgb,below);
+        // Mode 2 carries coverage-weighted RGB through the mip chain.
+        float3 paint=layers.x>1?t.rgb*(1-below)+under.rgb:lerp(t.rgb,under.rgb,below);
         if(trim.w>0){
             float2 mask=saturate(.5+(q+float2(0,gradient.y))*gradient.z);
             float dye=maskMap.Sample(maskSampler,mask).r;
             albedo=lerp(albedo,secondary.rgb,dye);
         }
-        albedo=lerp(irisColor(paint,albedo),over.rgb,above);
+        float3 iris=irisColor(paint,albedo);
+        albedo=layers.y>1?iris*(1-above)+over.rgb:lerp(iris,over.rgb,above);
         tone=1;
     }else if(kind==5){
         alpha*=t.a;

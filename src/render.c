@@ -202,7 +202,8 @@ static SDL_GPUTransferBuffer *transfer(Render *r,int size,bool download){
     SDL_GPUTransferBufferCreateInfo info={.size=size,.usage=download?SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD:SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD};
     return SDL_CreateGPUTransferBuffer(r->gpu,&info);
 }
-static SDL_GPUTexture *upload_levels(Render *r,SDL_GPUCopyPass *pass,Image img,int levels,bool moments){
+typedef enum { TEX_PLAIN,TEX_MOMENTS,TEX_COVERAGE_RGB } UploadLayout;
+static SDL_GPUTexture *upload_levels(Render *r,SDL_GPUCopyPass *pass,Image img,int levels,UploadLayout layout){
     SDL_GPUTextureFormat fmt=img.format==10?SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM:
         img.format==12?SDL_GPU_TEXTUREFORMAT_BC3_RGBA_UNORM:img.format==25?SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM:
         SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
@@ -223,7 +224,8 @@ static SDL_GPUTexture *upload_levels(Render *r,SDL_GPUCopyPass *pass,Image img,i
     SDL_GPUTransferBuffer *buf=transfer(r,pitch*rows,false);
     void *dst=buf?SDL_MapGPUTransferBuffer(r->gpu,buf,false):NULL;
     if(dst){
-        if(moments)normal_moments(dst,img.pixels,img.size/4);
+        if(layout==TEX_MOMENTS)normal_moments(dst,img.pixels,img.size/4);
+        else if(layout==TEX_COVERAGE_RGB)premultiply_rgba(dst,img.pixels,img.size/4);
         else if(pitch==tight)memcpy(dst,img.pixels,img.size);
         else for(int y=0;y<rows;y++)memcpy((uint8_t*)dst+y*pitch,img.pixels+y*tight,tight);
         SDL_UnmapGPUTransferBuffer(r->gpu,buf);
@@ -235,7 +237,7 @@ static SDL_GPUTexture *upload_levels(Render *r,SDL_GPUCopyPass *pass,Image img,i
     return t;
 }
 static SDL_GPUTexture *upload_image(Render *r,SDL_GPUCopyPass *pass,Image img){
-    return upload_levels(r,pass,img,1,false);
+    return upload_levels(r,pass,img,1,TEX_PLAIN);
 }
 bool render_open(Render *r,SDL_Window *window){
     *r=(Render){0};
@@ -331,8 +333,17 @@ static bool flush_model(Render *r,Model *m,SDL_GPUCommandBuffer *cmd,SDL_GPUCopy
     SDL_ReleaseGPUFence(r->gpu,fence);
     return ok;
 }
-static bool weave_moments(const Surface *s,int slot){
-    return slot==MAP_NORMAL2 && s->shader==SHADER_IBL_ALPHA && s->fx[FX_NORMAL2].format==4;
+static UploadLayout upload_layout(const Surface *s,int slot){
+    if(slot==MAP_NORMAL2 && s->shader==SHADER_IBL_ALPHA && s->fx[FX_NORMAL2].format==4)return TEX_MOMENTS;
+    // The hidden RGB of a PNG can be black, white or arbitrary. Weight the
+    // pigment before filtering, without touching the shared source image.
+    if(s->kind==IRIS && ((slot==MAP_OVER && s->over.format==4) ||
+                        (slot==MAP_UNDER && s->under.format==4)))return TEX_COVERAGE_RGB;
+    return TEX_PLAIN;
+}
+static float overlay_mode(const Surface *s,int slot,const SDL_GPUTexture *image){
+    if(!image)return 0;
+    return upload_layout(s,slot)==TEX_COVERAGE_RGB?2.f:1.f;
 }
 bool render_model(Render *r,Actor *a){
     int nv=0,ni=0,bones=0;
@@ -409,11 +420,11 @@ bool render_model(Render *r,Actor *a){
     for(int i=0;i<m.count && valid;i++){
         Image *img=surface_map(a->surfaces+i/MAP_COUNT,i%MAP_COUNT);
         if(!img->pixels)continue;
-        bool moments=weave_moments(a->surfaces+i/MAP_COUNT,i%MAP_COUNT);
+        UploadLayout layout=upload_layout(a->surfaces+i/MAP_COUNT,i%MAP_COUNT);
         // Only share an upload when the other binding uses the same layout.
         if(img->ref && img->ref->users>1)for(int j=0;j<i;j++){
             if(surface_map(a->surfaces+j/MAP_COUNT,j%MAP_COUNT)->ref==img->ref &&
-               weave_moments(a->surfaces+j/MAP_COUNT,j%MAP_COUNT)==moments){
+               upload_layout(a->surfaces+j/MAP_COUNT,j%MAP_COUNT)==layout){
                 m.images[i]=m.images[j];break;
             }
         }
@@ -433,7 +444,7 @@ bool render_model(Render *r,Actor *a){
                 pass=SDL_BeginGPUCopyPass(cmd);
             }
             pending+=img->size;
-            m.images[i]=upload_levels(r,pass,*img,levels,moments);
+            m.images[i]=upload_levels(r,pass,*img,levels,layout);
             if(m.images[i]){
                 m.owned[m.unique++]=m.images[i];
                 if(levels>1){
@@ -603,13 +614,14 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
             .secondary=v4(s->colors[1],images[0]!=NULL),
             .trim=v4(s->colors[2],images[1]?(s->kind==BODY && (a->partial&1)?2.f:1.f):0),
             .camera=v4(eye,cam.light),
-            .layers={(float)(images[2]!=NULL),s->replace?-1.f:(float)(images[3]!=NULL),(float)s->lens,0},
+            .layers={overlay_mode(s,MAP_UNDER,images[MAP_UNDER]),
+                     s->replace?-1.f:overlay_mode(s,MAP_OVER,images[MAP_OVER]),(float)s->lens,0},
             .texST=s->uv,
             .maskST=s->mask_uv,
             .properties={s->cutoff,s->opacity,s->gloss,s->rim},
             .style={(float)s->shader,s->metallic,s->normal_scale,(float)s->edited},
             .channels={images[MAP_NORMAL]?(float)s->encoding[0]:0,
-                images[MAP_NORMAL2]?(weave_moments(s,MAP_NORMAL2)?4.f:(float)s->encoding[1]):0,
+                images[MAP_NORMAL2]?(upload_layout(s,MAP_NORMAL2)==TEX_MOMENTS?4.f:(float)s->encoding[1]):0,
                 images[MAP_DETAIL]?(s->shader==SHADER_IBL_ALPHA?1:s->detail_strength):0,images[MAP_RAMP]?1.f+s->shadow_edge:0},
             .normalST=s->fx_uv[0],
             .normal2ST=s->fx_uv[1],

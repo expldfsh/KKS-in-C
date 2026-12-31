@@ -408,6 +408,11 @@ static void shared_maps(void){
     normal_moments(packed,input,3);
     const uint8_t expected[]={0,0,255,128,0,255,255,127,255,128,0,0};
     assert(!memcmp(packed,expected,sizeof(packed)));
+    // A transparent white neighbour must contribute no RGB to an eye mip.
+    const uint8_t eye[]={255,255,255,0,213,9,0,128,7,129,3,255};
+    const uint8_t weighted[]={0,0,0,0,107,5,0,128,7,129,3,255};
+    premultiply_rgba(packed,eye,3);
+    assert(!memcmp(packed,weighted,sizeof(packed)));
     uint32_t pixels[]={0xff112233,0xff778899};
     size_t n=0;
     void *png=tdefl_write_image_to_png_file_in_memory(pixels,2,1,4,&n);
