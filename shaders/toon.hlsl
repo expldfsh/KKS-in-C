@@ -489,8 +489,13 @@ struct Shaded {
 Shaded main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOORD1,
             float3 bind:TEXCOORD2,float3 world:TEXCOORD3,float4 tangent:TEXCOORD4,
             bool front:SV_IsFrontFace){
-    if((style.x==3 || color.w==6 || color.w==5) && !front)discard;
     Shaded o;
+    if(color.w<0){
+        if(!front)discard;
+        o.color=o.guide=0;
+        return o;
+    }
+    if((style.x==3 || color.w==6 || color.w==5) && !front)discard;
     o.color=shadePixel(normal,uv,bind,world,tangent);
     // Opaque texels of cutout/blended clothing occlude the character
     // and other layers. Submit the remaining coverage back-to-front.

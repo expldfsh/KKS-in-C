@@ -138,6 +138,10 @@ static bool pipeline(Render *r){
     };
     if(vs && ps)r->pipeline=SDL_CreateGPUGraphicsPipeline(r->gpu,&info);
     if(r->pipeline){
+        // IBL cloth has a front-facing depth pass immediately before
+        // the blended draw. Neither radiance nor the guide may be touched.
+        color[0].blend_state.enable_color_write_mask=color[1].blend_state.enable_color_write_mask=true;
+        r->cloth_depth=SDL_CreateGPUGraphicsPipeline(r->gpu,&info);
         info.depth_stencil_state.enable_depth_write=false;
         color[0].blend_state=color[1].blend_state=(SDL_GPUColorTargetBlendState){
             .enable_blend=true,
@@ -157,7 +161,7 @@ static bool pipeline(Render *r){
     SDL_GPUColorTargetDescription bright={.format=SCENE_FORMAT};
     r->bloom=quad_pipeline(r,&bright,GLOW_PASS);
     r->finish=quad_pipeline(r,color,FINISH_PASS);
-    return r->pipeline && r->translucent && r->composite && r->finish && r->bloom;
+    return r->pipeline && r->cloth_depth && r->translucent && r->composite && r->finish && r->bloom;
 }
 static SDL_GPUTexture *texture(Render *r,int w,int h,SDL_GPUTextureFormat fmt,SDL_GPUTextureUsageFlags usage){
     SDL_GPUTextureCreateInfo info={.type=SDL_GPU_TEXTURETYPE_2D,.format=fmt,.usage=usage,
@@ -259,6 +263,7 @@ void render_close(Render *r){
     if(r->panel)SDL_ReleaseGPUTexture(r->gpu,r->panel);
     if(r->white)SDL_ReleaseGPUTexture(r->gpu,r->white);
     if(r->sampler)SDL_ReleaseGPUSampler(r->gpu,r->sampler);
+    if(r->cloth_depth)SDL_ReleaseGPUGraphicsPipeline(r->gpu,r->cloth_depth);
     if(r->translucent)SDL_ReleaseGPUGraphicsPipeline(r->gpu,r->translucent);
     if(r->pipeline)SDL_ReleaseGPUGraphicsPipeline(r->gpu,r->pipeline);
     if(r->window)SDL_ReleaseWindowFromGPUDevice(r->gpu,r->window);
@@ -442,7 +447,7 @@ static float draw_depth(const Actor *a,const Mesh *mesh,V3 forward){
 }
 static bool split_alpha(const Surface *s){
     return !s->copy && !s->fabric_decal && !s->lens && s->kind!=EYESHADE && s->opacity==1 &&
-        (s->shader==SHADER_ALPHA || s->shader==SHADER_IBL_ALPHA);
+        s->shader==SHADER_ALPHA;
 }
 static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,const Actor *a,Camera cam,bool translucent){
     Model *m=&r->model;
@@ -478,13 +483,12 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
         int i=order[j].surface;
         const Surface *s=a->surfaces+i;
         SDL_GPUTexture **images=m->images+MAP_COUNT*i;
-        // A fully opaque white can use the read-only depth pipeline.
-        // Keep the existing depth test against hair and occluding clothing.
+        // Eye layers test against the face but do not write depth.
         SDL_GPUGraphicsPipeline *next=translucent || s->kind==WHITE || s->kind==IRIS?r->translucent:r->pipeline;
-        if(active!=next){
-            SDL_BindGPUGraphicsPipeline(pass,next);
-            active=next;
-        }
+        bool prepass=translucent && s->shader==SHADER_IBL_ALPHA;
+        SDL_GPUGraphicsPipeline *first=prepass?r->cloth_depth:next;
+        if(active!=first)SDL_BindGPUGraphicsPipeline(pass,first);
+        active=next;
         SDL_GPUTextureSamplerBinding maps[MAP_COUNT+1];
         for(int j=0;j<MAP_COUNT;j++)maps[j]=(SDL_GPUTextureSamplerBinding){images[j]?images[j]:r->white,r->sampler};
         maps[MAP_COUNT]=(SDL_GPUTextureSamplerBinding){m->ramp?m->ramp:r->white,r->bilinear};
@@ -522,6 +526,13 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
             {(float)(s->coverage && images[MAP_UNDER]),(float)s->bra_atlas,(float)(a->partial&1),s->item_emission?(images[MAP_DETAIL]?2.f:1.f):0},
             {s->dual_ramp?(images[MAP_DETAIL]?2.f:1.f):0,s->shadow_extend,a->light.shadow_depth,
                 (float)(s->dual_ramp && images[MAP_CAP_MASK]!=NULL)}};
+        if(prepass){
+            // Depth only. Skip every texture lookup and lighting operation.
+            SDL_PushGPUFragmentUniformData(cmd,0,&(V4){0,0,0,-1},sizeof(V4));
+            SDL_DrawGPUIndexedPrimitives(pass,s->mesh.ni,1,order[j].ii,order[j].vi,0);
+            SDL_BindGPUGraphicsPipeline(pass,next);
+            SDL_BindGPUFragmentSamplers(pass,0,maps,SDL_arraysize(maps));
+        }
         SDL_PushGPUFragmentUniformData(cmd,0,settings,sizeof(settings));
         SDL_DrawGPUIndexedPrimitives(pass,s->mesh.ni,1,order[j].ii,order[j].vi,0);
     }
