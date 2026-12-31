@@ -259,6 +259,8 @@ static void menu_test(Viewer *v){
         menu_choose(v,CLIP+39);
         assert(v->menu.page==STANDS && v->motion.current==39 && v->menu.rows[39].on);
         assert(frame(v,1.f/60));
+        assert(!v->motion.cut && v->motion.time==0);
+        assert(fabsf(position(a,v->motion.limbs[0].end).y-position(a,v->motion.limbs[0].top).y)>.05f);
         int scroll=v->menu.scroll;
         click_ui(v,SDL_BUTTON_RIGHT,50,60);
         assert(!v->menu.page);
@@ -266,8 +268,8 @@ static void menu_test(Viewer *v){
         assert(v->menu.page==STANDS && v->menu.scroll==scroll);
         back_page(v);menu_choose(v,CLIP+DEFAULT_POSE);
         assert(v->menu.page==MOTIONS && v->motion.current==DEFAULT_POSE && v->menu.rows[0].on);
-        for(int n=0;n<10;n++)assert(frame(v,.1f));
-        assert(!v->motion.transition);
+        assert(frame(v,1.f/60));
+        assert(!v->motion.cut && v->motion.time==0);
         for(int j=0;j<2;j++){
             Limb arm=v->motion.limbs[j];
             V3 span=sub(position(a,arm.end),position(a,arm.top));

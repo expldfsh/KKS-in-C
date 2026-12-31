@@ -300,7 +300,7 @@ static void particle_test(void){
         assert(len(sub(position(&a,1),v(.08f*sign,-.05f,0)))<1e-5f);
     }
 }
-// Use the same transition and playback path as the viewer. Report rapid
+// Use the same pose selection and playback path as the viewer. Report rapid
 // direction changes separately from distance: long hair can legitimately
 // travel a long way without flickering. No card or bone names in the log.
 static int motion_trace(const char *root,const char *path,int slot){

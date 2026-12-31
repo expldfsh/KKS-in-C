@@ -672,27 +672,18 @@ static float blink_rate(const Actor *a,Motion *m,float dt){
     if(!b->remaining)b->stage=START;
     return 1-fraction;
 }
-static void tick(Actor *a,Motion *m,const Clip *clip,const Clip *prior,float dt) {
+static void tick(Actor *a,Motion *m,const Clip *clip,float dt) {
+    if(m->cut){
+        // A menu selection teleports every anchor. Start secondary motion
+        // on the new pose so the jump cannot become a velocity or sweep.
+        reset_dynamics(a);
+        m->step=0;
+        m->cut=false;
+        dt=0;
+    }
     dt=clampf(dt,0,.1f);
     m->time+=dt;
-    if(m->transition>0){
-        m->previous_time+=dt;
-        sample(a,prior,m->previous_time);
-        for(int i=0;i<a->base;i++)a->bones[i].previous=a->bones[i].pose;
-    }
-    // A null clip restores the customized rest pose before secondary motion.
     sample(a,clip,m->time);
-    if(m->transition>0){
-        m->transition=fmaxf(0,m->transition-dt/.75f);
-        float x=m->transition*m->transition*(3-2*m->transition);
-        for(int i=0;i<a->base;i++){
-            Bone *b=a->bones+i;
-            b->pose.t=lerp(b->pose.t,b->previous.t,x);
-            b->pose.s=lerp(b->pose.s,b->previous.s,x);
-            b->pose.r=slerp(b->pose.r,b->previous.r,x);
-        }
-        world_pose(a);
-    }
     float rate=blink_rate(a,m,dt);
     a->brow=1-face_open(1-a->rest_brow,a->independent_brow?1:rate);
     world_pose(a);
@@ -705,16 +696,14 @@ static void tick(Actor *a,Motion *m,const Clip *clip,const Clip *prior,float dt)
 }
 void motion_update(Actor *a,Motion *m,const Clip *clip,float dt){
     if(clip && m->current==DEFAULT_POSE)m->current=0;
-    tick(a,m,clip,NULL,dt);
+    tick(a,m,clip,dt);
 }
 void choose_clip(Motion *m,int next){
     if((unsigned)next>DEFAULT_POSE || m->current==next)return;
-    m->previous_time=m->time;
-    m->prior=m->current;
-    m->transition=1.f;
+    m->cut=true;
     m->current=next;
     m->time=0;
 }
 void play(Actor *a,Motion *m,const Clip clips[NATIVE_CLIPS],float dt){
-    tick(a,m,display_clip(clips,m->current),display_clip(clips,m->prior),dt);
+    tick(a,m,display_clip(clips,m->current),dt);
 }

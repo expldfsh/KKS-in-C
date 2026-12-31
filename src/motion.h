@@ -13,10 +13,10 @@ enum { EYES_MOTION,EYES_HALF,EYES_CLOSED,EYES_LEFT,EYES_RIGHT,EYES_COUNT };
 typedef struct {
     Limb limbs[4];
     int hips,chest;
-    bool blink,physics;
+    bool blink,physics,cut;
     Blink lids;
-    float time,step,transition,previous_time;
-    int current,prior,eyes;
+    float time,step;
+    int current,eyes;
 } Motion;
 
 Motion motion_start(Actor *a);

@@ -70,11 +70,15 @@ static int load_test(const char *root,const char *path,int cycles){
     }
     puts("default T-pose, horizontal wrists stable OK");
     choose_clip(&motion,1);
-    assert(motion.transition==1 && motion.prior==DEFAULT_POSE);
+    play(&active->actor,&motion,active->clips,.05f);
+    assert(!motion.cut && motion.time==0 && motion.step==0);
+    assert(len(sub(initial,position(&active->actor,motion.limbs[0].end)))>.1f);
     for(int i=0;i<20;i++)play(&active->actor,&motion,active->clips,.05f);
-    assert(motion.current==1 && motion.transition==0 && fabsf(motion.time-1)<1e-5f);
+    assert(motion.current==1 && fabsf(motion.time-1)<1e-5f);
+    choose_clip(&motion,1);
+    assert(!motion.cut && motion.time>.99f);
     choose_clip(&motion,DEFAULT_POSE);
-    for(int i=0;i<20;i++)play(&active->actor,&motion,active->clips,.05f);
+    play(&active->actor,&motion,active->clips,0);
     assert(len(sub(initial,position(&active->actor,motion.limbs[0].end)))<.0001f);
     for(int n=0;n<cycles;n++){
         assert(request(&l,root,path,1,NULL));

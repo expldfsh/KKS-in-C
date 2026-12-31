@@ -26,7 +26,7 @@ enum { TARGET_X=1, TARGET_Y=2, TARGET_Z=4, TARGET_ROTATION=8, TARGET_SCALE=16 };
 typedef struct {
     char name[128];
     int parent;
-    TRS rest,pose,adjust,shape,previous;
+    TRS rest,pose,adjust,shape;
     float length;
     int children;
     Particle particle;
