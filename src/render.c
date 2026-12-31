@@ -107,6 +107,9 @@ static SDL_GPUGraphicsPipeline *quad_pipeline(Render *r,SDL_GPUColorTargetDescri
     if(ps)SDL_ReleaseGPUShader(r->gpu,ps);
     return p;
 }
+// The character camera composites into a half-float surface before the
+// display transform. Only the final pass and UI target the swapchain.
+#define SCENE_FORMAT SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT
 static bool pipeline(Render *r){
     SDL_GPUShader *vs=shader(r,true),*ps=shader(r,false);
     SDL_GPUVertexBufferDescription layout={.pitch=sizeof(Vertex)};
@@ -122,7 +125,7 @@ static bool pipeline(Render *r){
         {8,0,SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,offsetof(Vertex,brow)},
         {9,0,SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,offsetof(Vertex,brow_normal)}
     };
-    SDL_GPUColorTargetDescription color[]={{.format=r->format},{.format=SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT}};
+    SDL_GPUColorTargetDescription color[]={{.format=SCENE_FORMAT},{.format=SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT}};
     SDL_GPUGraphicsPipelineCreateInfo info={
         .vertex_shader=vs,.fragment_shader=ps,
         .vertex_input_state={&layout,1,attrs,SDL_arraysize(attrs)},
@@ -148,9 +151,11 @@ static bool pipeline(Render *r){
     }
     if(vs)SDL_ReleaseGPUShader(r->gpu,vs);
     if(ps)SDL_ReleaseGPUShader(r->gpu,ps);
+    color[0].format=r->format;
     r->composite=quad_pipeline(r,color,PANEL_PASS);
     color[0].blend_state=(SDL_GPUColorTargetBlendState){0};
-    r->bloom=quad_pipeline(r,color,GLOW_PASS);
+    SDL_GPUColorTargetDescription bright={.format=SCENE_FORMAT};
+    r->bloom=quad_pipeline(r,&bright,GLOW_PASS);
     r->finish=quad_pipeline(r,color,FINISH_PASS);
     return r->pipeline && r->translucent && r->composite && r->finish && r->bloom;
 }
@@ -528,14 +533,14 @@ static bool scene_targets(Render *r){
         .width=r->w,.height=r->h,.layer_count_or_depth=1,.num_levels=1,.sample_count=r->samples};
     r->depth=SDL_CreateGPUTexture(r->gpu,&info);
     SDL_GPUTextureUsageFlags usage=SDL_GPU_TEXTUREUSAGE_SAMPLER|SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
-    r->scene=texture(r,r->w,r->h,r->format,usage);
+    r->scene=texture(r,r->w,r->h,SCENE_FORMAT,usage);
     SDL_GPUTextureCreateInfo guide=info;
     guide.format=SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;guide.usage=usage;
     guide.sample_count=SDL_GPU_SAMPLECOUNT_1;
     guide.num_levels=SDL_min(r->w,r->h)>=8?4:1;
     r->guide=SDL_CreateGPUTexture(r->gpu,&guide);
     if(r->samples){
-        info.usage=SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;info.format=r->format;
+        info.usage=SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;info.format=SCENE_FORMAT;
         r->msaa=SDL_CreateGPUTexture(r->gpu,&info);
         info.format=SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
         r->guide_ms=SDL_CreateGPUTexture(r->gpu,&info);
@@ -564,8 +569,8 @@ static void glow_pass(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPUTexture *in,SDL
 static bool bloom_scene(Render *r,SDL_GPUCommandBuffer *cmd){
     if(r->w<4 || r->h<4)return false;
     SDL_GPUTextureUsageFlags usage=SDL_GPU_TEXTUREUSAGE_SAMPLER|SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
-    if(!r->half)r->half=texture(r,r->w/2,r->h/2,r->format,usage);
-    for(int i=0;i<2;i++)if(!r->glow[i])r->glow[i]=texture(r,r->w/4,r->h/4,r->format,usage);
+    if(!r->half)r->half=texture(r,r->w/2,r->h/2,SCENE_FORMAT,usage);
+    for(int i=0;i<2;i++)if(!r->glow[i])r->glow[i]=texture(r,r->w/4,r->h/4,SCENE_FORMAT,usage);
     if(!r->half || !r->glow[0] || !r->glow[1])return false;
     glow_pass(r,cmd,r->scene,r->half,(V4){.5f/r->w,.5f/r->h,1,0});
     glow_pass(r,cmd,r->half,r->glow[0],(V4){.5f/(r->w/2),.5f/(r->h/2),1,.6f});

@@ -171,7 +171,7 @@ float4 iblSurface(float3 n,float4 tangent,float3 world,float2 uv,float4 base,flo
     float edge=finish.x>0?pow(1-saturate(dot(n,eye)),10*finish.x):1;
     lit+=5*properties.w*secondary.rgb*ambient*edge;
     lit*=camera.w;
-    return float4(saturate(lit),alpha);
+    return float4(clamp(lit,0,65504),alpha);
 }
 // The native shadow hue has unit value and half the saturation of
 // the tinted surface. Overlay it on the scene's ambient shadow color.
@@ -255,7 +255,7 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
         float3 lit=albedo+knitLight.rgb*knitLight.w*pow(nl,knitScale.w);
         lit+=knitRim.rgb*knitRim.w*pow(edge,finish.x);
         if(cap.x>0)lit=matcapLight(lit,geom,normalTex,tangent,world,uv);
-        return float4(saturate(lit*camera.w),alpha);
+        return float4(clamp(lit*camera.w,0,65504),alpha);
     }
     if(style.x==3){
         float4 overlay=overMap.Sample(overSampler,uv);
@@ -446,7 +446,7 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
     float emission=finish.w;
     if(layerFlags.w>0)emission=3*emission*emission*detail.r*(1-detail.g);
     lit+=albedo*emission;
-    return float4(saturate(lit),alpha);
+    return float4(clamp(lit,0,65504),alpha);
 }
 
 struct Shaded {

@@ -75,8 +75,9 @@ float4 main(float4 position:SV_Position,float2 uv:TEXCOORD0):SV_Target {
         // are composited later and retain the user's exact RGB values.
         float3 rgb=c.rgb/c.a;
         float3 spill=depthOrigin.z*glow.SampleLevel(glowSampler,uv,0).rgb;
-        // Use the camera's screen blend on this LDR target. Adding the
-        // HDR spill directly would clip all three channels on pale skin.
+        // Screen blend operates on bounded display values only.
+        rgb=saturate(rgb);
+        spill=saturate(spill);
         rgb+=spill*(1-rgb);
         c.rgb=(depthOrigin.y>1?grade(rgb,depthOrigin.y):saturate(rgb))*c.a;
     }
