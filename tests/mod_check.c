@@ -109,6 +109,12 @@ int main(int argc,char **argv) {
     Part part;
     assert(csv_match((Bytes){(void*)csv,sizeof(csv)-1},101,7,&part) && !strcmp(part.name,"test"));
     assert(!csv_match((Bytes){(void*)csv,sizeof(csv)-1},102,7,&part));
+    const char padded[]="108 \n0\nx\nID,MainAB,MainData\n4 ,cloth.unity3d,trim\n5,bad/../a,part\n";
+    Bytes list={(void*)padded,sizeof(padded)-1};
+    assert(csv_lookup(list,108,4,&part)==LIST_FOUND && !strcmp(part.name,"trim"));
+    assert(csv_lookup(list,108,6,&part)==LIST_NO_ID);
+    assert(csv_lookup(list,128,4,&part)==LIST_OTHER);
+    assert(csv_lookup(list,108,5,&part)==LIST_INVALID);
     const char head[]="100\n1\nmanifest\nID,MainAB,MainData,ShapeAnime\n4,heads/a.unity3d,face_30,profile_02\n";
     assert(csv_match((Bytes){(void*)head,sizeof(head)-1},100,4,&part));
     assert(!strcmp(part.shape_anime,"profile_02") && !strcmp(part.name,"face_30"));

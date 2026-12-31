@@ -66,28 +66,33 @@ static int row(char **src,char **columns,int capacity) {
 static int numeric(const char *s) {
     char *end=NULL;
     long n=strtol(s,&end,10);
-    if(end==s || *end || n<0 || n>=INT32_MAX)return -1;
+    if(end==s || n<0 || n>=INT32_MAX)return -1;
+    while(*end==' ' || *end=='\t')end++;
+    if(*end)return -1;
     return (int)n;
 }
 static const char *cell(char **head,char **data,int n,const char *name) {
     for(int i=0;i<n;i++)if(!SDL_strcasecmp(head[i],name))return data[i];
     return "";
 }
-bool csv_match(Bytes csv,int cat,int id,Part *out) {
-    if(!csv.p || !csv.n || csv.n>8*1024*1024)return false;
+ListResult csv_lookup(Bytes csv,int cat,int id,Part *out) {
+    if(!csv.p || !csv.n || csv.n>8*1024*1024)return LIST_INVALID;
     char *text=malloc(csv.n+1);
-    if(!text)return false;
+    if(!text)return LIST_INVALID;
     memcpy(text,csv.p,csv.n);text[csv.n]=0;
     char *cur=text,*keys[256],*data[256];
     if(csv.n>=3 && !memcmp(cur,"\xef\xbb\xbf",3))cur+=3;
-    bool ok=false;
+    ListResult result=LIST_OTHER;
     if(row(&cur,data,256)<1 || numeric(data[0])!=cat)goto done;
+    result=LIST_INVALID;
     if(row(&cur,data,256)<1 || row(&cur,data,256)<1)goto done;
     int header=row(&cur,keys,256),n;
-    if(header<2)goto done;
+    if(header<2 || !*cell(keys,keys,header,"ID"))goto done;
+    result=LIST_NO_ID;
     while((n=row(&cur,data,256))>0){
         if(n>header)n=header;
         if(numeric(cell(keys,data,n,"ID"))!=id)continue;
+        result=LIST_INVALID;
         Part p={.category=cat,.id=id};
         const char *ab=cell(keys,data,n,"MainAB"),*name=cell(keys,data,n,"MainData");
         if(cat==423){
@@ -131,11 +136,15 @@ bool csv_match(Bytes csv,int cat,int id,Part *out) {
         if(strlen(mask_ab)>=sizeof(p.mask_ab) || strlen(cell(keys,data,n,"MainTexAB"))>=sizeof(p.tex_ab))break;
         strcpy(p.mask_ab,mask_ab);
         SDL_strlcpy(p.parent,cell(keys,data,n,"Parent"),sizeof(p.parent));
-        *out=p;ok=true;
+        *out=p;result=LIST_FOUND;
         break;
     }
+    if(n<0)result=LIST_INVALID;
 done:
-    free(text);return ok;
+    free(text);return result;
+}
+bool csv_match(Bytes csv,int cat,int id,Part *out){
+    return csv_lookup(csv,cat,id,out)==LIST_FOUND;
 }
 // An explicit pair of zero tokens in a matched optional map row means
 // no texture. Empty fields on an unresolved package are still errors.
@@ -195,7 +204,7 @@ bool mount_part(Mounted *m,const ModIndex *index,const Reference *ref){
     m->issue="包损坏或不可读";
     if(!archive_open(&m->archive,p->path))return false;
     mz_zip_archive *zip=&m->archive.zip;
-    bool found=false;
+    ListResult result=LIST_OTHER;
     for(unsigned i=0;i<mz_zip_reader_get_num_files(zip);i++){
         char name[1024];
         unsigned length=mz_zip_reader_get_filename(zip,i,name,sizeof(name));
@@ -203,12 +212,18 @@ bool mount_part(Mounted *m,const ModIndex *index,const Reference *ref){
            SDL_strcasecmp(name+length-5,".csv"))continue;
         void *temp=NULL;
         Bytes csv=archive_read(&m->archive,i,8u<<20,&temp);
-        found=csv_match(csv,ref->cat,ref->slot,&m->part);
+        ListResult row=csv_lookup(csv,ref->cat,ref->slot,&m->part);
         mz_free(temp);
-        if(found)break;
+        if(row>result)result=row;
+        if(result==LIST_FOUND)break;
+    }
+    if(result!=LIST_FOUND){
+        m->issue=result==LIST_INVALID?"包内列表无法解析":
+            result==LIST_NO_ID?"已装版本不含此编号":"包内无此类别列表";
+        return false;
     }
     m->issue="未匹配列表行";
-    if(!found || empty_face_map(&m->part))return false;
+    if(empty_face_map(&m->part))return false;
     m->issue="包内无此资源";
     char path[256];
     snprintf(path,sizeof(path),"abdata/%s",m->part.ab);

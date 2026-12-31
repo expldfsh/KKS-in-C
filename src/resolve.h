@@ -12,6 +12,8 @@ typedef struct {
 } Redirects;
 bool redirects_read(Redirects *r,Value info);
 const Reference *redirect(const Redirects *r,int cat,int id,int outfit,int accessory);
+typedef enum { LIST_OTHER, LIST_NO_ID, LIST_INVALID, LIST_FOUND } ListResult;
+ListResult csv_lookup(Bytes csv,int cat,int id,Part *out);
 bool csv_match(Bytes csv,int cat,int id,Part *out);
 bool empty_face_map(const Part *p);
 typedef struct {
