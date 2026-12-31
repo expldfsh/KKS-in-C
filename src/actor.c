@@ -312,6 +312,36 @@ static void material(Build *ctx,Unity *u,Surface *s,Unity *owner,Object *mat,Val
     }
     ctx->a->texture_bytes+=s->tex.size+s->mask.size;
 }
+// Hair colors come from ChaFileHair. Shadow and detail parameters
+// belong to the material and may be superseded by a saved override.
+static void hair_defaults(Surface *s,Unity *owner,Object *mat){
+    Field props=field(fields(owner,mat),"m_SavedProperties");
+    Array colors=array(field(props,"m_Colors"));
+    while(colors.n){
+        Field pair=next_field(&colors);
+        V4 tint;
+        if(eq(string(field(pair,"first")),"_ShadowColor") &&
+           load_raw(field(pair,"second"),&tint,sizeof(tint)) && len(xyz(tint))<16)
+            s->shadow=v4(xyz(tint),1);
+    }
+    Array values=array(field(props,"m_Floats"));
+    while(values.n){
+        Field pair=next_field(&values);
+        if(eq(string(field(pair,"first")),"_ShadowExtend"))
+            s->shadow_extend=clampf(real(field(pair,"second")),0,1);
+    }
+}
+static void hair_maps(Build *ctx,Unity *u,Surface *s,Unity *owner,Object *mat){
+    size_t limit=ctx->a->texture_limit*7/8;
+    for(int i=FX_DETAIL;i<=FX_RAMP;i++){
+        if(s->requested[i].n || ctx->a->texture_bytes>=limit)continue;
+        Image map={0};
+        linked_map(ctx,u,owner,mat,&map,i==FX_DETAIL?"_DetailMask":"_AnotherRamp");
+        if(map.size>limit-ctx->a->texture_bytes){free(map.pixels);continue;}
+        s->fx[i]=map;
+        ctx->a->texture_bytes+=map.size;
+    }
+}
 // Teeth and tongue get their own material tints, independent of skin.
 static void mouth_colors(Surface *s,Unity *owner,Object *mat){
     if(!mat)return;
@@ -417,7 +447,9 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
             }
         }
     }
+    if(mat && (style==HAIR || s->shader==SHADER_HAIR))hair_defaults(s,owner,mat);
     bool show=editor_apply(active_editor,a,s,material_name,type,slot);
+    if(mat && show && (style==HAIR || s->shader==SHADER_HAIR))hair_maps(ctx,u,s,owner,mat);
     // Body-fitted accessory decals can use an opaque displacement shader
     // on a copy of a complete stocking mesh. Without tessellation, only
     // the painted islands belong on top of the base garment.

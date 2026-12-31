@@ -184,6 +184,18 @@ float3 ambientShadow(float3 tinted){
 float sceneLight(float light){
     return sceneRamp.SampleLevel(sceneSampler,float2(light,.5),0).r;
 }
+// hair_main_sun uses the lower of the diffuse and view ramps.
+// Detail G extends the shadow and excludes the same area from the light.
+float3 strandTone(float3 albedo,float nl,float nv,float detail){
+    float extend=rampControl.y;
+    float diffuse=saturate(nl);
+    float clear=1-detail;
+    float masked=diffuse*max(max(.0001,clear*clear),1-extend)*(1-.5*detail);
+    float light=sceneLight(lerp(diffuse,masked,extend));
+    if(channels.w>0)light=min(light,rampMap.SampleLevel(sceneSampler,nv.xx,0).r);
+    float3 shadow=shadowTint.a>0?shadowTint.rgb:ambientShadow(albedo);
+    return lerp(shadow,1,saturate(light)*clear);
+}
 // main_opaque uses the scene ramp for diffuse light and AnotherRamp
 // for the half vector. The line/detail selector is not an emissive mask.
 float3 clothTone(float3 albedo,float light,float nh,float2 uv,float2 detail){
@@ -321,7 +333,7 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
             if(!blendAlpha && !opaque)clip(t.a-properties.x);
             albedo*=t.rgb;
         }
-        tone=lerp(float3(.66,.59,.78),1,smoothstep(-.05,.22,light));
+        tone=strandTone(albedo,light,dot(n,eye),detail.g);
         float3 axis=normalize(eye+float3(-.18,.62,0));
         float band=pow(saturate(1-abs(dot(n,float3(0,1,0))-axis.y)),14);
         float gloss=band*smoothstep(.2,.9,facing)*smoothstep(.05,.75,light);
@@ -376,7 +388,7 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
         if(secondary.w>0)albedo=lerp(secondary.rgb,albedo,t.r);
         tone=1;
     }
-    if(channels.w>0 && !rampControl.x){
+    if(channels.w>0 && !rampControl.x && !strand){
         float2 rampUV=float2(saturate(.5*light+2-channels.w),.5);
         float3 ramp=rampMap.Sample(rampSampler,rampUV*rampST.xy+rampST.zw).rgb;
         tone=lerp(float3(.62,.55,.72),1,ramp);
@@ -391,12 +403,12 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
     // The face shader has a material shadow color. Its white setting is
     // neutral, including on painted eyelids. Do not multiply a second
     // default pink shadow into it, or discard an explicit ramp.
-    if(shadowTint.a>0 && !channels.w && !shade1.a && !shade2.a)tone=1;
-    if(shadowTint.a>0)tone*=lerp(shadowTint.rgb,1,facePaint(kind)?sceneLight(light):shade);
+    if(!strand && shadowTint.a>0 && !channels.w && !shade1.a && !shade2.a)tone=1;
+    if(!strand && shadowTint.a>0)tone*=lerp(shadowTint.rgb,1,facePaint(kind)?sceneLight(light):shade);
     if(rampControl.x>0)tone=clothTone(albedo,light,dot(n,normalize(key+eye)),uv,detail.rg);
     // Detail red selects highlights. In skin atlases it marks the bridge of
     // the nose and cheek glints, not a dye or a dark decal.
-    float glint=layerFlags.w>0 || rampControl.x>0?0:saturate(detail.r*channels.z);
+    float glint=strand || layerFlags.w>0 || rampControl.x>0?0:saturate(detail.r*channels.z);
     if(kind!=6)albedo=lerp(albedo,over.rgb,saturate(layers.y)*over.a);
     if(kind==6){
         if(upperTint.a>0){

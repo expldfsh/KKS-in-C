@@ -612,6 +612,7 @@ int main(int argc, char **argv) {
     V3 safe=limit_swing(anchor,crossing,ZERO,v(0,1,0),.08f);
     assert(fabsf(safe.x-.08f)<1e-5f && safe.y==anchor.y);
     assert(len(sub(limit_swing(crossing,crossing,ZERO,v(0,1,0),.08f),crossing))<1e-6f);
+    assert(shader_kind((Bytes){(const uint8_t*)"Koikano/hair_main_sun_front",27})==SHADER_HAIR);
     assert(shader_kind((Bytes){(const uint8_t*)"xukmi/HairFrontPlus",19})==SHADER_HAIR);
     assert(shader_kind((Bytes){(const uint8_t*)"KKUTSalpha",10})==SHADER_ALPHA);
     assert(shader_kind((Bytes){(const uint8_t*)"xukmi/MainOpaquePlus",20})==SHADER_OPAQUE);

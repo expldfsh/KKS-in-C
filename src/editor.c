@@ -116,7 +116,8 @@ ShaderKind shader_kind(Bytes name){
     if(eq(name,"Shader Forge/main_item_emission") || eq(name,"Shader Forge/main_opaque") || eq(name,"Shader Forge/main_opaque2") ||
        eq(name,"xukmi/MainOpaquePlus") || eq(name,"xukmi/MainOpaquePlusTess") ||
        eq(name,"Koikano/main_clothes_opaque") || eq(name,"IBL_Shader"))return SHADER_OPAQUE;
-    if(eq(name,"Shader Forge/main_hair_front") || eq(name,"Shader Forge/main_hair") ||
+    if(eq(name,"Koikano/hair_main_sun") || eq(name,"Koikano/hair_main_sun_front") ||
+       eq(name,"Shader Forge/main_hair_front") || eq(name,"Shader Forge/main_hair") ||
        eq(name,"xukmi/HairFrontPlus") || eq(name,"xukmi/HairFrontPlusReflect") ||
        eq(name,"xukmi/HairPlus"))return SHADER_HAIR;
     if(eq(name,"Koikano/main_eyew") || eq(name,"xukmi/EyeWPlus"))return SHADER_BASE;
