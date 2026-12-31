@@ -19,7 +19,15 @@ float3 grade(float3 rgb,float size){
     float2 stride=float2(1/size,0);
     float3 a=colorStrip.SampleLevel(colorSampler,uv+z*stride,0).rgb;
     float3 b=colorStrip.SampleLevel(colorSampler,uv+min(z+1,size-1)*stride,0).rgb;
-    return lerp(a,b,p.b-z);
+    float3 mapped=lerp(a,b,p.b-z);
+    // In the stock studio strip several successive shadow stops all
+    // map to pure black. Keep at least the incident linear-light value
+    // in that toe, adding the missing range in the source hue. This
+    // leaves black ink black and the rest of the grade intact.
+    float peak=max(rgb.r,max(rgb.g,rgb.b));
+    float low=peak<=.04045?peak/12.92:pow((peak+.055)/1.055,2.4);
+    float value=max(mapped.r,max(mapped.g,mapped.b));
+    return mapped+rgb*(max(0,low-value)/max(peak,1e-6));
 }
 float3 depthAt(float2 uv){
     float2 edge=.5*screen.xy;
