@@ -1,3 +1,5 @@
+// Adapted from ZZZ-in-C src/core/math3.h (Apache-2.0).
+// KKS-in-C reverses depth to resolve closely spaced clothing layers.
 #pragma once
 #include <math.h>
 #include <stdbool.h>

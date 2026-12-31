@@ -1,5 +1,6 @@
 // Layout and palette adapted from ZZZ-in-C src/ui/menu.c (Apache-2.0).
-// KKS uses its own event dispatch, page contents and cached GPU surface.
+// The picker adapts src/ui/color_panel.c from the same project to 24-bit RGB.
+// KKS-in-C uses its own event dispatch, page contents and cached GPU surface.
 #include "menu.h"
 #include <windows.h>
 #define AQUA RGB(112,239,212)

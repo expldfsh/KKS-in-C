@@ -1,20 +1,32 @@
-# 来源与许可
+# Source credits and licenses
 
-Windows 工程参考 ZZZ-in-C 的提交 `4e59653ff6870ad135186b846c28371895bdc600`。该版本无独立 NOTICE。
+**English** · [简体中文](SOURCES.zh-CN.md)
 
-- `src/math3.h` 原样沿用 `src/core/math3.h` 的列向量矩阵与四元数运算。
-- `build.cmd`、`CMakeLists.txt`、`cmake/deps.cmake` 改编自上游同名文件，仅保留本项目的工具链、静态依赖、缓存校验及测试流程。
-- `src/menu.c` 参考 ZZZ-in-C 提交 `b0a6d3bd5a10d7ce2a71db4be0aebe62f37b8cc7` 的 `src/ui/menu.c`，沿用布局、行高、色板及选中标记。改用本项目的文字绘制、事件处理与独立 GPU 合成。该版本无独立 NOTICE。
-- `src/menu.c` 的背景取色面板改编自 ZZZ-in-C 提交 `3fecf4f079c62c5b1678ef6c613c9f17a28496db` 的 `src/ui/color_panel.c`。改用 24 位 RGB、GDI 双倍分辨率位图和本项目的菜单输入。右键点击与拖动的区分参考该版本查看器。该版本无独立 NOTICE。
-- 以上文件的上游部分遵循 [Apache-2.0](licenses/ZZZ-in-C.txt)。本清单不指定整个项目的许可证。
+KKS-in-C's original code and documentation are licensed under the [Apache License, Version 2.0](LICENSE). Third-party components retain their respective licenses. The license covers no game or user assets.
 
-构建期从下列发行源校验 SHA-256，亦可将同名原包放在 `.local/downloads` 离线构建。具体 URL、版本及散列见 cmake/deps.cmake。
+## Code adapted from ZZZ-in-C
 
-| 依赖 | 用途 | 许可 |
+[ZZZ-in-C](https://github.com/expldfsh/ZZZ-in-C) is licensed under [Apache-2.0](licenses/ZZZ-in-C.txt). The following revisions have no separate NOTICE file.
+
+| Upstream revision | What changed here |
+| --- | --- |
+| `4e59653ff6870ad135186b846c28371895bdc600` | `src/core/math3.h` became `src/math3.h`. The column-vector math now includes a reversed depth projection. The build script, CMake project and dependency setup were narrowed to this viewer's tools, static dependencies and tests. |
+| `b0a6d3bd5a10d7ce2a71db4be0aebe62f37b8cc7` | `src/menu.c` adapts the layout, row metrics, palette and selection marks of `src/ui/menu.c` with local input handling, text drawing and GPU composition. |
+| `3fecf4f079c62c5b1678ef6c613c9f17a28496db` | The same menu adapts `src/ui/color_panel.c` to 24-bit RGB and a double-resolution GDI bitmap. The viewer also follows the upstream distinction between a right click and a pan. |
+
+## Build inputs
+
+The source tree's `cmake/deps.cmake` pins the URLs and SHA-256 digests. Portable builds include the runtime dependency notices in `licenses/`.
+
+| Component | Role | License |
 | --- | --- | --- |
-| SDL 3.2.28 | 窗口、线程与 GPU。构建时修改 Vulkan 后端副本，禁用存活 GPU 资源的搬移，保留分配池，详见 `cmake/deps.cmake` | zlib |
-| miniz 3.0.2 | ZIP、CRC | MIT |
-| stb_image f056911 | 图像解码 | MIT 或公有领域 |
-| DirectXShaderCompiler v1.8.2505.1 | 构建期 HLSL 编译，不随程序发行 | LLVM 等，见发行包内声明 |
+| [SDL 3.2.28](https://github.com/libsdl-org/SDL/tree/release-3.2.28) | Window, input, threads and GPU | zlib |
+| [miniz 3.0.2](https://github.com/richgel999/miniz/tree/3.0.2) | ZIP archives and CRC checks | MIT |
+| [stb_image f056911](https://github.com/nothings/stb/tree/f0569113c93ad095470c54bf34a17b36646bbbb5) | Image decoding | MIT or public domain |
+| [DirectX Shader Compiler v1.8.2505.1](https://github.com/microsoft/DirectXShaderCompiler/releases/tag/v1.8.2505.1) | HLSL compilation at build time only | See the compiler distribution's licenses |
 
-运行时数据由用户自行提供。游戏文件、归档、卡片与派生产物均不随工程分发。
+The build modifies a generated copy of SDL's Vulkan backend to disable relocation of live GPU resources. Allocation pooling and reuse remain enabled. The downloaded sources stay intact.
+
+## Assets
+
+This repository does **not** contain, host or distribute game models, textures, animations, character cards, mods or other proprietary game files. Users supply their own legally acquired assets and are responsible for their use. KKS-in-C is an independent project with no affiliation to the game publisher or mod authors.
