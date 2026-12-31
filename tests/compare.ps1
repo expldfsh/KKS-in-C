@@ -1,5 +1,7 @@
 # Compare two KKS_BATCH_TRACE logs without printing paths or user data.
-param([Parameter(Mandatory)][string]$Before, [Parameter(Mandatory)][string]$After, [switch]$CompareViews, [switch]$ReportCoverage)
+param([Parameter(Mandatory)][string]$Before, [Parameter(Mandatory)][string]$After, [switch]$CompareViews, [switch]$ReportCoverage,
+      [ValidateRange(0,255)][double]$MaxMeanDelta)
+$compareColor = $PSBoundParameters.ContainsKey('MaxMeanDelta')
 $ErrorActionPreference = 'Stop'
 function Read-OutfitTrace([string]$File) {
     $rows = @{}
@@ -16,12 +18,21 @@ function Read-OutfitTrace([string]$File) {
             $rows[$key].Views[$angle] = [int]$Matches[3]
             continue
         }
+        if ($line -match '^mean=((?:view|body)[01]) rgb1000=(\d+)/(\d+)/(\d+)$') {
+            $angle = $Matches[1]
+            if (!$key -or !$rows[$key].Views[$angle] -or $rows[$key].Colors.ContainsKey($angle)) {
+                throw 'Unexpected color measurement in trace'
+            }
+            $rows[$key].Colors[$angle] = @([int]$Matches[2], [int]$Matches[3], [int]$Matches[4])
+            continue
+        }
         if ($line -match '^gpu=(\d+) failed=0$') { $gpu = [int]$Matches[1] }
         if ($line -notmatch '^case=(\d+/\d+/\d+) ids=(-?\d+/-?\d+) ok=([01]) warnings=(\d+)') { continue }
         $key = $Matches[1]
         if ($rows.ContainsKey($key)) { throw 'Duplicate slot in trace' }
         $rows[$key] = [pscustomobject]@{
             Views = @{}
+            Colors = @{}
             IDs = $Matches[2]
             Loaded = [int]$Matches[3]
             Warnings = [int]$Matches[4]
@@ -34,7 +45,7 @@ function Read-OutfitTrace([string]$File) {
         }
     }
     if (!$sample -or !$rows.Count) { throw 'Incomplete trace' }
-    if (($CompareViews -or $ReportCoverage) -and ($null -eq $gpu -or $gpu -ne @($rows.Values | Where-Object Loaded).Count)) {
+    if (($CompareViews -or $ReportCoverage -or $compareColor) -and ($null -eq $gpu -or $gpu -ne @($rows.Values | Where-Object Loaded).Count)) {
         throw 'Failed or missing GPU readback'
     }
     return @{ Sample = $sample; Rows = $rows }
@@ -49,11 +60,12 @@ if ($ReportCoverage) {
         $stats[$key] = 0
     }
 }
+if ($compareColor) { $stats.PeakMeanDelta = 0.0 }
 foreach ($id in $a.Rows.Keys) {
     $old = $a.Rows[$id]
     $new = $b.Rows[$id]
     if (!$new -or $new.IDs -ne $old.IDs) { throw 'Different slot IDs' }
-    if ($CompareViews -or $ReportCoverage) {
+    if ($CompareViews -or $ReportCoverage -or $compareColor) {
         if ($old.Loaded -ne $new.Loaded) { throw "Different load result at $id" }
         if ($old.Loaded) {
             $frames = @('view0','view1')
@@ -67,6 +79,14 @@ foreach ($id in $a.Rows.Keys) {
                     $stats[$prefix + 'Count']++
                     if ($delta) { $stats[$prefix + 'Different']++ }
                     $stats[$prefix + 'MaxDelta'] = [Math]::Max($stats[$prefix + 'MaxDelta'], $delta)
+                }
+                if ($compareColor) {
+                    if (!$old.Colors[$angle] -or !$new.Colors[$angle]) { throw "Missing color at $id, $angle" }
+                    foreach ($k in 0..2) {
+                        $diff = [Math]::Abs($old.Colors[$angle][$k] - $new.Colors[$angle][$k]) / 1000.0
+                        $stats.PeakMeanDelta = [Math]::Max($stats.PeakMeanDelta, $diff)
+                        if ($diff -gt $MaxMeanDelta) { throw "Mean channel differs by $diff at $id, $angle" }
+                    }
                 }
                 $stats.ComparedViews++
             }

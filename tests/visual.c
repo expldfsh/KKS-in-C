@@ -103,6 +103,16 @@ static bool visible_views(Render *r,Actor *a,bool portrait,const char *tag){
         for(int i=3;i<W*H*4;i+=4)visible+=pixels[i]>0;
         if(SDL_getenv("KKS_BATCH_TRACE")){
             printf("%s=%d visible=%d\n",tag,angle,visible);
+            // Large shading errors can leave coverage completely unchanged.
+            // Keep only the means, in thousandths, alongside the existing trace.
+            if(visible){
+                uint64_t sum[3]={0};
+                for(int i=0;i<W*H*4;i+=4)if(pixels[i+3])
+                    for(int j=0;j<3;j++)sum[j]+=pixels[i+j];
+                printf("mean=%s%d rgb1000=%u/%u/%u\n",tag,angle,
+                       (unsigned)(1000*sum[0]/visible),(unsigned)(1000*sum[1]/visible),
+                       (unsigned)(1000*sum[2]/visible));
+            }
             fflush(stdout);
         }
         ok=visible>W*H/100 && visible<W*H-W*H/100;

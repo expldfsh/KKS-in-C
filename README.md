@@ -60,7 +60,7 @@ Windows x64 离线角色卡查看器。需要自己已有的 KKS 资源和支持
 
 开发检查可运行 `build/kks-check.exe inspect <PNG>`、`audit <卡库>`、`actor <根目录> <角色卡> <从零开始的槽位>`、`pose <根目录> <角色卡> Stand_01_00`。另有 `wear <根目录> <角色卡> <从零开始的槽位>`、`physics <根目录> <角色卡> <从零开始的槽位>`、`session <根目录> <三套完整的默认卡> <次数>`。可在 `actor` 参数末尾加服装卡路径测试试穿。用 `batch <根目录> <卡库> <每种槽数取前几张> all` 分层检查所有入选卡的装扮。省略 `all` 只查初始槽。批测统计结构、组装和动作采样，外观需另行核对。
 
-`build/kks-visual.exe blocks` 检查压缩贴图上传。`build/kks-visual.exe batch <根目录> <卡库> <每种槽数取前几张>` 对所有入选槽执行同批装配，对成功槽做两个视角的 GPU 回读，不保存图像。将 `KKS_TEST_GEOMETRY` 设为 `1` 可检查越界的蒙皮顶点，`KKS_TEST_PORTRAIT` 设为 `1` 可固定为近景。可将 `KKS_BATCH_TRACE` 设置为 `1`，把两个后端的输出分别保存到本机忽略目录，用 `tests/compare.ps1 <日志一> <日志二> -CompareViews` 对照样本、装扮与非透明像素数。像素计数不衡量外观精度。
+`build/kks-visual.exe blocks` 检查压缩贴图上传。`build/kks-visual.exe batch <根目录> <卡库> <每种槽数取前几张>` 对所有入选槽执行同批装配，对成功槽做两个视角的 GPU 回读，不保存图像。将 `KKS_TEST_GEOMETRY` 设为 `1` 可检查越界的蒙皮顶点，`KKS_TEST_PORTRAIT` 设为 `1` 可固定为近景。可将 `KKS_BATCH_TRACE` 设置为 `1`，把两个后端的输出分别保存到本机忽略目录，用 `tests/compare.ps1 <日志一> <日志二> -CompareViews` 对照样本、装扮与非透明像素数。像素计数只衡量覆盖。对于带有颜色统计的两份新日志，可用 `tests/compare.ps1 <日志一> <日志二> -ReportCoverage -MaxMeanDelta 2` 同时检查颜色。此例要求每幅图可见区域 RGB 各通道的均值差不超过 2（范围 0 至 255）。局部偏差仍需查看画面。
 
 对带有动态骨链的角色运行 `physics`，可查看头部局部坐标中从下往上 10%、20%、30% 处的网格截面宽度，以及每个可见动态网格在关闭物理和模拟 120 帧后的横向跨度。测量只统计三角形引用的顶点。截面可能包含被其他部件遮住的部分，不能直接与截图中的肤色宽度比较。
 
