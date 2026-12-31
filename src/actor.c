@@ -742,8 +742,10 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
             expression(ctx,controller,fields(j->mesh_source?j->mesh_source:u,j->mesh),j,style,&m);
         for(int k=0;k<m.nb;k++)m.bones[k].joint=map[m.bones[k].joint];
         Array materials=array(field(fields(u,j->renderer),"m_Materials"));
-        bool split=(kind==ACCESSORY || kind==CLOTH || kind==HAIR || style==FACE) &&
-            m.submeshes>1 && m.submeshes<=64 && m.submeshes==materials.n && a->ns+materials.n<=512;
+        bool wearable_mesh=kind==ACCESSORY || kind==CLOTH || kind==HAIR;
+        bool split=(wearable_mesh || (style==FACE && m.submeshes==materials.n)) &&
+            m.submeshes>0 && materials.n>=m.submeshes && materials.n>1 &&
+            materials.n<=64 && a->ns+materials.n<=512;
         // Unity can submit a second material over the last submesh. Upper
         // eyelashes use this for an independently painted shadow layer.
         if(style==EYELINE && m.submeshes==1 && materials.n==2 && a->ns<511){
@@ -762,10 +764,13 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
         for(int first=0,end;first<materials.n;first=end){
             Field ref=element(materials,first);
             end=first+1;
-            while(end<materials.n && same_reference(ref,element(materials,end)))end++;
-            if(m.ends[end-1]==(first?m.ends[first-1]:0))continue;
+            // Extra material slots are additional passes on the last
+            // submesh. Never merge one into the preceding index range.
+            while(end<m.submeshes && same_reference(ref,element(materials,end)))end++;
+            int begin=SDL_min(first,m.submeshes-1),stop=SDL_min(end,m.submeshes);
+            if(m.ends && m.ends[stop-1]==(begin?m.ends[begin-1]:0))continue;
             Mesh group;
-            if(!mesh_part(&group,&m,first,end)){
+            if(!mesh_part(&group,&m,begin,stop)){
                 missing(a,part?part->category:0,part?part->id:0,ctx->part_guid,"对象或网格不支持");
                 break;
             }
