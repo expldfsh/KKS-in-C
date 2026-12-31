@@ -505,6 +505,13 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int renderer,int kind,in
     }
     if(mat && (style==HAIR || s->shader==SHADER_HAIR))hair_defaults(s,owner,mat);
     bool show=editor_apply(active_editor,a,s,material_name,type,slot);
+    if(mat && s->render_queue<0){
+        Field queue=field(fields(owner,mat),"m_CustomRenderQueue");
+        if(queue.node){
+            int value=number(queue);
+            if(value>=0 && value<=5000)s->render_queue=value;
+        }
+    }
     if(mat && show && (s->shader==SHADER_IBL_ALPHA || style==HAIR || s->shader==SHADER_HAIR))
         inherited_maps(ctx,u,s,owner,mat,s->shader==SHADER_IBL_ALPHA);
     // Body-fitted accessory decals can use an opaque displacement shader

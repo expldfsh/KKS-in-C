@@ -510,7 +510,7 @@ static float draw_depth(const Actor *a,const Mesh *mesh,V3 forward){
     return depth/SDL_max(1,samples);
 }
 static bool split_alpha(const Surface *s){
-    return !s->cap.uts && !s->copy && !s->fabric_decal && !s->lens && s->kind!=EYESHADE && s->opacity==1 &&
+    return !s->cap.uts && !s->copy && !s->fabric_decal && !s->lens && !face_line(s->kind) && s->opacity==1 &&
         s->shader==SHADER_ALPHA;
 }
 static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,const Actor *a,Camera cam,bool translucent){
@@ -535,10 +535,7 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
     for(int i=0;i<a->ns && i<SDL_arraysize(order);i++){
         const Surface *s=a->surfaces+i;
         if(!s->hidden && (blended(s)==translucent || split_alpha(s))){
-            // Complete the lids and face depth first. The white is a
-            // background for the iris, even where their meshes intersect.
-            float z=translucent?draw_depth(a,&s->mesh,forward):
-                s->kind==WHITE?-1.f:s->kind==IRIS?-2.f:0;
+            float z=translucent?draw_depth(a,&s->mesh,forward):0;
             // A material copy can be deliberately queued before its parent.
             // Sort within the depth-writing and blended passes separately.
             int queue=surface_queue(s,translucent);
@@ -556,8 +553,7 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
         int i=order[j].surface;
         const Surface *s=a->surfaces+i;
         SDL_GPUTexture **images=m->images+MAP_COUNT*i;
-        // Eye layers test against the face but do not write depth.
-        SDL_GPUGraphicsPipeline *next=translucent || s->kind==WHITE || s->kind==IRIS?r->translucent:r->pipeline;
+        SDL_GPUGraphicsPipeline *next=translucent?r->translucent:r->pipeline;
         // KKUTSalpha's first pass writes the front surface with ColorMask
         // zero, independently of the alpha limit of the following pass.
         bool prepass=translucent && (s->shader==SHADER_IBL_ALPHA || s->cap.uts);

@@ -466,7 +466,7 @@ float4 shadePixel(float3 normal,float2 uv,float3 bodyLayer,float3 world,float4 t
         else clip(t.a-properties.x);
         tone=1;
     }else if(kind==4 || kind==7){
-        if(!blendAlpha)clip(t.a-properties.x);
+        if(!blendAlpha){alpha*=t.a;clip(alpha-.003);}
         albedo*=max(t.rgb,.08);
         tone=1;
     }else if(kind==6){
@@ -607,7 +607,8 @@ Shaded main(float4 position:SV_Position,centroid float3 normal:TEXCOORD0,centroi
     // The replacement package requests two-sided fabric by default.
     // An explicit CullMode only applies to the color pass.
     if(capShadow.z>0 && capShadow.w==(front?1:2))discard;
-    if((knitPattern.z>0 || style.x==3 || color.w==6 || color.w==5) && !front)discard;
+    bool eyePaint=(color.w>=4 && color.w<=7) || color.w==10;
+    if((knitPattern.z>0 || style.x==3 || eyePaint) && !front)discard;
     if(layers.w>0 && front)discard;
     o.color=shadePixel(normal,uv,bodyLayer,world,tangent);
     if(layers.w>0){

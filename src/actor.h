@@ -106,13 +106,27 @@ static inline bool face_line(int kind){
 }
 static inline int surface_queue(const Surface *s,bool translucent){
     if(s->render_queue>=0)return s->render_queue;
+    // Keep the face renderer's own submeshes together ahead of the
+    // independent eye renderers. The native eye queues are 2900..2903.
+    // A shader change can leave a secondary group without its skin queue.
+    if(translucent)switch(s->kind){
+        case FACE_DETAIL:return 2899;
+        case BROW:return 2900;
+        case WHITE:return 2901;
+        case EYESHADE:case IRIS:return 2902;
+        case EYELINE:return 2903;
+    }
     // A fitted inner print shares the skin's depth. Its mesh centroid
     // (often below the waist) cannot order it against a sheer outer top.
     if(translucent && s->kind==CLOTH && s->hosiery && !s->fabric_decal)return 2999;
     return translucent?3000:2000;
 }
 static inline bool blended(const Surface *s){
-    return s->lens || s->opacity<1 || s->shader==SHADER_ALPHA || s->shader==SHADER_IBL_ALPHA;
+    // Native eye passes use SrcAlpha and no depth writes, including
+    // texels at full coverage. Their relative order comes from the prefab.
+    return s->kind==WHITE || s->kind==IRIS ||
+        ((s->kind==EYELINE || s->kind==BROW) && s->tex.pixels && s->shader==SHADER_BASE) ||
+        s->lens || s->opacity<1 || s->shader==SHADER_ALPHA || s->shader==SHADER_IBL_ALPHA;
 }
 enum { MAP_MAIN,MAP_MASK,MAP_UNDER,MAP_OVER,MAP_NORMAL,MAP_NORMAL2,MAP_DETAIL,MAP_RAMP,MAP_CAP,MAP_CAP_MASK,MAP_CAP_NORMAL,
        MAP_SHADE1,MAP_SHADE2,MAP_GLINT_UP,MAP_GLINT_DOWN,MAP_COUNT };

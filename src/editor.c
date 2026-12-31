@@ -309,13 +309,14 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
     }
     if(s->kind==EYESHADE)s->shader=SHADER_ALPHA;
     if(s->kind==CLOTH || s->kind==ACCESSORY || s->kind==HAIR || s->kind==FACE_DETAIL ||
-       s->kind==FACE_SKIN || face_line(s->kind)){
+       s->kind==FACE_SKIN || s->kind==IRIS || s->kind==WHITE || face_line(s->kind)){
         list=e->shaders;
         for(int i=0;list.raw.n && i<4096;i++){
             Value row=unpack(&list.raw);
             if(!matches(row,type,slot,e->standalone?-1:a->slot) || !same(member(row,"MaterialName").raw,material))continue;
             int queue=integer(member(row,"RenderQueue"),-1);
             if(queue>=0 && queue<=5000)s->render_queue=queue;
+            if(s->kind==IRIS || s->kind==WHITE)continue;
             Value name=member(row,"ShaderName");
             if(name.kind==TEXT){
                 ShaderKind shader=shader_kind(name.raw);
