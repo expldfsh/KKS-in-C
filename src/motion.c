@@ -118,6 +118,51 @@ static V4 conjugate(V4 q){return v4(mul(xyz(q),-1),q.w);}
 static V3 rotation_axis(V4 q,int i){
     return rotate_vector(q,v(i==0,i==1,i==2));
 }
+// Length normalization can pull a projected joint back inside a thigh
+// or waist capsule. Intersect the link sphere with the contact sphere at
+// the nearest point on the capsule. Of that circle, keep the point closest
+// to the predicted link. Re-evaluate the nearest point as it slides.
+static V3 fit_contacts(V3 p,V3 start,V3 plane,float particle,const Capsule *shapes,int count){
+    V3 best=p;
+    float best_error=INFINITY;
+    float length2=dot(sub(p,start),sub(p,start));
+    for(int pass=0;pass<=4;pass++){
+        float error=0;
+        V3 next=p;
+        for(int i=0;i<count;i++){
+            Capsule c=shapes[i];
+            float r=c.inside?fmaxf(0,c.radius-particle):c.radius+particle;
+            V3 delta=capsule_delta(p,c.a,c.b);
+            float d2=dot(delta,delta);
+            if(c.inside?d2<=r*r:d2>=r*r)continue;
+            float penetration=r-sqrtf(d2);
+            error+=penetration*penetration;
+            if(pass==4)continue;
+            V3 at=sub(next,start);
+            V3 center=sub(at,capsule_delta(next,c.a,c.b));
+            float target=.5f*(length2+dot(center,center)-r*r);
+            if(c.inside?dot(at,center)>=target:dot(at,center)<=target)continue;
+            V3 axis=perpendicular(center,plane);
+            float n=len(axis);
+            if(n<1e-7f)continue;
+            axis=mul(axis,1/n);
+            float along=target/n,side2=length2-along*along;
+            V3 tangent=perpendicular(at,axis);
+            float tangent2=dot(tangent,tangent);
+            // An embedded root may make the constraints incompatible.
+            // Do not stretch, flip, or invent an arbitrary bend direction.
+            if(side2<0 || tangent2<1e-14f)continue;
+            V3 link=add(mul(axis,along),mul(tangent,sqrtf(side2/tangent2)));
+            if(dot(link,sub(best,start))>=0)next=add(start,link);
+        }
+        if(error>=best_error)break;
+        best=p;
+        best_error=error;
+        if(error<1e-12f)break;
+        p=next;
+    }
+    return best;
+}
 static void solve_point(PointState *p,V3 start,V3 link,V4 parent,Spring s,const Particle *root,
                         int step,const Capsule *shapes,int count){
     bool integrate=root->steps>0;
@@ -126,11 +171,13 @@ static void solve_point(PointState *p,V3 start,V3 link,V4 parent,Spring s,const 
     // Stiffness and parent motion are evaluated between simulation ticks
     // too. Enforce their contacts and axis on every presented prediction.
     if(s.contacts)p->at=collide(shapes,count,p->at,s.radius*root->scale);
+    V3 normal=ZERO;
     if(s.axis>=1 && s.axis<=3){
-        V3 normal=rotation_axis(parent,s.axis-1);
+        normal=rotation_axis(parent,s.axis-1);
         p->at=add(start,perpendicular(sub(p->at,start),normal));
     }
     p->at=fixed_length(start,link,p->at);
+    if(s.contacts && count)p->at=fit_contacts(p->at,start,normal,s.radius*root->scale,shapes,count);
     // Corrections on a fractional tick are not new Verlet velocity.
     if(!integrate)p->previous=root->initial?p->at:sub(p->at,velocity);
 }

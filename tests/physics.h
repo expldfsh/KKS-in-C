@@ -128,6 +128,21 @@ static void particle_test(void){
     a.collider[0].height=0;
     motion_update(&a,&m,NULL,1.f/60);
     assert(position(&a,1).x>.014f);
+    // A radial push followed by length normalization alone shortens
+    // the clearance from this sphere. Satisfy the plane and length too.
+    a.collider[0].center=v(.01f,-.075f,0);
+    a.collider[0].radius=.04f;
+    reset_dynamics(&a);
+    motion_update(&a,&m,NULL,0);
+    V3 contact=position(&a,1);
+    assert(contact.x<0 && fabsf(contact.z)<1e-6f && fabsf(len(contact)-.1f)<1e-6f);
+    assert(fabsf(len(sub(contact,a.collider[0].center))-.04f)<1e-6f);
+    // A whole link inside a concentric sphere has no valid intersection.
+    a.collider[0].center=ZERO;
+    a.collider[0].radius=.12f;
+    reset_dynamics(&a);
+    motion_update(&a,&m,NULL,0);
+    assert(len(sub(position(&a,1),v(0,-.1f,0)))<1e-6f);
     reset_dynamics(&a);
     a.colliders=0;
     bones[2].spring.end_length=1;
