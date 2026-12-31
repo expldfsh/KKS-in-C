@@ -331,13 +331,18 @@ static void hair_defaults(Surface *s,Unity *owner,Object *mat){
             s->shadow_extend=clampf(real(field(pair,"second")),0,1);
     }
 }
-static void hair_maps(Build *ctx,Unity *u,Surface *s,Unity *owner,Object *mat){
+static void inherited_maps(Build *ctx,Unity *u,Surface *s,Unity *owner,Object *mat,bool ibl){
+    // Shader changes preserve saved texture bindings. A card may replace
+    // only the weave while keeping a garment's original surface normal.
+    static const char *keys[]={"_NormalMap","_NormalMap2","_DetailMask","_AnotherRamp"};
     size_t limit=ctx->a->texture_limit*7/8;
-    for(int i=FX_DETAIL;i<=FX_RAMP;i++){
+    for(int i=ibl?FX_NORMAL:FX_DETAIL;i<=(ibl?FX_DETAIL:FX_RAMP);i++){
         if(s->requested[i].n || ctx->a->texture_bytes>=limit)continue;
         Image map={0};
-        linked_map(ctx,u,owner,mat,&map,i==FX_DETAIL?"_DetailMask":"_AnotherRamp");
+        linked_map(ctx,u,owner,mat,&map,keys[i]);
+        if(!map.pixels)continue;
         if(map.size>limit-ctx->a->texture_bytes){free(map.pixels);continue;}
+        if(i==FX_NORMAL || i==FX_NORMAL2)s->encoding[i]=2;
         s->fx[i]=map;
         ctx->a->texture_bytes+=map.size;
     }
@@ -449,7 +454,8 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
     }
     if(mat && (style==HAIR || s->shader==SHADER_HAIR))hair_defaults(s,owner,mat);
     bool show=editor_apply(active_editor,a,s,material_name,type,slot);
-    if(mat && show && (style==HAIR || s->shader==SHADER_HAIR))hair_maps(ctx,u,s,owner,mat);
+    if(mat && show && (s->shader==SHADER_IBL_ALPHA || style==HAIR || s->shader==SHADER_HAIR))
+        inherited_maps(ctx,u,s,owner,mat,s->shader==SHADER_IBL_ALPHA);
     // Body-fitted accessory decals can use an opaque displacement shader
     // on a copy of a complete stocking mesh. Without tessellation, only
     // the painted islands belong on top of the base garment.
