@@ -230,6 +230,18 @@ static void particle_test(void){
     // and the link sphere. Both clearances must hold on redraw too.
     bones[1].spring.stiffness=saved_stiffness;
     bones[1].spring.axis=0;
+    // Unequal obstacles turn the contact planes during the slide.
+    // A single translation along the initial bisector still penetrates.
+    a.collider[0]=(Collider){.joint=0,.center={-.04f,-.14f,-.005f},.radius=.06f};
+    a.collider[1]=(Collider){.joint=0,.center={.04f,-.1f,-.005f},.radius=.04f};
+    bones[1].spring.stiffness=1;
+    reset_dynamics(&a);
+    for(int frame=0;frame<12;frame++){
+        motion_update(&a,&m,NULL,1.f/120);
+        V3 at=position(&a,1);
+        assert(fabsf(len(at)-.1f)<1e-6f && len(sub(at,v(0,-.1f,0)))<.012f);
+        for(int j=0;j<2;j++)assert(len(sub(at,a.collider[j].center))>=a.collider[j].radius-1e-6f);
+    }
     a.collider[0]=(Collider){.joint=0,.center={-.04f,-.1f,-.02f},.radius=.05f};
     a.collider[1]=(Collider){.joint=0,.center={.04f,-.1f,-.02f},.radius=.05f};
     // A rigid mount can relieve a pinch along the shared tangent.

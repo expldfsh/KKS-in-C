@@ -357,19 +357,33 @@ static V3 fit_contacts(V3 p,V3 start,V3 link,V3 plane,float particle,const Capsu
     if(s.stiffness>=1){
         if(!predicted)return best;
         // A locked mount has no free swing. Slide in the common outward
-        // direction of both capsules once per prediction, with at most the
-        // residual overlap as travel. The bisector collapses continuously
-        // for opposing normals. Do not reapply during interpolation.
+        // direction once per prediction. Allow as much travel as the
+        // normal correction already required, even if only a small
+        // residual remains. Opposed normals cancel without choosing a
+        // side. Do not reapply the slide to an interpolated sample.
         V3 radial=unit(sub(best,start));
         Capsule a=shapes[first],b=shapes[second];
         V3 u=perpendicular(capsule_delta(best,a.a,a.b),radial);
         V3 v=perpendicular(capsule_delta(best,b.a,b.b),radial);
         if(len(u)<1e-7f || len(v)<1e-7f)return best;
         V3 bisector=add(unit(u),unit(v));
-        float bound=sqrtf(worst*worst+other*other);
+        float bound=fmaxf(len(sub(best,p)),sqrtf(worst*worst+other*other));
         V3 slide=mul(bisector,fminf(reach,bound/fmaxf(1e-7f,len(bisector))));
         V3 trial=fixed_length(start,link,add(best,slide));
-        return overlap(trial,particle,shapes,count)<overlap(best,particle,shapes,count)?trial:best;
+        // The tangent planes tilt during a slide along a curved waist.
+        trial=fit_arc(trial,start,plane,particle,shapes,count,&conflict);
+        float error=overlap(trial,particle,shapes,count);
+        if(error>=overlap(best,particle,shapes,count))return best;
+        if(error>=1e-12f)return trial;
+        // Stop at first clearance, without adding excess rigid swing.
+        float lo=0,hi=1;
+        for(int i=0;i<10;i++){
+            float t=(lo+hi)*.5f;
+            V3 mid=fixed_length(start,link,lerp(best,trial,t));
+            if(overlap(mid,particle,shapes,count)<1e-12f)hi=t;
+            else lo=t;
+        }
+        return fixed_length(start,link,lerp(best,trial,hi));
     }
     V3 better=contact_pair(best,start,particle,shapes[first],shapes[second]);
     if(len(sub(better,best))>2*reach*(1-s.stiffness)*s.weight)return best;
