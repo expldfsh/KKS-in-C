@@ -119,6 +119,8 @@ static void fabric_controls(void){
         "\x04\xac" "MaterialName" "\xa1x\xa8" "Property" key "\xa5" "Value" value
     const uint8_t values[]="\x92" FABRIC_ROW("\xa8" "Parallax","\xa4" "0.03")
         FABRIC_ROW("\xa9" "Occlusion","\xa4" "0.25");
+    const uint8_t rim[]="\x92" FABRIC_ROW("\xa4" "rimV","\x01")
+        FABRIC_ROW("\xa8" "rimpower","\x00");
     #undef FABRIC_ROW
     Bytes data={values,sizeof(values)-1},name={(const uint8_t*)"x",1};
     Editor e={.floats=unpack(&data)};
@@ -132,6 +134,10 @@ static void fabric_controls(void){
     Surface bottom={.kind=CLOTH,.category=106,.shader=SHADER_IBL_ALPHA,.opacity=1};
     assert(editor_apply(&e,&a,&bottom,(Bytes){(const uint8_t*)"panst",5},1,1) && bottom.hosiery);
     assert(bottom.parallax==.002f && bottom.occlusion==1);
+    assert(!bottom.rim && bottom.rim_power==1 && len(sub(bottom.colors[1],ONE))==0);
+    Bytes edge={rim,sizeof(rim)-1};
+    Editor light={.floats=unpack(&edge)};
+    assert(editor_apply(&light,&a,&bottom,name,1,5) && bottom.rim==1 && bottom.rim_power==0);
     Surface swapped={.kind=CLOTH,.shader=SHADER_IBL_ALPHA,.edited=true,.mask={.pixels=(uint8_t*)"x"}};
     assert(editor_apply(&e,&a,&swapped,name,1,5) && len(sub(swapped.colors[0],ONE))==0);
     const uint8_t tint[]="\x91\x86\xaa" "ObjectType" "\x01\xa4" "Slot" "\x05\xaf" "CoordinateIndex"

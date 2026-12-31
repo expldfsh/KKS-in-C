@@ -35,11 +35,6 @@ cbuffer Material : register(b0,space3) {
     float4 knitSkin,knitTint,knitLight,knitRim,knitScale,knitPattern;
     float4 layerFlags; // outer coverage, atlas UV, half, item emission mode
 };
-// Card exports can contain RGB tangent normals or an AG pair with a
-// replicated green channel. Only RGB passes through the export gamma curve.
-float3 linearColor(float3 encoded){
-    return lerp(encoded/12.92,pow((encoded+.055)/1.055,2.4),step(.04045,encoded));
-}
 float3 displayColor(float3 linearRGB){
     float3 c=max(0,linearRGB);
     return lerp(12.92*c,1.055*pow(c,1/2.4)-.055,step(.0031308,c));
@@ -90,7 +85,6 @@ float3 matcapLight(float3 lit,float3 geom,float3 mapped,float4 tangent,float3 wo
     float3 up=cross(viewAxis.xyz,right);
     float2 st=saturate(.5+.5*float2(dot(n,right),-dot(n,up))/(1-2*cap.z));
     float3 sampleColor=capMap.SampleLevel(capSampler,clamp(st*capST.xy+capST.zw,.001,.999),cap.w).rgb;
-    if(knitPattern.z>0)sampleColor=linearColor(sampleColor);
     sampleColor*=capTint.rgb;
     float mask=capMask.Sample(capMaskSampler,uv*capMaskST.xy+capMaskST.zw).r;
     mask=knitPattern.z>0?1:saturate(lerp(mask,1-mask,capMasking.y)+capMasking.x);
@@ -107,6 +101,13 @@ float3 irisColor(float3 paint,float3 tint){
 bool facePaint(int kind){
     return kind==1 || (kind>=4 && kind<=7) || kind==9 || kind==10 || kind==12 || kind==13;
 }
+// Approximate the Studio sky probe using the scene's ambient bands.
+// The viewer has no per-object cubemap or reflection-box projection.
+float3 studioSky(float y){
+    float3 sky=float3(.318,.340,.389),ground=float3(.0705,.0645,.0525);
+    float3 horizon=float3(.171,.188,.199);
+    return displayColor(1.5*lerp(horizon,y<0?ground:sky,saturate(abs(y))));
+}
 // The single-sided IBL material has its own parameter layout. It reads
 // one tint, the main map's continuous coverage, independent primary and
 // detail normals, and height/occlusion from A/G. Its standard lighting
@@ -119,13 +120,14 @@ float4 iblSurface(float3 n,float4 tangent,float3 world,float2 uv,float4 base,flo
     float3 t,b;
     float ao=1;
     if(tangentFrame(n,tangent,world,uv,t,b)){
-        float2 st=uv*normalST.xy+normalST.zw;
+        // Both the primary normal and occlusion share the displaced main UV.
+        float2 st=uv*texST.xy+texST.zw;
         if(channels.z>0){
             float height=detailMap.Sample(detailSampler,uv*detailST.xy+detailST.zw).a;
             float2 slope=float2(dot(t,eye),dot(b,eye))/(saturate(dot(n,eye))+.42);
             float2 offset=(height-.5)*depthOrigin.z*slope;
             st+=offset;
-            ao=1-detailMap.Sample(detailSampler,uv*texST.xy+texST.zw+offset).g*depthOrigin.w;
+            ao=1-detailMap.Sample(detailSampler,st).g*depthOrigin.w;
         }
         float2 primary=0,fine=0;
         if(channels.x>0)primary=slopes(normalMap.Sample(normalSampler,st),channels.x)*style.z;
@@ -141,22 +143,30 @@ float4 iblSurface(float3 n,float4 tangent,float3 world,float2 uv,float4 base,flo
     float3 key=float3(0,.64278761,.76604444);
     float3 h=normalize(key+eye);
     float nl=saturate(dot(n,key)),nh=saturate(dot(n,h));
-    float nv=saturate(dot(n,eye)),lh=saturate(dot(key,h));
+    float nv=saturate(abs(dot(n,eye))),lh=saturate(dot(key,h));
     float metallic=style.y,smoothness=properties.z;
     float perceptual=1-smoothness;
-    float rough=max(.04,perceptual*perceptual);
+    float rough=perceptual*perceptual;
     float a2=rough*rough;
     float d=nh*nh*(a2-1)+1;
-    float distribution=a2/max(.00001,d*d);
-    float visibility=.5/max(.001,lerp(2*nl*nv,nl+nv,rough));
-    float3 dielectric=displayColor(float3(.04,.04,.04));
-    float3 f0=lerp(dielectric,albedo,metallic);
+    float distribution=a2/(d*d+1e-7);
+    float visibility=.5/(lerp(2*nl*nv,nl+nv,rough)+.00001);
+    // The gamma variant of the standard BRDF evaluates Fresnel for both
+    // the light and probe. Grazing reflections are not tinted by the dye.
+    float3 f0=lerp(.220916,albedo,metallic);
     float3 reflectance=lerp(f0,1,pow(1-lh,5));
-    float3 diffuse=albedo*(1-dielectric)*(1-metallic);
-    float3 direct=nl*(diffuse+reflectance*sqrt(max(0,distribution*visibility)));
-    float sky=saturate(.5+.5*reflect(-eye,n).y);
-    float3 indirect=diffuse*.55+f0*lerp(.18,.60,sky)*(1-.28*rough*perceptual);
-    float3 lit=direct+ao*indirect;
+    float diffuseWeight=.779084*(1-metallic);
+    float3 diffuse=albedo*diffuseWeight;
+    float scatter=2*lh*lh*perceptual-.5;
+    float fd=(1+scatter*pow(1-nl,5))*(1+scatter*pow(1-nv,5));
+    float3 direct=nl*(diffuse*fd+reflectance*sqrt(max(.0001,distribution*visibility)));
+    float grazing=saturate(smoothness+1-diffuseWeight);
+    float3 indirectSpec=lerp(f0,grazing,pow(1-nv,5))*(1-.28*rough*perceptual);
+    float3 reflection=studioSky(reflect(-eye,n).y)*.7;
+    float3 ambient=studioSky(n.y);
+    float3 lit=direct+ao*(diffuse*ambient+indirectSpec*reflection);
+    float edge=finish.x>0?pow(1-saturate(dot(n,eye)),10*finish.x):1;
+    lit+=5*properties.w*secondary.rgb*ambient*edge;
     lit*=camera.w;
     return float4(saturate(lit),alpha);
 }
@@ -194,9 +204,7 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
         float3 pattern=knitPattern.x*detailMap.Sample(detailSampler,uv*knitScale.x*detailST.xy+detailST.zw).rgb;
         pattern+=knitPattern.y*rampMap.Sample(rampSampler,uv*knitScale.yz*rampST.xy+rampST.zw).rgb;
         float3 cloth=lerp(knitSkin.rgb,knitTint.rgb,saturate(lerp(density,1,pattern)));
-        // Exported textile color charts use the same transfer as the
-        // garment underneath. Leave density, patterns and alpha linear.
-        float3 albedo=cloth*(style.w>0?linearColor(t.rgb):t.rgb)*color.rgb;
+        float3 albedo=cloth*t.rgb*color.rgb;
         if(layers.y>0){
             float4 artwork=overMap.Sample(overSampler,uv);
             albedo=lerp(albedo,artwork.rgb,artwork.a);

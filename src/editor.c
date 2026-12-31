@@ -187,6 +187,8 @@ static bool property(Surface *s,Bytes key,Value value){
     else if(eq(key,"2nd_ShadeColor_Step"))s->shade.z=clampf(x,0,1);
     else if(eq(key,"2nd_ShadeColor_Feather"))s->shade.w=clampf(x,.001f,1);
     else if(eq(key,"SpecularPower"))s->specular_power=clampf(x,0,1);
+    else if(s->shader==SHADER_IBL_ALPHA && eq(key,"rimV"))s->rim=clampf(x,0,1);
+    else if(s->shader==SHADER_IBL_ALPHA && eq(key,"rimpower"))s->rim_power=clampf(x,0,1);
     else if(eq(key,"rimpower"))s->rim_power=clampf(x,.25f,16);
     else if(eq(key,"rimV"))s->rim=clampf(x*.07f,0,.24f);
     else if(eq(key,"Cutoff"))s->cutoff=clampf(x,0,1);
@@ -288,7 +290,12 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
     // Some outfits put the tights in the bottom or accessory slot.
     s->hosiery=s->category==110 || !strncmp(s->name,"o_panst_",8) ||
         eq(material,"panst") || eq(material,"panst_bt");
-    if(s->shader==SHADER_IBL_ALPHA){s->parallax=.002f;s->occlusion=1;}
+    if(s->shader==SHADER_IBL_ALPHA){
+        // MaterialAPI applies the package defaults after switching the
+        // shader, before applying any saved color or float overrides.
+        s->parallax=.002f;s->occlusion=1;
+        s->rim=0;s->rim_power=1;s->colors[1]=ONE;
+    }
     if(s->knit.enabled){
         s->hosiery=true;
         s->knit=(Stocking){.enabled=true,.pattern=1,.scale=4,.repeat_x=1,.repeat_y=1,
@@ -314,7 +321,9 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
             if(dst){*dst=vector(member(row,"Value"),*dst);a->edited++;}
             continue;
         }
-        if(eq(key,"ShadowColor") || eq(key,"shadowcolor")){
+        if(s->shader==SHADER_IBL_ALPHA && eq(key,"rimcolor")){
+            s->colors[1]=vector(member(row,"Value"),ONE);a->edited++;
+        }else if(eq(key,"ShadowColor") || eq(key,"shadowcolor")){
             s->shadow=v4(vector(member(row,"Value"),ONE),1);a->edited++;
         }else if(eq(key,"1st_ShadeColor") || eq(key,"2nd_ShadeColor")){
             s->shade_color[key.p[0]=='2']=v4(vector(member(row,"Value"),ONE),1);a->edited++;
