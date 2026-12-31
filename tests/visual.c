@@ -81,6 +81,43 @@ static bool check_composite(Render *r,Actor *a,Camera cam){
     free(black);free(clear);
     return ok && empty>1000 && solid>1000 && (partial || !r->samples) && delta<=1 && backdrop<=1;
 }
+// Weight each pixel by how much that iris contributes to the final image.
+// Fixed screen rectangles can include sclera or hair as gaze and poses vary.
+// Print individual centroids even when the head is off the camera axis.
+static bool check_irises(Render *r,Actor *a,Camera cam,const SDL_Surface *s){
+    uint8_t *without=malloc((size_t)s->w*s->h*4);
+    if(!without)return false;
+    int layers=0,visible=0;
+    for(int i=0;i<a->ns;i++){
+        Surface *part=a->surfaces+i;
+        if(part->kind!=IRIS || part->hidden)continue;
+        part->hidden=true;
+        bool ok=render_frame(r,a,cam,without,s->w,s->h);
+        part->hidden=false;
+        if(!ok){free(without);return false;}
+        layers++;
+        double mass=0,cx=0,cy=0,rgb[3]={0};
+        for(int y=0;y<s->h;y++){
+            const uint8_t *row=(const uint8_t*)s->pixels+y*s->pitch;
+            for(int x=0;x<s->w;x++){
+                const uint8_t *p=row+4*x,*q=without+4*(y*s->w+x);
+                int weight=0;
+                for(int k=0;k<3;k++)weight+=abs(p[k]-q[k]);
+                if(!weight)continue;
+                mass+=weight;cx+=weight*x;cy+=weight*y;
+                for(int k=0;k<3;k++)rgb[k]+=weight*p[k];
+            }
+        }
+        if(mass>0){
+            visible++;
+            printf("iris=%d center=%.1f/%.1f weightedRGB=%.1f/%.1f/%.1f delta=%.0f\n",
+                   i,cx/mass,cy/mass,rgb[0]/mass,rgb[1]/mass,rgb[2]/mass,mass);
+        }
+    }
+    free(without);
+    printf("irises=%d visible=%d\n",layers,visible);
+    return visible>0;
+}
 // Never save images in batch mode. Verify real GPU uploads and alpha
 // coverage on each successfully assembled slot from two views.
 static bool visible_views(Render *r,Actor *a,bool portrait,const char *tag){
@@ -300,7 +337,9 @@ int main(int argc,char **argv){
     int scale=SDL_getenv("KKS_TEST_LARGE") && strcmp(argv[4],"channels") && strcmp(argv[4],"maps")?2:1;
     SDL_Surface *s=SDL_CreateSurface(640*scale,880*scale,SDL_PIXELFORMAT_RGBA32);
     if(s && render_frame(&r,&a,cam,s->pixels,s->w,s->h)){
-        if(!strcmp(argv[4],"fabric")){
+        if(!strcmp(argv[4],"iris")){
+            if(check_irises(&r,&a,cam,s))result=0;
+        }else if(!strcmp(argv[4],"fabric")){
             // Isolate the stocking material response without changing
             // geometry, blend order, opacity or any unrelated draw.
             Uint32 *plain=malloc((size_t)s->pitch*s->h);
