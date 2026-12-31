@@ -89,6 +89,11 @@ int main(int argc,char **argv) {
         assert(odd.pixels[4]==5 && odd.pixels[7]==255 && !fit_rgba(&odd,0,mask));
         free(odd.pixels);
     }
+    Package any={0},restricted={0},exact={0};
+    mod_manifest(&any,"<guid>a</guid><game> \t</game><game></game>");
+    mod_manifest(&restricted,"<guid>b</guid><game></game><game>Other</game>");
+    mod_manifest(&exact,"<guid>c</guid><game></game><game>KKS</game>");
+    assert(any.rank==2 && restricted.rank==0 && exact.rank==3);
     Package packs[]={
         {.guid="unit.test",.version="v1.11",.rank=1},
         {.guid="UNIT.test",.version="v1.2",.rank=3},

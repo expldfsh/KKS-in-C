@@ -19,6 +19,7 @@ typedef struct {
     mz_zip_archive zip;
 } Archive;
 
+void mod_manifest(Package *p,const char *xml);
 bool mod_cached(ModIndex *index,const char *root,SDL_AtomicInt *serial,int expected);
 bool mod_scan(ModIndex *index,const char *root,SDL_AtomicInt *serial,int expected);
 void mod_free(ModIndex *index);

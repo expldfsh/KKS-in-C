@@ -48,13 +48,16 @@ static const char *tag(const char *src,const char *key,char *dest,size_t cap){
     if(!copy_text(dest,cap,(Bytes){(void*)p,last-p}))return NULL;
     return end+strlen(close);
 }
-static void manifest(Package *p,const char *xml){
+void mod_manifest(Package *p,const char *xml){
     if(SDL_strcasestr(xml,"<!DOCTYPE") || SDL_strcasestr(xml,"<!ENTITY") ||
        !tag(xml,"guid",p->guid,sizeof(p->guid)) || !*p->guid)return;
     tag(xml,"version",p->version,sizeof(p->version));
     char game[128];
     bool declared=false;
     while((xml=tag(xml,"game",game,sizeof(game)))){
+        // The loader trims entries and removes empty game declarations
+        // before deciding whether the package restricts its target.
+        if(!*game)continue;
         declared=true;
         if(SDL_strcasestr(game,"sunshine") || !SDL_strcasecmp(game,"KKS"))p->rank=3;
         else if(!p->rank && (SDL_strcasestr(game,"koikatu") || SDL_strcasestr(game,"koikatsu")))p->rank=1;
@@ -105,7 +108,7 @@ static bool index_file(const char *path,uint64_t size,uint64_t stamp,void *ctx){
         if(n>=0 && mz_zip_reader_file_stat(&zip,n,&st) && st.m_uncomp_size<(1u<<20)){
             char *xml=calloc(st.m_uncomp_size+1,1);
             if(xml && mz_zip_reader_extract_to_mem(&zip,n,xml,st.m_uncomp_size,0)){
-                manifest(p,xml);
+                mod_manifest(p,xml);
                 index->parsed++;
             }
             free(xml);

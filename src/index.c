@@ -14,7 +14,9 @@ static bool restore(ModIndex *index,const char *path,const char *root){
     Bytes b=file.bytes;
     if(b.n<16 || b.n>128u*1024*1024)goto done;
     uint32_t crc=u32(&b);
-    if(mz_crc32(0,b.p,b.n)!=crc || u32(&b)!=0x31534b4b)goto done;
+    if(mz_crc32(0,b.p,b.n)!=crc)goto done;
+    uint32_t version=u32(&b);
+    if(version!=0x31534b4b && version!=0x32534b4b)goto done;
     size_t n=u32(&b);
     if(!eq(take(&b,n),root))goto done;
     int count=(int)u32(&b);
@@ -35,6 +37,9 @@ static bool restore(ModIndex *index,const char *path,const char *root){
         if(i && strcmp(p[-1].path,p->path)>=0)goto done;
         p->rank=rec.rank;p->size=rec.size;p->stamp=rec.stamp;
         strcpy(p->guid,rec.guid);strcpy(p->version,rec.version);
+        // Only v1 rejections can change after dropping empty game tags.
+        // Force a metadata miss for them without a full archive rescan.
+        if(version==0x31534b4b && !p->rank && *p->guid)p->size=UINT64_MAX;
     }
     ok=!b.n;
 done:
@@ -48,7 +53,7 @@ static void save(const ModIndex *index,const char *path){
     if(size>128u*1024*1024)return;
     uint8_t *data=calloc(1,size);
     if(!data)return;
-    uint32_t header[]={0,0x31534b4b,(uint32_t)rootlen};
+    uint32_t header[]={0,0x32534b4b,(uint32_t)rootlen};
     memcpy(data,header,12);
     memcpy(data+12,index->root,rootlen);
     memcpy(data+12+rootlen,&index->count,4);
