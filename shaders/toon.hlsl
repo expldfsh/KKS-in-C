@@ -399,17 +399,16 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
         clip(.5-max(abs(q.x),abs(q.y)));
         float below=saturate(layers.x)*under.a;
         float above=saturate(layers.y)*over.a;
-        float coverage=lerp(lerp(t.a,1,below),1,above);
-        clip(coverage-.45);
-        float coverageBelow=lerp(t.a,1,below);
-        float3 paint=lerp(t.rgb*t.a,under.rgb,below)/max(coverageBelow,.001);
+        // The overlay blit stores straight color and the maximum alpha
+        // of the two layers. It does not unpremultiply the iris twice.
+        clip(max(t.a,max(below,above))-.45);
+        float3 paint=lerp(t.rgb,under.rgb,below);
         if(trim.w>0){
             float2 mask=saturate(.5+(q+float2(0,gradient.y))*gradient.z);
             float dye=maskMap.Sample(maskSampler,mask).r;
             albedo=lerp(albedo,secondary.rgb,dye);
         }
-        float3 painted=lerp(irisColor(paint,albedo)*coverageBelow,over.rgb,above);
-        albedo=painted/max(coverage,.001);
+        albedo=lerp(irisColor(paint,albedo),over.rgb,above);
         tone=1;
     }else if(kind==5){
         if(secondary.w>0)albedo=lerp(secondary.rgb,albedo,t.r);
