@@ -87,20 +87,38 @@ static void hover_test(Viewer *v){
     Mat *control=malloc(a->nb*sizeof(Mat));
     assert(control);
     int changed=0,hair=0,skirt=0;
-    for(int pass=0;pass<4;pass++){
+    enum { STILL, HELD, ORBIT, PAN, MENU_OPEN, DISABLED, HOVER };
+    Camera camera=v->camera;
+    for(int pass=STILL;pass<=HOVER;pass++){
         reset_dynamics(a);
         Motion m=motion_start(a);
         m.blink=false;
         for(int k=0;k<8;k++)motion_update(a,&m,NULL,1.f/60);
         v->motion=m;
         if(pass){
-            v->motion.physics=pass!=2;
+            v->motion.physics=pass!=DISABLED;
+            bool drag=pass==ORBIT || pass==PAN;
+            SDL_Event button={.type=SDL_EVENT_MOUSE_BUTTON_DOWN};
+            button.button.button=pass==ORBIT?SDL_BUTTON_LEFT:SDL_BUTTON_RIGHT;
+            button.button.x=v->w*.2f;
+            button.button.y=v->h*.5f;
+            if(drag)event(v,&button);
+            if(pass==MENU_OPEN)toggle_menu(v,button.button.x,button.button.y);
             for(int y=0;y<v->h;y+=14){
                 SDL_Event e={.type=SDL_EVENT_MOUSE_MOTION};
                 e.motion.x=.8f*v->w;e.motion.y=(float)y;e.motion.xrel=.6f*v->w;
-                e.motion.state=pass==1?SDL_BUTTON_MMASK:0;
+                e.motion.state=pass==HELD?SDL_BUTTON_MMASK:drag?SDL_BUTTON_MASK(button.button.button):0;
                 event(v,&e);
             }
+            if(drag){
+                assert(pass==PAN?v->pan:v->orbit);
+                button.type=SDL_EVENT_MOUSE_BUTTON_UP;
+                button.button.x=v->w*.8f;
+                event(v,&button);
+            }
+            if(pass==MENU_OPEN)toggle_menu(v,button.button.x,button.button.y);
+            assert(!v->menu.page && !v->orbit && !v->right_down);
+            v->camera=camera;
             v->motion.physics=true;
         }
         for(int k=0;k<3;k++)motion_update(a,&v->motion,NULL,1.f/60);
@@ -108,8 +126,8 @@ static void hover_test(Viewer *v){
             Bone *b=a->bones+i;
             if(!pass){control[i]=b->world;continue;}
             float delta=len(sub(position(a,i),column(control[i],3)));
-            if(pass<3 || i==v->motion.hips || i==v->motion.chest)assert(delta<1e-6f);
-            if(pass==3 && b->dynamic && b->weighted && delta>1e-5f){
+            if(pass!=HOVER || i==v->motion.hips || i==v->motion.chest)assert(delta<1e-6f);
+            if(pass==HOVER && b->dynamic && b->weighted && delta>1e-5f){
                 changed++;
                 if(SDL_strcasestr(b->name,"hair"))hair++;
                 if(SDL_strcasestr(b->name,"skirt") || strstr(b->name,"_sk_"))skirt++;
