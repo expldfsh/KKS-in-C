@@ -212,6 +212,9 @@ static void update_particles(Actor *a,float dt){
         Spring s=b->spring;
         if(!b->dynamic || !s.authored)continue;
         Particle *root=&a->bones[s.chain].particle,*p=&b->particle;
+        // Re-presenting a solved pose must not pull joints back toward
+        // the animated rest links without a corresponding contact pass.
+        if(!dt && !root->initial)continue;
         if(step && step>=root->steps)continue;
         if(!s.root && b->parent>=0){
             Bone *parent=a->bones+b->parent;
