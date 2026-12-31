@@ -77,7 +77,6 @@ static void predict(PointState *p,V3 start,V3 link,V3 movement,V3 force,Spring s
         p->at=lerp(p->at,add(start,link),s.elasticity);
     }else{
         p->at=add(p->at,movement);
-        p->previous=add(p->previous,movement);
     }
     p->at=constrain(p->at,start,link,s);
 }
@@ -121,18 +120,19 @@ static V3 rotation_axis(V4 q,int i){
 }
 static void solve_point(PointState *p,V3 start,V3 link,V4 parent,Spring s,const Particle *root,
                         int step,const Capsule *shapes,int count){
-    predict(p,start,link,step?ZERO:root->movement,root->force,s,root->steps>0);
-    // Resolve authored contacts before presenting a newly bound outfit,
-    // even if there is not yet a full simulation step to consume.
-    if(root->steps || root->initial){
-        if(s.contacts)p->at=collide(shapes,count,p->at,s.radius*root->scale);
-        if(s.axis>=1 && s.axis<=3){
-            V3 normal=rotation_axis(parent,s.axis-1);
-            p->at=add(start,perpendicular(sub(p->at,start),normal));
-        }
+    bool integrate=root->steps>0;
+    V3 velocity=sub(p->at,p->previous);
+    predict(p,start,link,step?ZERO:root->movement,root->force,s,integrate);
+    // Stiffness and parent motion are evaluated between simulation ticks
+    // too. Enforce their contacts and axis on every presented prediction.
+    if(s.contacts)p->at=collide(shapes,count,p->at,s.radius*root->scale);
+    if(s.axis>=1 && s.axis<=3){
+        V3 normal=rotation_axis(parent,s.axis-1);
+        p->at=add(start,perpendicular(sub(p->at,start),normal));
     }
     p->at=fixed_length(start,link,p->at);
-    if(root->initial && !root->steps)p->previous=p->at;
+    // Corrections on a fractional tick are not new Verlet velocity.
+    if(!integrate)p->previous=root->initial?p->at:sub(p->at,velocity);
 }
 static void aim_link(Actor *a,Bone *b,V4 parent,V3 local,V3 endpoint){
     V3 target=sub(endpoint,b->particle.joint.at);

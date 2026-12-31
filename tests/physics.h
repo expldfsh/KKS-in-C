@@ -113,6 +113,14 @@ static void particle_test(void){
     V3 first=position(&a,1);
     motion_update(&a,&m,NULL,0);
     assert(len(sub(first,position(&a,1)))<1e-6f);
+    // At 120 Hz an authored 60 Hz chain redraws between integrations.
+    // A stiff joint must not snap back through its collider on those frames.
+    for(int frame=0;frame<8;frame++){
+        motion_update(&a,&m,NULL,1.f/120);
+        assert(position(&a,1).x>.014f);
+        assert(fabsf(len(position(&a,1))-.1f)<1e-5f);
+        assert(len(sub(first,position(&a,1)))<1e-6f);
+    }
     bones[1].spring.stiffness=saved_stiffness;
     motion_update(&a,&m,NULL,1.f/60);
     assert(position(&a,1).x>.014f && fabsf(len(position(&a,1))-.1f)<1e-5f);
