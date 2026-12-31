@@ -175,6 +175,18 @@ static void fabric_controls(void){
     assert(pattern.knit.enabled && !pattern.cap.uts && pattern.knit.scale==4);
     // A previous shader's MatCap float must not enable MatcapIntensity.
     assert(!pattern.cap.amount && pattern.hosiery);
+    assert(pattern.normal_scale==8 && pattern.rim_power==1);
+    const uint8_t weave[]="\x93"
+        "\x86\xaa" "ObjectType" "\x01\xa4" "Slot" "\x05\xaf" "CoordinateIndex"
+        "\x04\xac" "MaterialName" "\xa1x\xa8" "Property" "\xaf" "NormalIntensity" "\xa5" "Value" "\xa2" "16"
+        "\x86\xaa" "ObjectType" "\x01\xa4" "Slot" "\x05\xaf" "CoordinateIndex"
+        "\x04\xac" "MaterialName" "\xa1x\xa8" "Property" "\xa8" "RimPower" "\xa5" "Value" "\xa1" "3"
+        "\x86\xaa" "ObjectType" "\x01\xa4" "Slot" "\x05\xaf" "CoordinateIndex"
+        "\x04\xac" "MaterialName" "\xa1x\xa8" "Property" "\xae" "RotateMatcapUV" "\xa5" "Value" "\xa4" "-0.5";
+    data=(Bytes){weave,sizeof(weave)-1};
+    e.floats=unpack(&data);
+    assert(editor_apply(&e,&a,&pattern,name,1,5));
+    assert(pattern.normal_scale==16 && pattern.rim_power==3 && pattern.knit.rotation==-.5f);
     assert(surface_map(&plain,MAP_CAP)==plain.fx+FX_CAP && surface_map(&plain,MAP_GLINT_DOWN)==plain.glint+1);
 }
 static void long_editor_list(void){

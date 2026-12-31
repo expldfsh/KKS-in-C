@@ -141,7 +141,9 @@ static bool stocking_property(Surface *s,Bytes key,float x){
     else if(eq(key,"HighlightPower"))k->exponent=clampf(x,.01f,64);
     else if(eq(key,"HighlightIntensity"))k->highlight=clampf(x,0,2);
     else if(eq(key,"MatcapIntensity"))s->cap.amount=clampf(x,0,10);
-    else if(eq(key,"NormalIntensity"))s->rim_power=clampf(x,.01f,64);
+    else if(eq(key,"NormalIntensity"))s->normal_scale=clampf(x,.01f,64);
+    else if(eq(key,"RotateMatcapUV"))k->rotation=x;
+    else if(eq(key,"RimPower"))s->rim_power=clampf(x,.01f,64);
     else if(eq(key,"RimV"))k->rim=clampf(x,0,1);
     else if(eq(key,"Alpha"))s->opacity=clampf(x,0,1);
     else return false;
@@ -313,9 +315,9 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
     if(s->knit.enabled){
         s->hosiery=true;
         s->knit=(Stocking){.enabled=true,.pattern=1,.scale=4,.repeat_x=1,.repeat_y=1,
-            .exponent=1,.rim=1,.skin={.6f,.5f,.5f},.tint={.06f,.06f,.06f},.light=ONE};
+            .exponent=1,.rim=1,.skin={.6f,.5f,.5f},.tint={.065f,.065f,.065f},.light=ONE};
         s->cap=(MatCap){.tint={.5f,.5f,.5f},.normal=1,.add=1};
-        s->colors[0]=ONE;s->rim_power=8;
+        s->colors[0]=ONE;s->normal_scale=8;s->rim_power=1;
     }
     if(s->cap.uts){
         s->cap.tint=ONE;
@@ -496,9 +498,9 @@ void load_details(Actor *a){
         if(!data.n)continue;
         if(install_layer(a,&s->fx[k],data,true,true)){
             if(k==FX_CAP_NORMAL)s->cap.encoding=normal_encoding(&s->fx[k]);
-            // Both normal samplers of IBL_Shader_alpha read A/G directly.
+            // Both IBL_Shader_alpha and the stocking shader read A/G directly.
             // The material editor's normal conversion only replaces red.
-            if(k<2)s->encoding[k]=s->shader==SHADER_IBL_ALPHA?2:normal_encoding(&s->fx[k]);
+            if(k<2)s->encoding[k]=(s->shader==SHADER_IBL_ALPHA || s->knit.enabled)?2:normal_encoding(&s->fx[k]);
             a->edited++;
         }else a->ignored++;
     }

@@ -68,6 +68,13 @@ bool tangentFrame(float3 n,float4 tangent,float3 world,float2 uv,out float3 t,ou
 }
 float3 materialNormal(float3 n,float4 tangent,float3 world,float2 uv){
     if(channels.x+channels.y==0)return n;
+    if(knitPattern.z>0){
+        // The weave scales tangent-space Z, not the XY slopes.
+        float3 t,b;
+        if(channels.x==0 || !tangentFrame(n,tangent,world,uv,t,b))return n;
+        float2 xy=slopes(normalMap.Sample(normalSampler,uv*normalST.xy+normalST.zw),channels.x);
+        return normalize(t*xy.x+b*xy.y+n*style.z*sqrt(saturate(1-dot(xy,xy))));
+    }
     float2 xy=0;
     if(channels.x>0)xy+=slopes(normalMap.Sample(normalSampler,uv*normalST.xy+normalST.zw),channels.x)*style.z;
     if(channels.y>0)xy+=slopes(normal2Map.Sample(normal2Sampler,uv*normal2ST.xy+normal2ST.zw),channels.y)*finish.y;
@@ -86,11 +93,19 @@ float3 matcapLight(float3 lit,float3 geom,float3 mapped,float4 tangent,float3 wo
     float3 n=normalize(lerp(geom,mapped,capMasking.z));
     float3 right=normalize(cross(float3(0,1,0),viewAxis.xyz));
     float3 up=cross(viewAxis.xyz,right);
+    if(knitPattern.z>0){
+        float2 pos=.5*float2(dot(n,right),dot(n,up));
+        float sn,cs;
+        sincos(knitPattern.w,sn,cs);
+        float2 rotated=.5+float2(dot(pos,float2(cs,sn)),dot(pos,float2(-sn,cs)));
+        float3 reflection=capMap.Sample(capSampler,rotated*capST.xy+capST.zw).rgb;
+        return lit+reflection*capTint.rgb*cap.x;
+    }
     float2 st=saturate(.5+.5*float2(dot(n,right),-dot(n,up))/(1-2*cap.z));
     float3 sampleColor=capMap.SampleLevel(capSampler,clamp(st*capST.xy+capST.zw,.001,.999),cap.w).rgb;
     sampleColor*=capTint.rgb;
     float mask=capMask.Sample(capMaskSampler,uv*capMaskST.xy+capMaskST.zw).r;
-    mask=knitPattern.z>0?1:saturate(lerp(mask,1-mask,capMasking.y)+capMasking.x);
+    mask=saturate(lerp(mask,1-mask,capMasking.y)+capMasking.x);
     return lerp(lit,lerp(lit*sampleColor,lit+sampleColor,cap.y),mask*cap.x);
 }
 // The eye atlas mixes multiply and vivid light. The gradient selects
@@ -286,10 +301,11 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
         float edge=1-saturate(abs(dot(normalTex,eye)));
         float density=pow(max(edge,.0001),max(knitSkin.a,.001));
         float mask=capMask.Sample(capMaskSampler,uv*capMaskST.xy+capMaskST.zw).r;
+        mask*=capMasking.x;
         density+=(1-mask)*knitTint.a;
         float3 pattern=knitPattern.x*detailMap.Sample(detailSampler,uv*knitScale.x*detailST.xy+detailST.zw).rgb;
         pattern+=knitPattern.y*rampMap.Sample(rampSampler,uv*knitScale.yz*rampST.xy+rampST.zw).rgb;
-        float3 cloth=lerp(knitSkin.rgb,knitTint.rgb,saturate(lerp(density,1,pattern)));
+        float3 cloth=lerp(knitSkin.rgb,knitTint.rgb,lerp(density,1,pattern));
         float3 albedo=cloth*t.rgb*color.rgb;
         if(layers.y>0){
             float4 artwork=overMap.Sample(overSampler,uv);
@@ -519,7 +535,7 @@ Shaded main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
         o.color=o.guide=0;
         return o;
     }
-    if((style.x==3 || color.w==6 || color.w==5) && !front)discard;
+    if((knitPattern.z>0 || style.x==3 || color.w==6 || color.w==5) && !front)discard;
     o.color=shadePixel(normal,uv,bind,world,tangent);
     // Opaque texels of cutout/blended clothing occlude the character
     // and other layers. Submit the remaining coverage back-to-front.

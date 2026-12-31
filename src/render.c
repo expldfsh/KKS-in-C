@@ -530,13 +530,15 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
             v4(xyz(s->glint_color[1]),images[MAP_GLINT_DOWN]?s->glint_color[1].w:0),
             {cam.distance,(float)s->hair_layer,s->parallax,s->occlusion},
             {images[MAP_CAP]?cap->amount:0,cap->add,cap->zoom,cap->blur},
-            {cap->mask_bias,cap->inverse,cap->normal,cap->uts?cap->base_normal:1},
+            {k->enabled?(images[MAP_CAP_MASK]?1.f:.5f):cap->mask_bias,cap->inverse,cap->normal,cap->uts?cap->base_normal:1},
             v4(cap->tint,cap->alpha_bias),v4(forward,(float)cap->encoding),
             s->fx_uv[FX_CAP],s->fx_uv[FX_CAP_MASK],s->fx_uv[FX_CAP_NORMAL],
             v4(k->skin,k->enabled?1-k->denier:0),v4(k->tint,k->mask),
             v4(k->light,k->highlight),v4(k->edge,k->rim),
             {k->scale,k->repeat_x,k->repeat_y,k->exponent},
-            {images[MAP_DETAIL]?k->pattern:0,images[MAP_RAMP]?k->pattern2:0,(float)k->enabled,0},
+            // Unassigned pattern maps default to gray and white, respectively.
+            // The denier mask also defaults to gray. GPU fallback maps are white.
+            {images[MAP_DETAIL]?k->pattern:k->pattern*.5f,k->pattern2,(float)k->enabled,k->rotation},
             {(float)(s->coverage && images[MAP_UNDER]),(float)s->bra_atlas,(float)(a->partial&1),s->item_emission?(images[MAP_DETAIL]?2.f:1.f):0},
             {s->dual_ramp?(images[MAP_DETAIL]?2.f:1.f):0,s->shadow_extend,a->light.shadow_depth,
                 (float)(s->dual_ramp && images[MAP_CAP_MASK]!=NULL)}};

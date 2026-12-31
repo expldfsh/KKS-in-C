@@ -48,7 +48,7 @@ typedef struct {
 } MatCap;
 typedef struct {
     bool enabled;
-    float denier,mask,pattern,pattern2,scale,repeat_x,repeat_y,highlight,exponent,rim;
+    float denier,mask,pattern,pattern2,scale,repeat_x,repeat_y,highlight,exponent,rim,rotation;
     V3 skin,tint,light,edge;
 } Stocking;
 typedef struct {
