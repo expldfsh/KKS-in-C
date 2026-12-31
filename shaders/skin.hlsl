@@ -123,6 +123,9 @@ Out main(Domain domain) {
     if(patchEye.w>0){
         float width=saturate(.005*patchEye.w*(.3+.1*distance(patchEye.xyz,v.p)));
         v.p+=normalize(v.n)*width;
+        // Keep the silhouette at the same projected position, but
+        // behind its unexpanded surface even on split or bent normals.
+        v.p+=normalize(v.p-patchEye.xyz)*width;
     }
     o.position=mul(vp,float4(v.p,1));
     // Only bias depth under an actual opaque outer layer. Taper each
