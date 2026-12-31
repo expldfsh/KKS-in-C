@@ -6,6 +6,7 @@ $ErrorActionPreference = 'Stop'
 function Read-OutfitTrace([string]$File) {
     $rows = @{}
     $sample = $null
+    $cards = @{}
     $key = $null
     $gpu = $null
     foreach ($line in Get-Content -LiteralPath $File -Encoding UTF8) {
@@ -28,7 +29,12 @@ function Read-OutfitTrace([string]$File) {
         }
         if ($line -match '^gpu=(\d+) failed=0$') { $gpu = [int]$Matches[1] }
         if ($line -notmatch '^case=(\d+/\d+/\d+) ids=(-?\d+/-?\d+) ok=([01]) warnings=(\d+)') { continue }
-        $key = $Matches[1]
+        # An unrelated file in the library can shift the source indices.
+        # The ordered sample checksum below still has to match. Compare
+        # the ordinal within that sample and retain group and slot IDs.
+        $index, $group, $slot = $Matches[1] -split '/'
+        if (!$cards.ContainsKey($index)) { $cards[$index] = $cards.Count }
+        $key = "$($cards[$index])/$group/$slot"
         if ($rows.ContainsKey($key)) { throw 'Duplicate slot in trace' }
         $rows[$key] = [pscustomobject]@{
             Views = @{}
