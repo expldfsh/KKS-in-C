@@ -71,7 +71,9 @@ float4 main(float4 position:SV_Position,float2 uv:TEXCOORD0):SV_Target {
     if(c.a>0 && screen.w>=0){
         float4 receiver=guide.Load(int3(position.xy,0));
         float z=depthOrigin.x+receiver.x/max(receiver.a,.0001);
-        float neutral=saturate(receiver.z/max(receiver.a,.0001));
+        float response=receiver.z/max(receiver.a,.0001);
+        float neutral=saturate(response);
+        float inkWeight=1-saturate(-response);
         // Avoid stamping a second outline between adjoining eyelid, lip
         // and skin surfaces. Hair, accessories and true silhouettes still ink.
         float face=saturate(receiver.g/max(receiver.a,.0001));
@@ -95,7 +97,7 @@ float4 main(float4 position:SV_Position,float2 uv:TEXCOORD0):SV_Target {
         c.rgb*=lerp(1,180.0/255.0,occlusion);
         float lineAlpha=1-depthOrigin.w;
         float3 ink=lineAlpha<=.5?c.rgb*lineAlpha:c.a-(1-lineAlpha)*(2*c.a-c.rgb);
-        c.rgb=lerp(c.rgb,ink,saturate(width)*edge);
+        c.rgb=lerp(c.rgb,ink,saturate(width)*edge*inkWeight);
         // Only add light to the covered image. The background and UI
         // are composited later and retain the user's exact RGB values.
         float3 rgb=c.rgb/c.a;

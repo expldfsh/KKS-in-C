@@ -145,6 +145,7 @@ static bool stocking_property(Surface *s,Bytes key,float x){
     else if(eq(key,"RotateMatcapUV"))k->rotation=x;
     else if(eq(key,"RimPower"))s->rim_power=clampf(x,.01f,64);
     else if(eq(key,"RimV"))k->rim=clampf(x,0,1);
+    else if(eq(key,"OutlineWidth"))k->outline=fmaxf(x,0);
     else if(eq(key,"Alpha"))s->opacity=clampf(x,0,1);
     else return false;
     return true;

@@ -123,11 +123,9 @@ float3 matcapLight(float3 lit,float3 geom,float3 mapped,float4 tangent,float3 wo
     sampleColor=lerp(sampleColor,lit*(1-cap.y),attenuation);
     float3 multiplied=lit*lerp(1,sampleColor,mask*(1-attenuation));
     float3 added=lit+sampleColor*mask;
-    // A woven surface shows sheen at grazing angles. Fade the extra
-    // capture at normal incidence without toning down the woven base.
-    float facing=dot(n,eye);
-    float sheen=layers.w>0?saturate(1-facing*facing):1;
-    return saturate(lerp(lit,lerp(multiplied,added,cap.y),cap.x*sheen));
+    // Incidence is encoded by the capture coordinates and the separate
+    // rim mask. Don't apply another Fresnel term to the whole layer.
+    return lerp(lit,lerp(multiplied,added,cap.y),cap.x);
 }
 // The eye atlas mixes multiply and vivid light. The gradient selects
 // between the two dyes independently of the blend slider.
@@ -549,11 +547,13 @@ float4 shadePixel(float3 normal,float2 uv,float3 world,float4 tangent){
         float3 mid=first*shade1.rgb;
         lit=lerp(lerp(albedo,mid,amount.x),lerp(mid,second*shade2.rgb,amount.y),amount.x);
     }
-    lit+=rim+spec*specular.rgb;
+    lit+=spec*specular.rgb;
     if(cap.x>0){
         float shadow=saturate((steps.x-(.5+.5*light))/max(.001,steps.y));
         lit=matcapLight(lit,normalize(normal),mapped,tangent,world,uv,shadow);
     }
+    // Both UTS blend branches preserve the rim outside the multiply.
+    lit=capShadow.z>0?saturate(lit+rim):lit+rim;
     lit*=camera.w;
     // main_item_emission gates both stages by the saved power.
     // R selects the lit area and G excludes it, including neutral decals.
@@ -605,6 +605,9 @@ Shaded main(float4 position:SV_Position,centroid float3 normal:TEXCOORD0,centroi
     // The face and its painted parts already carry their own crease lines.
     // Keep their resolved fraction separate from total coverage in alpha.
     float facial=facePaint((int)color.w) || color.w==11;
-    o.guide=float4(z-depthOrigin.x,facial,neutral,o.color.a);
+    // UTS alpha has a depth mask but no ink pass. The knit shell's
+    // default outline width is zero. Record their actual coverage so the
+    // underlying object can still contribute a line through sheer cloth.
+    o.guide=float4(z-depthOrigin.x,facial,layers.w>0?-1:neutral,o.color.a);
     return o;
 }
