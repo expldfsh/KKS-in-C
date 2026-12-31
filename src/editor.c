@@ -465,6 +465,61 @@ void apply_overlays(Actor *a,Value plugins){
     }
 }
 
+// Pushup v0 stores the unclothed values separately from the current
+// sliders. Treat a coordinate as a layer over that base, never as an
+// edit to the card. Entries can be indexed maps or standalone records.
+static Value fit_fields(Value plugins){
+    Value v=member(plugins,"com.deathweasel.bepinex.pushup");
+    return integer(item(v,0),-1)==0?item(v,1):(Value){0};
+}
+static Value fit_layer(Value fields,bool top,int slot){
+    const char *key=slot<0?(top?"PushupCoordinate_TopData":"PushupCoordinate_BraData"):
+                          (top?"Pushup_TopData":"Pushup_BraData");
+    Value layer=embedded(member(fields,key));
+    if(slot>=0)layer=map_index(layer,slot);
+    return integer(member(layer,"EnablePushup"),0)?layer:(Value){0};
+}
+static float fit_value(Value fields,const char *key,float original){
+    Value x=member(fields,key);
+    return x.kind==NUMBER && x.number>=-2 && x.number<=3?(float)x.number:original;
+}
+static float stronger(Value top,Value bra,const char *key){
+    return clampf(fmaxf(fit_value(top,key,0),fit_value(bra,key,0)),0,1);
+}
+BodyFit outfit_fit(Value sliders,Value plugins,Value *coordinate,int slot,unsigned worn){
+    static const char *fields[]={"Size","VerticalPosition","HorizontalAngle","HorizontalPosition",
+        "VerticalAngle","Depth","Roundness","AreolaDepth","NippleWidth","NippleDepth"};
+    BodyFit fit={0};
+    Value card=fit_fields(plugins),base=embedded(member(card,"Pushup_BodyData"));
+    Value active=coordinate?fit_fields(*coordinate):card;
+    if(coordinate)slot=-1;
+    Value top=(worn&1)?fit_layer(active,true,slot):(Value){0};
+    Value bra=(worn&4)?fit_layer(active,false,slot):(Value){0};
+    if(!base.kind && !top.kind && !bra.kind)return fit;
+    Value advanced=integer(member(top,"UseAdvanced"),0)?top:
+                   integer(member(bra,"UseAdvanced"),0)?bra:(Value){0};
+    float *x=fit.value;
+    for(int i=0;i<SDL_arraysize(fields);i++){
+        Value saved=item(sliders,4+i);
+        if(saved.kind!=NUMBER || !isfinite(saved.number))return (BodyFit){0};
+        float v=fit_value(base,fields[i],(float)saved.number);
+        x[i]=fit_value(advanced,fields[i],v);
+    }
+    fit.active=true;
+    if(advanced.kind || (!top.kind && !bra.kind))return fit;
+    // Simple supports combine by maximum per control. Reducing depth
+    // changes size by a tenth of the displaced depth.
+    x[1]=fmaxf(x[1],stronger(top,bra,"Lift"));
+    float spread=1-stronger(top,bra,"PushTogether");
+    x[2]=fminf(x[2],spread);
+    x[3]=fminf(x[3],spread);
+    x[4]+=(.5f-x[4])*stronger(top,bra,"CenterNipples");
+    float depth=fminf(x[5],1-stronger(top,bra,"Squeeze"));
+    x[0]+=(x[5]-depth)/10;
+    x[5]=depth;
+    if(integer(member(top,"FlattenNipples"),0) || integer(member(bra,"FlattenNipples"),0))x[7]=x[9]=0;
+    return fit;
+}
 static const char *cloth_key(int category){
     static const char *parts[]={"ct_top_parts_A","ct_top_parts_B","ct_top_parts_C"};
     static const char *names[]={"ct_clothesTop","ct_clothesBot",NULL,NULL,"ct_gloves",

@@ -313,7 +313,7 @@ static void fit_colliders(Actor *a,HitShapes *h){
     V3 size=mul(scales(scales(r[0].s,r[2].s),scales(h->aid,r[3].s)),r[5].s.x);
     hit_target(a,"siri",p,size,xyz,true);
 }
-static void mapping(Actor *a,Shape *curves,int count,Value sliders,char *text,bool head) {
+static void mapping(Actor *a,Shape *curves,int count,Value sliders,char *text,bool head,BodyFit fit) {
     Skirt skirt={0};
     HitShapes hits={.aid=ONE};
     Bone cranium={.shape=REST},neck={.shape=REST};
@@ -326,6 +326,7 @@ static void mapping(Actor *a,Shape *curves,int count,Value sliders,char *text,bo
             index<0 || index>=sliders.count)continue;
         Value slider=item(sliders,index);
         if(slider.kind!=NUMBER)continue;
+        if(fit.active && index>=4 && index<14)slider.number=fit.value[index-4];
         Shape *s=NULL;
         for(int i=0;i<count;i++)if(!strcmp(curves[i].name,key)){s=curves+i;break;}
         if(!s)continue;
@@ -472,9 +473,7 @@ bool correct_head(Actor *a,Bytes data){
     hit_target(a,"head",ZERO,v(1.08f,1.08f,1.08f),0,false);
     return true;
 }
-void shape_read(Actor *a,Unity *u,const char *root,const char *curve_name,Value sliders,bool head){
-    Object *asset=find_object(u,49,curve_name);
-    Bytes data=string(field(fields(u,asset),"m_Script"));
+void shape_read(Actor *a,Bytes data,const char *root,Value sliders,bool head,BodyFit fit){
     int n=(int)u32(&data);
     if(n<=0 || n>2048 || sliders.kind!=LIST)return;
     Shape *curves=calloc(n,sizeof(Shape));
@@ -493,7 +492,7 @@ void shape_read(Actor *a,Unity *u,const char *root,const char *curve_name,Value 
         Bytes t=string(field(fields(&table,obj),"m_Script"));
         if(t.p && t.n<65536){
             char *text=malloc(t.n+1);
-            if(text && copy_text(text,t.n+1,t))mapping(a,curves,n,sliders,text,head);
+            if(text && copy_text(text,t.n+1,t))mapping(a,curves,n,sliders,text,head,fit);
             free(text);
         }
         unity_close(&table);

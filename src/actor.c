@@ -175,6 +175,7 @@ static int face_group(Bytes material,bool secondary){
 typedef struct {
     const char *root;
     const Catalog *db;
+    Bytes body_curve;
     Card *card;
     Actor *a;
     ModIndex index;
@@ -585,7 +586,6 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
         if(speed>0 && speed<=10)a->blink_speed=speed;
         a->independent_brow=sync.node && !number(sync);
     }
-    if(kind==BODY)shape_read(a,u,ctx->root,"cf_anmShapeBody",member(spec,"shapeValueBody"),false);
     if(kind==FACE){
         char curve[160];
         const char *suffix=strrchr(name,'_');
@@ -594,7 +594,8 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
         // lists sometimes omit the table, so keep the conventional fallback.
         if(part && part->shape_anime[0] && strcmp(part->shape_anime,"0") && find_object(u,49,part->shape_anime))
             SDL_strlcpy(curve,part->shape_anime,sizeof(curve));
-        shape_read(a,u,ctx->root,curve,member(spec,"shapeValueFace"),true);
+        Bytes data=string(field(fields(u,find_object(u,49,curve)),"m_Script"));
+        shape_read(a,data,ctx->root,member(spec,"shapeValueFace"),true,(BodyFit){0});
     }
     if(kind==ACCESSORY && !wearable && !legwear)place_accessory(a,&p,map,item(member(spec,"addMove"),2),part && part->hide_hair);
     if(kind==HAIR)place_part(a->bones+map[0],vector(member(spec,"pos"),ZERO),
@@ -738,7 +739,7 @@ static float opening(Value status,const char *key,float limit){
     Value x=member(status,key);
     return x.kind==NUMBER && x.number>=0 && x.number<=1?fminf((float)x.number,limit):limit;
 }
-static bool body_and_rig(Build *ctx){
+static bool body_and_rig(Build *ctx,Bytes *script){
     Actor *a=ctx->a;
     Unity u;
     bool studio=open_resource(&u,ctx->root,"studio/base/00.unity3d");
@@ -749,6 +750,14 @@ static bool body_and_rig(Build *ctx){
         // Non-Studio installations retain the character rig fallback.
         if(!rig)rig=attach(ctx,&base,"p_cf_body_bone",-1,-1,(Value){0},NULL)!=0;
         ok=rig && attach(ctx,&base,"p_cf_body_00",BODY,0,ctx->card->body,NULL);
+        // Coverage and actual half-wear are known only after loading the
+        // garments. Keep the small curve table, not the entire body bundle.
+        Bytes data=string(field(fields(&base,find_object(&base,49,"cf_anmShapeBody")),"m_Script"));
+        if(ok && data.n && data.n<=8u<<20){
+            uint8_t *copy=malloc(data.n);
+            if(copy)*script=(Bytes){memcpy(copy,data.p,data.n),data.n};
+            else ok=false;
+        }
         unity_close(&base);
     }
     int parent=bone(a,"cf_s_head");
@@ -786,23 +795,13 @@ static bool build_actor(Build *job,Outfit *override){
     a->hide_eye_glint=integer(member(card->status,"hideEyesHighlight"),0)!=0;
     a->skin=vector(member(card->body,"skinMainColor"),v(1,.84f,.77f));
     a->failure=BAD_BODY;
-    if(!body_and_rig(&ctx))return false;
+    if(!body_and_rig(&ctx,&job->body_curve))return false;
     int head=bone(a,"cf_s_head");
     a->failure=BAD_HEAD;
     if(!piece(&ctx,100,integer(member(card->face,"headId"),-1),FACE,head,card->face))return false;
     bool face=false;
     for(int i=0;i<a->ns;i++)face|=a->surfaces[i].kind==FACE;
     if(!face)return false;
-    if(integer(member(card->body,"typeBone"),0)){
-        Unity table;
-        bool applied=false;
-        if(open_resource(&table,ctx.root,"list/shapecorrect/shapecorrect.unity3d")){
-            Object *record=find_object(&table,49,"shapecorrect");
-            applied=correct_head(a,string(field(fields(&table,record),"m_Script")));
-            unity_close(&table);
-        }
-        if(!applied)a->ignored++;
-    }
     int crown=bone(a,"cf_J_FaceUp_ty");
     for(int i=0;i<4;i++){
         ctx.hair=i;
@@ -851,6 +850,19 @@ static bool build_actor(Build *job,Outfit *override){
         if(parent<0){missing(a,cat,integer(member(spec,"id"),-1),NULL,"未找到配件挂点");continue;}
         ctx.accessory=(int)i;
         piece(&ctx,cat,integer(member(spec,"id"),-1),ACCESSORY,parent,spec);
+    }
+    Value sliders=member(card->body,"shapeValueBody");
+    BodyFit fit=outfit_fit(sliders,card->plugins,override?&override->plugins:NULL,a->slot,a->garments & ~a->partial);
+    shape_read(a,job->body_curve,ctx.root,sliders,false,fit);
+    if(integer(member(card->body,"typeBone"),0)){
+        Unity table;
+        bool applied=false;
+        if(open_resource(&table,ctx.root,"list/shapecorrect/shapecorrect.unity3d")){
+            Object *record=find_object(&table,49,"shapecorrect");
+            applied=correct_head(a,string(field(fields(&table,record),"m_Script")));
+            unity_close(&table);
+        }
+        if(!applied)a->ignored++;
     }
     if(a->garments)clothes_overlays(a,override?override->plugins:card->plugins,override?-1:a->slot);
     apply_overlays(a,card->plugins);
@@ -916,6 +928,7 @@ bool assemble_job(Actor *a,const char *root,const Catalog *db,Card *card,int slo
         ok=mod_cached(&ctx.index,root,serial,expected);
     }
     if(ok)ok=build_actor(&ctx,override);
+    free((void*)ctx.body_curve.p);
     if(ok)studio_grade(root,&a->grade);
     if(cancelled(&ctx)){a->failure=CANCELLED_JOB;ok=false;}
     else if(ok)a->failure=ASSEMBLED;

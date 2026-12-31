@@ -95,6 +95,25 @@ static void copy_rules(void){
     e.standalone=true;
     assert(material_copies(&e,source,2,0,1,names,1)==1 && eq(names[0],"y"));
 }
+static void garment_shape(void){
+    const uint8_t values[]={0x9e,0,0,0,0,1,0,1,1,0,1,1,1,1,1};
+    Bytes data={values,sizeof(values)};
+    Value sliders=unpack(&data);
+    const uint8_t ext[]="\x81\xbe" "com.deathweasel.bepinex.pushup" "\x92\x00\x82"
+        "\xae" "Pushup_TopData" "\x81\x04\x84\xac" "EnablePushup" "\x01\xa4" "Lift" "\x01\xa7" "Squeeze" "\x01\xae" "FlattenNipples" "\x01"
+        "\xae" "Pushup_BraData" "\x81\x04\x83\xac" "EnablePushup" "\x01\xab" "UseAdvanced" "\x01\xa4" "Size" "\x02";
+    data=(Bytes){ext,sizeof(ext)-1};
+    Value plugin=unpack(&data);
+    assert(!outfit_fit(sliders,plugin,NULL,4,0).active);
+    assert(!outfit_fit(sliders,plugin,NULL,3,1).active);
+    BodyFit fit=outfit_fit(sliders,plugin,NULL,4,1);
+    assert(fit.active && fit.value[0]==1.1f && fit.value[1]==1 && fit.value[5]==0);
+    assert(!fit.value[7] && !fit.value[9] && fit.value[8]==1);
+    fit=outfit_fit(sliders,plugin,NULL,4,5);
+    assert(fit.active && fit.value[0]==2 && fit.value[1]==0);
+    assert(!outfit_fit(sliders,plugin,&(Value){0},4,1).active);
+    assert(item(sliders,4).number==1);
+}
 static void fabric_controls(void){
     #define FABRIC_ROW(key,value) "\x86\xaa" "ObjectType" "\x01\xa4" "Slot" "\x05\xaf" "CoordinateIndex" \
         "\x04\xac" "MaterialName" "\xa1x\xa8" "Property" key "\xa5" "Value" value
@@ -559,7 +578,7 @@ int main(int argc, char **argv) {
     Vertex vertex={.pos={1,0,0},.weights={0.25f,0.75f},.joints={0,1}};
     Mat skin[2]={identity(),transform((TRS){ZERO,axis(v(0,0,1),PI/2),ONE})};
     assert(len(sub(deform(&vertex,skin),v(.25f,.75f,0)))<1e-5f);
-    data_test();shared_maps();copy_rules();fabric_controls();long_editor_list();hair_slots();component_edits();
+    data_test();shared_maps();copy_rules();garment_shape();fabric_controls();long_editor_list();hair_slots();component_edits();
     V3 anchor=v(.2f,.3f,0),crossing=v(.02f,.3f,0);
     V3 safe=limit_swing(anchor,crossing,ZERO,v(0,1,0),.08f);
     assert(fabsf(safe.x-.08f)<1e-5f && safe.y==anchor.y);
