@@ -28,7 +28,7 @@ float2 depthAt(float2 uv){
 }
 // At a discontinuity, ink the nearer side only. Use coverage, not the
 // background color, so the edge is identical in straight-alpha exports.
-float contour(float z,float2 sampleZ,float2 other,float bias){
+float contour(float z,float2 sampleZ,float2 other,float2 beyond,float bias){
     // A plane viewed edge-on has a large first depth derivative, even
     // though it has no outline. Extrapolate its one-sided slope across
     // the center pixel. Require a jump beyond that slope and the depth
@@ -36,7 +36,11 @@ float contour(float z,float2 sampleZ,float2 other,float bias){
     float slope=other.y*max(0,z-other.x);
     float dz=sampleZ.x-z;
     float tolerance=max(bias,slope);
-    return 1-sampleZ.y+sampleZ.y*smoothstep(tolerance,tolerance*3,dz-slope);
+    // A subpixel gap at a mesh join can resolve one sample of the
+    // background surface. Don't dilate this isolated depth spike into
+    // four marks a full stroke width away from the gap.
+    float support=1-beyond.y+beyond.y*smoothstep(bias,bias*3,beyond.x-z);
+    return 1-sampleZ.y+sampleZ.y*support*smoothstep(tolerance,tolerance*3,dz-slope);
 }
 // Filter local occlusion, never the depths of unrelated surfaces. A
 // distant skirt and a nearby leg must not average into a new occluder.
@@ -75,9 +79,14 @@ float4 main(float4 position:SV_Position,float2 uv:TEXCOORD0):SV_Target {
         float edge=0;
         float bias=max(.002,unit*2.0);
         [unroll] for(int axis=0;axis<2;axis++){
-            float2 stepUV=screen.xy*max(width,1)*(axis==0?float2(1,0):float2(0,1));
+            float2 pixel=screen.xy*(axis==0?float2(1,0):float2(0,1));
+            float2 stepUV=pixel*max(width,1);
             float2 a=depthAt(uv+stepUV),b=depthAt(uv-stepUV);
-            edge=max(edge,max(contour(z,a,b,bias),contour(z,b,a,bias)));
+            // The corroborating texel must lie outside the bilinear pair.
+            float2 nextUV=pixel*(ceil(max(width,1))+1);
+            float pos=contour(z,a,b,depthAt(uv+nextUV),bias);
+            float neg=contour(z,b,a,depthAt(uv-nextUV),bias);
+            edge=max(edge,max(pos,neg));
         }
         float occlusion=localShadow(uv,z,unit,neutral);
         c.rgb*=lerp(1,180.0/255.0,occlusion);
