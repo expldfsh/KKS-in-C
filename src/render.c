@@ -596,7 +596,6 @@ static bool scene_targets(Render *r){
     SDL_GPUTextureCreateInfo guide=info;
     guide.format=SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;guide.usage=usage;
     guide.sample_count=SDL_GPU_SAMPLECOUNT_1;
-    guide.num_levels=SDL_min(r->w,r->h)>=8?4:1;
     r->guide=SDL_CreateGPUTexture(r->gpu,&guide);
     if(r->samples){
         info.usage=SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;info.format=SCENE_FORMAT;
@@ -694,7 +693,6 @@ bool render_frame(Render *r,const Actor *a,Camera cam,void *capture,int width,in
         draw(r,cmd,pass,a,cam,false);
         for(int i=0;i<a->ns;i++)if(blended(a->surfaces+i)){draw(r,cmd,pass,a,cam,true);break;}
         SDL_EndGPURenderPass(pass);
-        if(SDL_min(w,h)>=8 && cam.channel==BEAUTY)SDL_GenerateMipmapsForGPUTexture(cmd,r->guide);
         finish_scene(r,cmd,target,cam,bg);
     }else{
         SDL_GPUColorTargetInfo color={.texture=target,.load_op=SDL_GPU_LOADOP_CLEAR,

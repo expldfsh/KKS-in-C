@@ -21,9 +21,9 @@ float3 grade(float3 rgb,float size){
     float3 b=colorStrip.SampleLevel(colorSampler,uv+min(z+1,size-1)*stride,0).rgb;
     return lerp(a,b,p.b-z);
 }
-float2 depthAt(float2 uv,float level){
-    float2 edge=min(.5,.5*exp2(level)*screen.xy);
-    float2 g=guide.SampleLevel(guideSampler,clamp(uv,edge,1-edge),level).rg;
+float2 depthAt(float2 uv){
+    float2 edge=.5*screen.xy;
+    float2 g=guide.SampleLevel(guideSampler,clamp(uv,edge,1-edge),0).rg;
     return float2(depthOrigin.x+g.x/max(g.y,.0001),g.y);
 }
 // At a discontinuity, ink the nearer side only. Use coverage, not the
@@ -38,9 +38,29 @@ float contour(float z,float2 sampleZ,float2 other,float bias){
     float tolerance=max(bias,slope);
     return 1-sampleZ.y+sampleZ.y*smoothstep(tolerance,tolerance*3,dz-slope);
 }
-float contact(float z,float2 sampleZ,float bias){
-    float dz=z-sampleZ.x;
-    return sampleZ.y*smoothstep(bias,bias*3,dz)*(1-smoothstep(.06,.21,dz));
+// Filter local occlusion, never the depths of unrelated surfaces. A
+// distant skirt and a nearby leg must not average into a new occluder.
+// Opposing taps remove the linear slope of the receiving surface.
+float contact(float z,float2 nearZ,float2 farZ,float bias){
+    float dz=z-nearZ.x;
+    float slope=farZ.y*max(0,farZ.x-z);
+    return nearZ.y*smoothstep(bias,bias*3,dz-slope)*(1-smoothstep(.012,.06,dz));
+}
+float localShadow(float2 uv,float z,float unit,float neutral){
+    // Separable binomial weights over a compact 5x5 footprint. Include
+    // every texel so a thin caster can't stamp several offset silhouettes.
+    float amount=0;
+    [unroll] for(int i=1;i<=12;i++){
+        int2 p=int2((i+2)%5-2,(i+2)/5);
+        float2 delta=screen.xy*p;
+        float2 a=depthAt(uv-delta),b=depthAt(uv+delta);
+        float bias=max(.002,length(float2(p))*unit);
+        float2 tap=abs(p);
+        float2 w=1+3*step(tap,1)+2*step(tap,0);
+        float up=(1-neutral)*p.y/length(float2(p));
+        amount+=w.x*w.y*((1+up)*contact(z,a,b,bias)+(1-up)*contact(z,b,a,bias));
+    }
+    return amount/256;
 }
 float4 main(float4 position:SV_Position,float2 uv:TEXCOORD0):SV_Target {
     float4 c=scene.Load(int3(position.xy,0));
@@ -52,31 +72,14 @@ float4 main(float4 position:SV_Position,float2 uv:TEXCOORD0):SV_Target {
         // Project the native distance-dependent outline width onto the
         // covered side. Keep fractional coverage for subpixel silhouettes.
         float width=.005*screen.w*(.3+.1*z)/max(unit,.00001);
-        float edge=0,shadow=0;
-        float radius=clamp(.012/max(unit,.00001),1.5,16);
+        float edge=0;
         float bias=max(.002,unit*2.0);
-        float level=clamp(log2(radius*.68),0,3);
         [unroll] for(int axis=0;axis<2;axis++){
             float2 stepUV=screen.xy*max(width,1)*(axis==0?float2(1,0):float2(0,1));
-            float2 a=depthAt(uv+stepUV,0),b=depthAt(uv-stepUV,0);
+            float2 a=depthAt(uv+stepUV),b=depthAt(uv-stepUV);
             edge=max(edge,max(contour(z,a,b,bias),contour(z,b,a,bias)));
         }
-        [unroll] for(int i=0;i<4;i++){
-            float2 dir=float2(i<2?1:0,i<2?0:1)*(i%2?1:-1);
-            shadow+=contact(z,depthAt(uv+dir*screen.xy*radius*.55,max(0,level-1)),max(bias,.65*radius*unit));
-        }
-        // Retain local crevice contact even for unlit face paint. Only
-        // the directional term is modulated by the material shadow.
-        float ambient=shadow;
-        shadow=0;
-        // Short upper-hemisphere contacts darken bangs, collars and folds
-        // without casting a shadow from distant limbs or the backdrop.
-        [unroll] for(int j=-1;j<=1;j++){
-            float2 delta=float2(j*.68,-1)*screen.xy*radius;
-            shadow+=contact(z,depthAt(uv+delta,level),max(bias,radius*unit));
-            shadow+=.6*contact(z,depthAt(uv+delta*1.85,min(3,level+1)),max(bias,1.6*radius*unit));
-        }
-        float occlusion=saturate((ambient+shadow*(1-neutral))*.14);
+        float occlusion=localShadow(uv,z,unit,neutral);
         c.rgb*=lerp(1,180.0/255.0,occlusion);
         float lineAlpha=1-depthOrigin.w;
         float3 ink=lineAlpha<=.5?c.rgb*lineAlpha:c.a-(1-lineAlpha)*(2*c.a-c.rgb);
