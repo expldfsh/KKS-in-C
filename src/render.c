@@ -480,7 +480,7 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
         SDL_GPUTexture **images=m->images+MAP_COUNT*i;
         // A fully opaque white can use the read-only depth pipeline.
         // Keep the existing depth test against hair and occluding clothing.
-        SDL_GPUGraphicsPipeline *next=translucent || s->kind==WHITE?r->translucent:r->pipeline;
+        SDL_GPUGraphicsPipeline *next=translucent || s->kind==WHITE || s->kind==IRIS?r->translucent:r->pipeline;
         if(active!=next){
             SDL_BindGPUGraphicsPipeline(pass,next);
             active=next;

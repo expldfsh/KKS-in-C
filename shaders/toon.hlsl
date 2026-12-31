@@ -233,15 +233,15 @@ float3 clothTone(float3 albedo,float light,float nh,float2 uv,float2 detail){
     shadow*=1-min(select,channels.w>0?channels.w-1:0);
     return lerp(shadow,1,lit);
 }
+float2 irisUV(float2 uv,float2 offset){
+    float s,c;
+    sincos(irisControl.z,s,c);
+    float2 centered=uv*texST.xy+texST.zw+irisControl.xy+offset-.5;
+    return mul(float2x2(c,s,-s,c),centered)+.5;
+}
 float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangent){
     int kind=(int)color.w;
-    if(kind==6){
-        float s,c;
-        sincos(irisControl.z,s,c);
-        uv=mul(float2x2(c,-s,s,c),uv-.5)+.5;
-    }
-    float2 baseUV=uv*texST.xy+texST.zw;
-    if(kind==6)baseUV+=irisControl.xy;
+    float2 baseUV=kind==6?irisUV(uv,0):uv*texST.xy+texST.zw;
     float2 maskUV=uv*maskST.xy+maskST.zw;
     if(kind!=6 && any(texST!=float4(1,1,0,0)))baseUV=frac(baseUV);
     if(any(maskST!=float4(1,1,0,0)))maskUV=frac(maskUV);
@@ -401,7 +401,7 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
         float above=saturate(layers.y)*over.a;
         // The overlay blit stores straight color and the maximum alpha
         // of the two layers. It does not unpremultiply the iris twice.
-        clip(max(t.a,max(below,above))-.45);
+        alpha*=max(t.a,max(below,above));
         float3 paint=lerp(t.rgb,under.rgb,below);
         if(trim.w>0){
             float2 mask=saturate(.5+(q+float2(0,gradient.y))*gradient.z);
@@ -411,6 +411,7 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
         albedo=lerp(irisColor(paint,albedo),over.rgb,above);
         tone=1;
     }else if(kind==5){
+        alpha*=t.a;
         if(secondary.w>0)albedo=lerp(secondary.rgb,albedo,t.r);
         tone=1;
     }
@@ -437,14 +438,23 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
     float glint=strand || layerFlags.w>0 || rampControl.x>0?0:saturate(detail.r*channels.z);
     if(kind!=6)albedo=lerp(albedo,over.rgb,saturate(layers.y)*over.a);
     if(kind==6){
+        // The two highlight layers share a single maximum-coverage pass.
+        // Their authored offsets are applied before rotating the iris.
+        float4 top=0,bottom=0;
         if(upperTint.a>0){
-            float4 h=upperMap.Sample(upperSampler,baseUV+glintOffset.xy);
-            albedo=lerp(albedo,h.rgb*upperTint.rgb,h.a*upperTint.a);
+            float2 p=irisUV(uv,glintOffset.xy);
+            float4 h=upperMap.Sample(upperSampler,saturate(p));
+            top=float4(h.r*upperTint.rgb,h.a*upperTint.a);
         }
         if(lowerTint.a>0){
-            float4 h=lowerMap.Sample(lowerSampler,baseUV+glintOffset.zw);
-            albedo=lerp(albedo,h.rgb*lowerTint.rgb,h.a*lowerTint.a);
+            float2 p=irisUV(uv,glintOffset.zw);
+            float4 h=lowerMap.Sample(lowerSampler,saturate(p));
+            bottom=float4(h.r*lowerTint.rgb,h.a*lowerTint.a);
         }
+        float4 highlight=max(top,bottom);
+        albedo=lerp(albedo,highlight.rgb,highlight.a);
+        alpha=max(alpha,highlight.a*properties.y);
+        clip(alpha-.003);
     }
     if(skinAndView.w==1)return float4(saturate(albedo),alpha);
     if(skinAndView.w==2)return float4(.5+.5*n,alpha);
@@ -479,7 +489,7 @@ struct Shaded {
 Shaded main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOORD1,
             float3 bind:TEXCOORD2,float3 world:TEXCOORD3,float4 tangent:TEXCOORD4,
             bool front:SV_IsFrontFace){
-    if(style.x==3 && !front)discard;
+    if((style.x==3 || color.w==6 || color.w==5) && !front)discard;
     Shaded o;
     o.color=shadePixel(normal,uv,bind,world,tangent);
     // Opaque texels of cutout/blended clothing occlude the character
