@@ -345,6 +345,9 @@ static float overlay_mode(const Surface *s,int slot,const SDL_GPUTexture *image)
     if(!image)return 0;
     return upload_layout(s,slot)==TEX_COVERAGE_RGB?2.f:1.f;
 }
+// Build a separate model while the current one stays drawable. Batch
+// uploads may already have been submitted when a later allocation fails.
+// Only the success path below releases the active model.
 bool render_model(Render *r,Actor *a){
     int nv=0,ni=0,bones=0;
     for(int i=0;i<a->ns;i++){
@@ -368,6 +371,9 @@ bool render_model(Render *r,Actor *a){
     if(!m.vertices || !m.controls || !m.indices || !m.palette || !m.upload || !temp)goto fail;
     Control *data=SDL_MapGPUTransferBuffer(r->gpu,temp,false);
     if(!data)goto fail;
+    // One transfer holds source controls, then domain vertices, then indices.
+    // A domain vertex selects a control or a triangle of controls. Keep the
+    // source offset (first) separate from the per-mesh bone offset (base).
     Domain *vtx=(Domain*)(data+a->nv);
     uint32_t *idx=(uint32_t*)(vtx+nv);
     int base=0,first=0;
@@ -496,6 +502,9 @@ static void composite(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPUTexture *target
     SDL_DrawGPUPrimitives(pass,4,1,0,0);
     SDL_EndGPURenderPass(pass);
 }
+// Each mesh indexes its own bind matrices. Concatenate in upload order,
+// including hidden surfaces, so a visibility toggle never shifts a joint.
+// With column vectors, the inverse bind acts before the animated world pose.
 static bool palette(Render *r,SDL_GPUCommandBuffer *cmd,const Actor *a){
     Model *m=&r->model;
     Mat *dest=SDL_MapGPUTransferBuffer(r->gpu,m->upload,true);
@@ -773,6 +782,9 @@ static bool bloom_scene(Render *r,SDL_GPUCommandBuffer *cmd){
     }
     return true;
 }
+// Grade the foreground before edge filtering. When filtering is enabled,
+// pass transparent black to finish.hlsl and apply the chosen background
+// once in edge.hlsl. The menu is composited after both passes.
 static void finish_scene(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPUTexture *target,Camera cam,SDL_FColor bg,int width,int height){
     bool glow=cam.channel==BEAUTY && bloom_scene(r,cmd);
     bool smooth=cam.channel==BEAUTY && r->edge && r->graded;
@@ -832,6 +844,8 @@ bool render_frame(Render *r,const Actor *a,Camera cam,void *capture,int width,in
         SDL_GPUColorTargetInfo colors[]={
             scene_target(r->scene,r->msaa),scene_target(r->guide,r->guide_ms)
         };
+        // reversed_perspective maps the far plane to zero. Pair this clear
+        // value with the pipeline's GREATER_OR_EQUAL test.
         SDL_GPUDepthStencilTargetInfo z={.texture=r->depth,.load_op=SDL_GPU_LOADOP_CLEAR,
             .store_op=SDL_GPU_STOREOP_DONT_CARE,.clear_depth=0,.cycle=true};
         SDL_GPURenderPass *pass=SDL_BeginGPURenderPass(cmd,colors,2,&z);

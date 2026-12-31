@@ -647,6 +647,10 @@ Shaded main(float4 position:SV_Position,centroid float3 normal:TEXCOORD0,centroi
     float facial=facePaint((int)color.w) || color.w==11;
     // Reserve the negative half for single-layer hosiery. A translucent
     // overlay attenuates it along with the underlying material.
+    // finish.hlsl reads this alongside the color target. Relative depth
+    // keeps precision near the actor in a half-float buffer. The third
+    // channel selects fabric grading for negative values and otherwise
+    // controls the directionality of the contact shadow.
     o.guide=float4(z-depthOrigin.x,facial,knitPattern.z<0?-1:neutral,o.color.a);
     return o;
 }

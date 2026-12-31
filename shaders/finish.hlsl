@@ -76,6 +76,8 @@ float4 main(float4 position:SV_Position,float2 uv:TEXCOORD0):SV_Target {
         }
         // Only add light to the covered image. The background and UI
         // are composited later and retain the user's exact RGB values.
+        // A resolved edge may be only partly covered. Grade the material color
+        // independently of coverage and multiply by alpha again for composition.
         float3 rgb=c.rgb/c.a;
         float3 spill=depthOrigin.z*glow.SampleLevel(glowSampler,uv,0).rgb;
         // Screen blend operates on bounded display values only.
