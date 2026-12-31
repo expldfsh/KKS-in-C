@@ -392,15 +392,15 @@ static V3 fit_contacts(V3 p,V3 start,V3 link,V3 plane,float particle,const Capsu
 static void solve_point(PointState *p,V3 start,V3 link,V4 parent,Spring s,const Particle *root,
                         int step,const Capsule *shapes,int count){
     bool integrate=root->steps>0;
-    V3 velocity=sub(p->at,p->previous);
-    V3 carried=add(p->at,step?ZERO:root->movement);
+    if(!integrate && !root->initial){
+        // Keep both samples in the owner's frame. Reapplying stiffness
+        // between ticks can pull a solved contact across a seam, injecting
+        // a different velocity at 120 Hz than at the authored 60 Hz.
+        p->previous=add(p->previous,root->movement);
+        p->at=add(p->at,root->movement);
+        return;
+    }
     predict(p,start,link,step?ZERO:root->movement,root->force,s,integrate);
-    // Don't re-apply an unconstrained radial push to an already solved
-    // particle on redraw. Still project the new link onto its contact arc.
-    V3 correction=sub(p->at,carried);
-    bool displaced=integrate || root->initial || dot(correction,correction)>1e-14f;
-    // Stiffness and parent motion are evaluated between simulation ticks
-    // too. Enforce their contacts and axis on every presented prediction.
     V3 normal=ZERO;
     bool axis=s.axis>=1 && s.axis<=3;
     if(axis)normal=rotation_axis(parent,s.axis-1);
@@ -409,16 +409,15 @@ static void solve_point(PointState *p,V3 start,V3 link,V4 parent,Spring s,const 
     float radius=s.radius*root->scale;
     for(int i=0;i<2;i++){
         V3 at=p->at;
-        if(displaced && s.contacts)at=collide(shapes,count,at,radius,start,len(link));
+        if(s.contacts)at=collide(shapes,count,at,radius,start,len(link));
         if(axis)at=add(start,perpendicular(sub(at,start),normal));
         at=fixed_length(start,link,at);
-        if(s.contacts && count)at=fit_contacts(at,start,link,normal,radius,shapes,count,s,displaced && i==0);
+        if(s.contacts && count)at=fit_contacts(at,start,link,normal,radius,shapes,count,s,i==0);
         if(i && overlap(at,radius,shapes,count)>=overlap(p->at,radius,shapes,count))break;
         p->at=at;
         if(!root->initial || !s.contacts || !count || overlap(at,radius,shapes,count)<1e-12f)break;
     }
-    // Corrections on a fractional tick are not new Verlet velocity.
-    if(!integrate)p->previous=root->initial?p->at:sub(p->at,velocity);
+    if(!integrate)p->previous=p->at;
 }
 // Interpolate only the displayed pose when rendering faster than the
 // authored simulation rate. Keep the Verlet samples intact and reapply
@@ -428,8 +427,8 @@ static V3 present_point(const PointState *p,V3 start,V3 link,V4 parent,Spring s,
     // One frame ahead of the previous sample. At the authored rate
     // this reaches the current solution with no additional delay.
     float phase=root->elapsed+dt*s.rate;
-    if(phase>=1 || root->initial || !s.rate)return p->at;
-    V3 at=lerp(p->previous,p->at,phase);
+    if(root->initial || !s.rate || (phase>=1 && root->steps))return p->at;
+    V3 at=phase>=1?p->at:lerp(p->previous,p->at,phase);
     V3 normal=ZERO;
     if(s.axis>=1 && s.axis<=3){
         normal=rotation_axis(parent,s.axis-1);

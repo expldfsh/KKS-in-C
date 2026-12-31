@@ -169,6 +169,14 @@ static void particle_test(void){
         assert(fabsf(len(position(&a,1))-.1f)<1e-5f);
         assert(len(sub(first,position(&a,1)))<1e-6f);
     }
+    // A moving obstacle still affects the displayed link on an in-between
+    // frame. Neither Verlet sample may be rewritten by that contact.
+    a.collider[0].center.x=.01f;
+    motion_update(&a,&m,NULL,1.f/120);
+    assert(position(&a,1).x>.034f);
+    assert(len(sub(first,bones[1].particle.joint.at))<1e-6f);
+    assert(len(sub(first,bones[1].particle.joint.previous))<1e-6f);
+    a.collider[0].center.x=-.01f;
     bones[1].spring.stiffness=saved_stiffness;
     motion_update(&a,&m,NULL,1.f/60);
     assert(position(&a,1).x>.014f && fabsf(len(position(&a,1))-.1f)<1e-5f);
