@@ -156,6 +156,13 @@ static void fabric_controls(void){
     data=(Bytes){tint,sizeof(tint)-1};
     e.colors=unpack(&data);
     assert(editor_apply(&e,&a,&swapped,name,1,5) && len(sub(swapped.colors[0],v(0,1,0)))==0);
+    Surface uniform={.kind=CLOTH,.edited=true,.mask=swapped.mask};
+    assert(editor_apply(&e,&a,&uniform,name,1,5));
+    assert(len(sub(uniform.colors[0],v(0,1,0)))==0);
+    for(int k=1;k<3;k++)assert(len(sub(uniform.colors[k],ONE))==0);
+    uniform.edited=false;
+    uniform.colors[1]=ZERO;
+    assert(editor_apply(&e,&a,&uniform,name,1,5) && len(uniform.colors[1])==0);
     Surface dyed={.kind=CLOTH,.cap={.uts=true},.shader=SHADER_ALPHA,.edited=true,.mask=swapped.mask};
     assert(editor_apply(&e,&a,&dyed,name,1,5));
     assert(len(sub(dyed.colors[0],v(0,1,0)))==0 && len(sub(dyed.colors[1],ONE))==0);

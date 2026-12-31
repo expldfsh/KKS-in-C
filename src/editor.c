@@ -500,7 +500,8 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
     }
     // An outfit's CustomTextureCreate inputs are already baked into a
     // replacement main map. Keep explicit material dyes and custom masks.
-    if(s->edited && s->kind==CLOTH && (s->cap.uts || (cloth_alpha && !painted_mask))){
+    bool generated=s->shader==SHADER_BASE || cloth_alpha;
+    if(s->edited && s->kind==CLOTH && (s->cap.uts || (generated && !painted_mask))){
         for(int k=0;k<3;k++)if(!(material_dyes&(1u<<k)))s->colors[k]=ONE;
     }
     // Clothing dyes feed CustomTextureCreate. Replacing its result does
