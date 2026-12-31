@@ -258,10 +258,16 @@ static void displacement_test(void){
     uint32_t indices[]={0,1,2,2,1,3};
     layers[0].mesh=(Mesh){.nv=4,.ni=6,.vertices=quad,.indices=indices};
     layers[0].displacement.maximum=3;
+    layers[0].displacement.density=(Bytes){png,n};
     layers[0].displacement.texture=(Bytes){png,n};
     load_details(&a);
     Patch patch=layers[0].patch;
-    assert(patch.nv==20 && patch.ni==54);
+    assert(patch.nv==20 && patch.ni==54 && patch.divisions==3);
+    assert(!layers[0].displacement.density.n);
+    // The common midpoint is red, despite the zero alpha in that texel.
+    assert((patch.points[6].ids[3]&1023)==1023 && (patch.points[12].ids[3]>>20)==1023);
+    assert(patch.points[6].coarse==patch.points[12].coarse);
+    assert(fabsf(patch.points[2].coarse-.005f*(.25f-1.f/3))<1e-6f);
     V3 positions[20]={0};
     for(int i=0;i<patch.nv;i++){
         Domain d=patch.points[i];

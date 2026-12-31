@@ -130,7 +130,7 @@ typedef struct {
     uint32_t joints[4];
     V4 blink,blink_normal,brow,plane;
 } Control;
-_Static_assert(sizeof(Control)==144 && sizeof(Domain)==32,"GPU control layout");
+_Static_assert(sizeof(Control)==144 && sizeof(Domain)==36,"GPU control layout");
 static Control control(const Vertex *p,int base){
     Control out={
         .pos=v4(p->pos,p->uv[0]),.normal=v4(p->normal,p->uv[1]),.tangent=p->tangent,

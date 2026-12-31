@@ -58,18 +58,19 @@ typedef struct {
 } Stocking;
 typedef struct {
     bool enabled,smooth_set;
-    float multiplier,full,maximum,smooth;
+    float multiplier,full,maximum,smooth,minimum,bias;
     V4 uv;
-    Bytes texture;
+    Bytes texture,density;
 } Displacement;
-// The first three indices select original controls. The last lane of
-// bary holds the sampled offset in model units, independent of skinning.
-typedef struct {uint32_t ids[4];V4 bary;} Domain;
+// ids.xyz index the controls. ids.w packs three 10-bit edge masks.
+// bary.w and coarse hold the domain and corner-interpolated offsets.
+typedef struct {uint32_t ids[4];V4 bary;float coarse;} Domain;
 typedef struct {
     Domain *points;
     uint32_t *indices;
     int nv,ni;
     V3 *planes;
+    int divisions;
     float smooth;
     bool fitted;
 } Patch;

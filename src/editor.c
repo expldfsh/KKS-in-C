@@ -194,6 +194,8 @@ static bool property(Surface *s,Bytes key,Value value){
     if(!isfinite(x))return false;
     if(s->displacement.enabled){
         if(eq(key,"TessMax")){s->displacement.maximum=clampf(x,1,5);return true;}
+        if(eq(key,"TessMin")){s->displacement.minimum=clampf(x,1,5);return true;}
+        if(eq(key,"TessBias")){s->displacement.bias=fmaxf(0,x);return true;}
         if(eq(key,"TessSmooth")){
             s->displacement.smooth=clampf(x,0,1);
             s->displacement.smooth_set=true;
@@ -314,6 +316,8 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
                     s->displacement.enabled=eq(name.raw,"xukmi/MainItemPlusTess") ||
                         eq(name.raw,"xukmi/MainAlphaPlusTess") || eq(name.raw,"xukmi/MainOpaquePlusTess");
                     s->displacement.maximum=4;
+                    s->displacement.minimum=1;
+                    s->displacement.bias=75;
                     s->displacement.uv=(V4){1,1,0,0};
                     s->dual_ramp=eq(name.raw,"Shader Forge/main_opaque");
                     s->item_emission=eq(name.raw,"Shader Forge/main_item_emission");
@@ -405,6 +409,11 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
         if(!matches(row,type,slot,e->standalone?-1:a->slot) || !same(member(row,"MaterialName").raw,material))continue;
         Bytes key=member(row,"Property").raw;
         int id=integer(member(row,"TexID"),-1);
+        if(s->displacement.enabled && eq(key,"TessTex")){
+            Value png=id<0?(Value){0}:map_index(e->images,id);
+            if(png.kind==BIN)s->displacement.density=png.raw;
+            continue;
+        }
         if(s->displacement.enabled && eq(key,"DisplaceTex")){
             Displacement *d=&s->displacement;
             pair(member(row,"Scale"),&d->uv.x,&d->uv.y);
@@ -479,7 +488,7 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
 // PlusTess displaces the surface along the authored normal. Sample
 // the red height and its separate alpha mask at each triangle domain point.
 // Keep source data immutable and displace each material copy independently.
-static float sample_height(const Image *map,float u,float v){
+static float sample_height(const Image *map,float u,float v,bool density){
     if(!map->pixels || !isfinite(u) || !isfinite(v))return 0;
     float x=(u-floorf(u))*map->w-.5f,y=(v-floorf(v))*map->h-.5f;
     int ix=(int)floorf(x),iy=(int)floorf(y);
@@ -490,21 +499,21 @@ static float sample_height(const Image *map,float u,float v){
         float w=(i?x-ix:1-(x-ix))*(j?y-iy:1-(y-iy))/255.f;
         r+=w*p[0];alpha+=w*p[3];
     }
-    return (2*powf(r,1/2.2f)-1)*alpha;
+    return density?r:(2*powf(r,1/2.2f)-1)*alpha;
 }
 static float displacement(const Displacement *d,const Image *map,float u,float v){
-    float h=sample_height(map,u*d->uv.x+d->uv.z,v*d->uv.y+d->uv.w);
+    float h=sample_height(map,u*d->uv.x+d->uv.z,v*d->uv.y+d->uv.w,false);
     return .01f*d->multiplier*(h+d->full);
 }
 // SDL GPU has no hull/domain stages. Build a bounded triangular lattice
 // once and evaluate the surface from posed controls in the vertex shader.
 // Use the same odd partition on every edge to avoid cracks, including at
 // UV seams. Keep shared controls in the same order for both incident faces.
-static bool patch_build(Surface *s,int n,float smooth,const Image *map,int *budget){
+static bool patch_build(Surface *s,int n,float smooth,const Image *map,const Image *density,int *budget){
     const Mesh *m=&s->mesh;
     int stride=(n+1)*(n+2)/2;
     if(n<2 || n>5 || m->ni<3 || m->ni%3 || m->ni/3>*budget/stride)return false;
-    Patch patch={.nv=m->ni/3*stride,.ni=m->ni*n*n,.smooth=smooth};
+    Patch patch={.nv=m->ni/3*stride,.ni=m->ni*n*n,.smooth=smooth,.divisions=n};
     patch.points=calloc(patch.nv,sizeof(*patch.points));
     patch.indices=calloc(patch.ni,sizeof(*patch.indices));
     if(!patch.points || !patch.indices){
@@ -520,6 +529,20 @@ static bool patch_build(Surface *s,int n,float smooth,const Image *map,int *budg
         for(int j=1;j<3;j++)for(int k=j;k>0 && ids[seq[k-1]]>ids[seq[k]];k--){
             int swap=seq[k-1];seq[k-1]=seq[k];seq[k]=swap;
         }
+        // Xukmi samples the density map at the undeformed UV midpoint
+        // of each edge, at mip 0. Store the three samples opposite the
+        // sorted corners. Red is independent of the height alpha mask.
+        uint32_t edges=0;
+        float corner[3]={0};
+        for(int k=0;k<3;k++){
+            const Vertex *a=m->vertices+ids[seq[k]];
+            const Vertex *b=m->vertices+ids[seq[(k+1)%3]];
+            const Vertex *c=m->vertices+ids[seq[(k+2)%3]];
+            if(map)corner[k]=displacement(&s->displacement,map,a->uv[0],a->uv[1]);
+            float mask=density->pixels?sample_height(density,.5f*(b->uv[0]+c->uv[0]),
+                                                      .5f*(b->uv[1]+c->uv[1]),true):1;
+            edges|=(uint32_t)roundf(mask*1023)<<(10*k);
+        }
         for(int y=0;y<=n;y++)for(int x=0;x<=n-y;x++){
             Domain *sample=patch.points+at;
             int w[3]={n-x-y,x,y};
@@ -532,6 +555,8 @@ static bool patch_build(Surface *s,int n,float smooth,const Image *map,int *budg
             }
             float offset=map?displacement(&s->displacement,map,u,v):0;
             sample->bary=(V4){weight[0],weight[1],weight[2],offset};
+            sample->ids[3]=edges;
+            sample->coarse=weight[0]*corner[0]+weight[1]*corner[1]+weight[2]*corner[2];
             int next=at+n-y+1;
             if(x+y<n){
                 patch.indices[out++]=at;
@@ -552,12 +577,16 @@ static bool patch_build(Surface *s,int n,float smooth,const Image *map,int *budg
 }
 static void displace_garment(Surface *s,int n,float smooth,int *budget){
     Displacement *d=&s->displacement;
-    Bytes input=d->texture;
-    d->texture=(Bytes){0};
+    Bytes input=d->texture,mask=d->density;
+    d->texture=d->density=(Bytes){0};
     if(!d->multiplier && !smooth)return;
     Image map={0};
     if(input.n && !image_png(&map,input,true))d->multiplier=0;
-    if(patch_build(s,n,smooth,d->multiplier?&map:NULL,budget)){
+    Image density={0};
+    if(mask.n)image_png(&density,mask,true);
+    bool built=patch_build(s,n,smooth,d->multiplier?&map:NULL,&density,budget);
+    free(density.pixels);
+    if(built){
         free(map.pixels);
         return;
     }
