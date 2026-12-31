@@ -283,6 +283,8 @@ static bool obscured(V3 eye,V3 end,const Capsule *shapes,int count){
     }
     return false;
 }
+// from and to are camera rays at unit forward depth. Project the same
+// sweep to each mobile joint's depth before measuring contact in world units.
 void sweep_dynamics(Actor *a,V3 eye,V3 forward,V3 from,V3 to){
     const float hover_gain=1.65f;
     V3 stroke=sub(to,from);
@@ -578,6 +580,9 @@ static void solve_point(PointState *p,V3 start,V3 link,V4 parent,Spring s,const 
 // Interpolate only the displayed pose when rendering faster than the
 // authored simulation rate. Keep the Verlet samples intact and reapply
 // link and contact constraints relative to the displayed parent.
+// Interpolation between two valid particles can shorten a link or cross a
+// collider. Restore those constraints for drawing without feeding the display
+// position back into the next simulation step.
 static V3 present_point(const PointState *p,V3 start,V3 link,V4 parent,Spring s,const Particle *root,
                         float dt,const Capsule *shapes,int count){
     // One frame ahead of the previous sample. At the authored rate
@@ -850,6 +855,8 @@ static float blink_rate(const Actor *a,Motion *m,float dt){
     if(!b->remaining)b->stage=START;
     return 1-fraction;
 }
+// Start each update from the sampled local transforms. Apply secondary
+// motion last so the next sample cannot accumulate last frame's deflection.
 static void tick(Actor *a,Motion *m,const Clip *clip,float dt) {
     if(m->cut){
         // A menu selection teleports every anchor. Start secondary motion

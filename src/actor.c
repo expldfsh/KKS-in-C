@@ -7,6 +7,8 @@ int bone(const Actor *a,const char *name) {
     for(int i=0;i<a->nb;i++)if(!strcmp(a->bones[i].name,name))return i;
     return -1;
 }
+// Parents precede children in the assembled bone array. This order lets
+// a single forward pass propagate a local edit through every attached part.
 void world_pose(Actor *a) {
     for(int i=0;i<a->nb;i++){
         Bone *b=a->bones+i;
@@ -77,6 +79,9 @@ void toggle_accessory(Actor *a,int slot){
     }
     refresh_visibility(a);
 }
+// map converts prefab-local joint indices to actor indices. Shared joints
+// can reuse the base rig. Keep indices across attachments because growing
+// a->bones may invalidate every previously returned Bone pointer.
 static bool join(Actor *a,Prefab *p,int parent,bool shared,int *map,int kind){
     if(a->nb+p->count>16384)return false;
     Bone *more=realloc(a->bones,(a->nb+p->count)*sizeof(Bone));
@@ -846,6 +851,8 @@ done:
 }
 static bool piece(Build *ctx,int cat,int id,int style,int parent,Value spec) {
     if(cancelled(ctx))return false;
+    // A fitting replaces only clothing and accessories. Preserve the original
+    // character's resolver for the head and hair, even if numeric IDs collide.
     bool trial=ctx->override && (style==CLOTH || style==ACCESSORY);
     const Reference *ref=redirect(trial?&ctx->trial:&ctx->redirects,cat,id,trial?-1:ctx->a->slot,ctx->accessory);
     int previous_missing=ctx->a->missing,filtered=ctx->filtered;
@@ -1004,6 +1011,8 @@ static bool build_actor(Build *job,Outfit *override){
         ctx.accessory=(int)i;
         piece(&ctx,cat,integer(member(spec,"id"),-1),ACCESSORY,parent,spec);
     }
+    // Resolve garment-dependent body adjustments after attachment. A requested
+    // layer may have been absent, hidden or replaced by its half-dressed variant.
     Value sliders=member(card->body,"shapeValueBody");
     BodyFit fit=outfit_fit(sliders,card->plugins,override?&override->plugins:NULL,a->slot,a->garments & ~a->partial);
     shape_read(a,job->body_curve,ctx.root,sliders,false,fit);
