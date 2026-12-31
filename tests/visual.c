@@ -237,7 +237,11 @@ int main(int argc,char **argv){
         // A raw clip samples the skeleton before the garment solver.
         // Reproduce a menu transition, including the prior neutral pose.
         const char *frames=SDL_getenv("KKS_TEST_POSE_FRAMES");
-        if(frames && !strncmp(name,"Stand_",6)){
+        if(SDL_getenv("KKS_TEST_FIRST_FRAME") && !strncmp(name,"Stand_",6)){
+            Motion motion=motion_start(&a);
+            motion.blink=false;
+            motion_update(&a,&motion,&c,0);
+        }else if(frames && !strncmp(name,"Stand_",6)){
             int index=atoi(name+6),steps=atoi(frames);
             if((unsigned)index>=STAND_COUNT || steps<1 || steps>600)goto done;
             Clip poses[NATIVE_CLIPS]={0};
