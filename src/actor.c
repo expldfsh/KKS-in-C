@@ -17,6 +17,8 @@ void world_pose(Actor *a) {
 void actor_free(Actor *a){
     for(int i=0;i<a->ns;i++){
         mesh_free(&a->surfaces[i].mesh);
+        free(a->surfaces[i].patch.points);
+        free(a->surfaces[i].patch.indices);
         for(int j=0;j<MAP_COUNT;j++)release_map(a,surface_map(a->surfaces+i,j));
     }
     free(a->surfaces);free(a->bones);free(a->grade.pixels);free(a->ramp.pixels);

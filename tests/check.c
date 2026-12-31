@@ -228,6 +228,44 @@ static void displacement_test(void){
     load_details(&a);
     assert(!layers[0].displacement.texture.n);
     for(int i=0;i<3;i++)assert(fabsf(vertices[i].pos.z-.005f*(1.25f-i))<1e-6f);
+
+    // Two adjacent triangles traverse the common edge in opposite directions.
+    Vertex quad[4]={0};
+    for(int i=0;i<4;i++){
+        quad[i].uv[0]=(i%2?5.f:1.f)/6;
+        quad[i].uv[1]=i/2;
+        quad[i].normal=v(0,0,1);
+    }
+    uint32_t indices[]={0,1,2,2,1,3};
+    layers[0].mesh=(Mesh){.nv=4,.ni=6,.vertices=quad,.indices=indices};
+    layers[0].displacement.maximum=3;
+    layers[0].displacement.texture=(Bytes){png,n};
+    load_details(&a);
+    Patch patch=layers[0].patch;
+    assert(patch.nv==20 && patch.ni==54);
+    V3 positions[20]={0};
+    for(int i=0;i<patch.nv;i++){
+        Domain d=patch.points[i];
+        float w[]={d.bary.x,d.bary.y,d.bary.z};
+        assert(fabsf(w[0]+w[1]+w[2]-1)<1e-6f);
+        for(int j=0;j<3;j++){
+            assert(d.ids[j]<4 && w[j]>=0);
+            positions[i].x+=w[j]*(d.ids[j]%2);
+            positions[i].y+=w[j]*(d.ids[j]/2);
+        }
+        positions[i].z=d.bary.w;
+    }
+    for(int i=0;i<patch.ni;i+=3){
+        uint32_t *t=patch.indices+i;
+        assert(t[0]<20 && t[1]<20 && t[2]<20);
+        V3 p=positions[t[0]],q=positions[t[1]],r=positions[t[2]];
+        assert(fabsf(cross(sub(q,p),sub(r,p)).z-1.f/9)<1e-6f);
+    }
+    assert(!memcmp(positions+6,positions+12,sizeof(V3)));
+    assert(!memcmp(positions+8,positions+11,sizeof(V3)));
+    assert(fabsf(positions[2].z-.005f*(.25f+(2*powf(2.f/3,1/2.2f)-1)/3))<1e-6f);
+    assert(quad[0].pos.z==0);
+    free(patch.points);free(patch.indices);
     mz_free(png);
 }
 static void shared_maps(void){

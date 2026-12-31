@@ -20,8 +20,13 @@ struct Out {
     float3 world:TEXCOORD3;
     float4 tangent:TEXCOORD4;
 };
-Out main(Domain domain) {
-    Control v=controls[domain.ids.x];
+struct Posed {
+    float3 p,n;
+    float4 tangent;
+    float2 uv;
+    float3 bind;
+};
+Posed skin(Control v) {
     // Recess only the upper scalp under an intersecting headpiece. This
     // disappears automatically when the accessory is hidden.
     if(options.x==1)v.p.y-=max(0,v.p.y-.125)*options.y;
@@ -36,27 +41,56 @@ Out main(Domain domain) {
         p+=v.weights[i]*(v.p.x*a+v.p.y*b+v.p.z*c+palette[j+3].xyz);
         x+=v.weights[i]*a;y+=v.weights[i]*b;z+=v.weights[i]*c;
     }
-    Out o;
+    Posed o;
     // Cofactors of the blended skin matrix preserve the normal under
     // nonuniform shape scaling. Do not divide by near-zero determinants.
     float signDet=dot(x,cross(y,z))<0?-1:1;
     float3 n=signDet*(v.n.x*cross(y,z)+v.n.y*cross(z,x)+v.n.z*cross(x,y));
     if(dot(n,n)<1e-18)n=v.n.x*x+v.n.y*y+v.n.z*z;
-    o.normal=dot(n,n)>1e-18?normalize(n):float3(0,0,1);
+    o.n=dot(n,n)>1e-18?normalize(n):float3(0,0,1);
     float3 t=v.tangent.x*x+v.tangent.y*y+v.tangent.z*z;
     o.tangent=float4(t,signDet*v.tangent.w);
-    o.position=mul(vp,float4(p,1));
+    o.p=p;
+    o.bind=v.p.xyz;
+    o.uv=float2(v.p.w,v.n.w);
+    return o;
+}
+float3 projectPlane(float3 p,Posed vertex){
+    return dot(p-vertex.p,vertex.n)*vertex.n;
+}
+Posed evaluate(Domain d){
+    Posed a=skin(controls[d.ids.x]);
+    if(!face.y)return a;
+    // Skin all three corners before interpolation. Merging the original
+    // influences into four weights here would shear fitted cloth at bends.
+    Posed b=skin(controls[d.ids.y]),c=skin(controls[d.ids.z]),r;
+    float3 w=d.bary.xyz;
+    r.bind=a.bind*w.x+b.bind*w.y+c.bind*w.z;
+    r.uv=a.uv*w.x+b.uv*w.y+c.uv*w.z;
+    r.tangent=a.tangent*w.x+b.tangent*w.y+c.tangent*w.z;
+    r.n=a.n*w.x+b.n*w.y+c.n*w.z;
+    float3 p=a.p*w.x+b.p*w.y+c.p*w.z;
+    float3 correction=projectPlane(p,a)*w.x+projectPlane(p,b)*w.y+projectPlane(p,c)*w.z;
+    r.p=p-face.z*correction+d.bary.w*r.n;
+    return r;
+}
+Out main(Domain domain) {
+    Posed v=evaluate(domain);
+    Out o;
+    o.position=mul(vp,float4(v.p,1));
     // Only bias depth under an actual opaque outer layer. Taper each
     // separately so removing the top cannot push bare shoulders backwards.
     if(options.x==0){
-        float upper=smoothstep(-.065,.02,v.p.y);
+        float upper=smoothstep(-.065,.02,v.bind.y);
         float covered=lerp(options.w,options.z,upper);
-        float cover=covered*(1-smoothstep(.145,.188,abs(v.p.x)))*
-                            (1-smoothstep(.218,.26,abs(v.p.y)));
+        float cover=covered*(1-smoothstep(.145,.188,abs(v.bind.x)))*
+                            (1-smoothstep(.218,.26,abs(v.bind.y)));
         o.position.z-=cover*.00048/max(.1,o.position.w);
     }
-    if(options.x==6 && closed>.97)o.position=float4(2,2,2,1);
-    o.uv=float2(v.p.w,v.n.w);
-    o.world=p;
+    if(options.x==6 && (v.bind.x<0?options.z:options.w)>.97)o.position=float4(2,2,2,1);
+    o.uv=v.uv;
+    o.world=v.p;
+    o.normal=v.n;
+    o.tangent=v.tangent;
     return o;
 }

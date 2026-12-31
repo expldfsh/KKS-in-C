@@ -55,10 +55,19 @@ typedef struct {
 } Stocking;
 typedef struct {
     bool enabled;
-    float multiplier,full;
+    float multiplier,full,maximum,smooth;
     V4 uv;
     Bytes texture;
 } Displacement;
+// The first three indices select original controls. The last lane of
+// bary holds the sampled offset in model units, independent of skinning.
+typedef struct {uint32_t ids[4];V4 bary;} Domain;
+typedef struct {
+    Domain *points;
+    uint32_t *indices;
+    int nv,ni;
+    float smooth;
+} Patch;
 typedef struct {
     char name[128];
     int kind;
@@ -72,6 +81,7 @@ typedef struct {
     MatCap cap;
     Stocking knit;
     Displacement displacement;
+    Patch patch;
     V4 fx_uv[FX_COUNT],shadow,shade,shade_color[2];
     V3 specular;
     float specular_power,rim_power,normal_scale2;

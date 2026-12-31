@@ -183,6 +183,8 @@ static bool property(Surface *s,Bytes key,Value value){
     }
     if(!isfinite(x))return false;
     if(s->displacement.enabled){
+        if(eq(key,"TessMax")){s->displacement.maximum=clampf(x,1,5);return true;}
+        if(eq(key,"TessSmooth")){s->displacement.smooth=clampf(x,0,1);return true;}
         if(eq(key,"DisplaceMultiplier")){s->displacement.multiplier=clampf(x,-1,1);return true;}
         if(eq(key,"DisplaceFull")){s->displacement.full=clampf(x,-1,1);return true;}
     }
@@ -295,7 +297,9 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
             if(name.kind==TEXT){
                 ShaderKind shader=shader_kind(name.raw);
                 if(s->kind==CLOTH || s->kind==ACCESSORY){
-                    s->displacement.enabled=eq(name.raw,"xukmi/MainItemPlusTess");
+                    s->displacement.enabled=eq(name.raw,"xukmi/MainItemPlusTess") ||
+                        eq(name.raw,"xukmi/MainAlphaPlusTess") || eq(name.raw,"xukmi/MainOpaquePlusTess");
+                    s->displacement.maximum=4;
                     s->displacement.uv=(V4){1,1,0,0};
                     s->dual_ramp=eq(name.raw,"Shader Forge/main_opaque");
                     s->item_emission=eq(name.raw,"Shader Forge/main_item_emission");
@@ -447,8 +451,8 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
     return true;
 }
 
-// MainItemPlusTess displaces the surface along the authored normal. Sample
-// the red height and its separate alpha mask at the original mesh vertices.
+// PlusTess displaces the surface along the authored normal. Sample
+// the red height and its separate alpha mask at each triangle domain point.
 // Keep source data immutable and displace each material copy independently.
 static float sample_height(const Image *map,float u,float v){
     if(!map->pixels || !isfinite(u) || !isfinite(v))return 0;
@@ -463,17 +467,79 @@ static float sample_height(const Image *map,float u,float v){
     }
     return (2*powf(r,1/2.2f)-1)*alpha;
 }
-static void displace_garment(Surface *s){
+static float displacement(const Displacement *d,const Image *map,float u,float v){
+    float h=sample_height(map,u*d->uv.x+d->uv.z,v*d->uv.y+d->uv.w);
+    return .01f*d->multiplier*(h+d->full);
+}
+// SDL GPU has no hull/domain stages. Build a bounded triangular lattice
+// once and evaluate the surface from posed controls in the vertex shader.
+// Use the same odd partition on every edge to avoid cracks, including at
+// UV seams. Keep shared controls in the same order for both incident faces.
+static bool patch_build(Surface *s,int n,float smooth,const Image *map,int *budget){
+    const Mesh *m=&s->mesh;
+    int stride=(n+1)*(n+2)/2;
+    if(n<2 || n>5 || m->ni<3 || m->ni%3 || m->ni/3>*budget/stride)return false;
+    Patch patch={.nv=m->ni/3*stride,.ni=m->ni*n*n,.smooth=smooth};
+    patch.points=calloc(patch.nv,sizeof(*patch.points));
+    patch.indices=calloc(patch.ni,sizeof(*patch.indices));
+    if(!patch.points || !patch.indices){
+        free(patch.points);free(patch.indices);return false;
+    }
+    int at=0,out=0;
+    for(int t=0;t<m->ni;t+=3){
+        const uint32_t *ids=m->indices+t;
+        if(ids[0]>=(uint32_t)m->nv || ids[1]>=(uint32_t)m->nv || ids[2]>=(uint32_t)m->nv){
+            free(patch.points);free(patch.indices);return false;
+        }
+        int seq[3]={0,1,2};
+        for(int j=1;j<3;j++)for(int k=j;k>0 && ids[seq[k-1]]>ids[seq[k]];k--){
+            int swap=seq[k-1];seq[k-1]=seq[k];seq[k]=swap;
+        }
+        for(int y=0;y<=n;y++)for(int x=0;x<=n-y;x++){
+            Domain *sample=patch.points+at;
+            int w[3]={n-x-y,x,y};
+            float weight[3],u=0,v=0;
+            for(int k=0;k<3;k++){
+                sample->ids[k]=ids[seq[k]];
+                weight[k]=(float)w[seq[k]]/n;
+                const Vertex *p=m->vertices+sample->ids[k];
+                u+=weight[k]*p->uv[0];v+=weight[k]*p->uv[1];
+            }
+            float offset=map?displacement(&s->displacement,map,u,v):0;
+            sample->bary=(V4){weight[0],weight[1],weight[2],offset};
+            int next=at+n-y+1;
+            if(x+y<n){
+                patch.indices[out++]=at;
+                patch.indices[out++]=at+1;
+                patch.indices[out++]=next;
+            }
+            if(x+y+1<n){
+                patch.indices[out++]=at+1;
+                patch.indices[out++]=next+1;
+                patch.indices[out++]=next;
+            }
+            at++;
+        }
+    }
+    s->patch=patch;
+    *budget-=patch.nv;
+    return true;
+}
+static void displace_garment(Surface *s,int *budget){
     Displacement *d=&s->displacement;
     Bytes input=d->texture;
     d->texture=(Bytes){0};
-    if(!d->enabled || !d->multiplier)return;
+    if(!d->enabled || (!d->multiplier && !d->smooth))return;
     Image map={0};
     if(input.n && !image_png(&map,input,true))return;
+    int n=(int)ceilf(d->maximum)|1;
+    if(patch_build(s,n,d->smooth,&map,budget)){
+        free(map.pixels);
+        return;
+    }
     for(int i=0;i<s->mesh.nv;i++){
         Vertex *p=s->mesh.vertices+i;
-        float h=sample_height(&map,p->uv[0]*d->uv.x+d->uv.z,p->uv[1]*d->uv.y+d->uv.w);
-        float offset=.01f*d->multiplier*(h+d->full);
+        float offset=displacement(d,&map,p->uv[0],p->uv[1]);
         p->pos=add(p->pos,mul(p->normal,offset));
     }
     free(map.pixels);
@@ -494,7 +560,8 @@ static int normal_encoding(const Image *map){
     return green>samples*160?3:2;
 }
 void load_details(Actor *a){
-    for(int i=0;i<a->ns;i++)displace_garment(a->surfaces+i);
+    int budget=600000;
+    for(int i=0;i<a->ns;i++)displace_garment(a->surfaces+i,&budget);
     // Small ramps first. A large detail mask must not displace them.
     static const int order[]={FX_RAMP,FX_CAP,FX_CAP_MASK,FX_DETAIL,FX_NORMAL2,FX_NORMAL,FX_CAP_NORMAL};
     for(int pass=0;pass<FX_COUNT;pass++)for(int i=0;i<a->ns;i++){

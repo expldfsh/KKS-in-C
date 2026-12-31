@@ -125,7 +125,6 @@ typedef struct {
     uint32_t joints[4];
     V4 blink,blink_normal,brow;
 } Control;
-typedef struct {uint32_t ids[4];V4 bary;} Domain;
 _Static_assert(sizeof(Control)==128 && sizeof(Domain)==32,"GPU control layout");
 static Control control(const Vertex *p,int base){
     Control out={
@@ -320,8 +319,14 @@ static bool weave_moments(const Surface *s,int slot){
     return slot==MAP_NORMAL2 && s->shader==SHADER_IBL_ALPHA && s->fx[FX_NORMAL2].format==4;
 }
 bool render_model(Render *r,Actor *a){
-    int vs=a->nv*sizeof(Domain),cs=a->nv*sizeof(Control),is=a->ni*4,bones=0;
-    for(int i=0;i<a->ns;i++)bones+=a->surfaces[i].mesh.nb;
+    int nv=0,ni=0,bones=0;
+    for(int i=0;i<a->ns;i++){
+        const Surface *s=a->surfaces+i;
+        bones+=s->mesh.nb;
+        nv+=s->patch.nv?s->patch.nv:s->mesh.nv;
+        ni+=s->patch.ni?s->patch.ni:s->mesh.ni;
+    }
+    int vs=nv*sizeof(Domain),cs=a->nv*sizeof(Control),is=ni*4;
     Model m={0};
     m.images=calloc(2*a->ns*MAP_COUNT,sizeof(*m.images));
     if(!m.images)return false;
@@ -337,16 +342,25 @@ bool render_model(Render *r,Actor *a){
     Control *data=SDL_MapGPUTransferBuffer(r->gpu,temp,false);
     if(!data)goto fail;
     Domain *vtx=(Domain*)(data+a->nv);
-    uint32_t *idx=(uint32_t*)(vtx+a->nv);
+    uint32_t *idx=(uint32_t*)(vtx+nv);
     int base=0,first=0;
     for(int i=0;i<a->ns;i++){
         const Mesh *s=&a->surfaces[i].mesh;
-        for(int j=0;j<s->nv;j++){
-            data[first+j]=control(s->vertices+j,base);
-            vtx[j]=(Domain){.ids={first+j},.bary={1,0,0,0}};
+        const Patch *patch=&a->surfaces[i].patch;
+        for(int j=0;j<s->nv;j++)data[first+j]=control(s->vertices+j,base);
+        if(patch->nv){
+            for(int j=0;j<patch->nv;j++){
+                vtx[j]=patch->points[j];
+                for(int k=0;k<3;k++)vtx[j].ids[k]+=first;
+            }
+            memcpy(idx,patch->indices,patch->ni*sizeof(*idx));
+            vtx+=patch->nv;idx+=patch->ni;
+        }else{
+            for(int j=0;j<s->nv;j++)vtx[j]=(Domain){.ids={first+j},.bary={1,0,0,0}};
+            memcpy(idx,s->indices,s->ni*sizeof(*idx));
+            vtx+=s->nv;idx+=s->ni;
         }
-        memcpy(idx,s->indices,s->ni*sizeof(*idx));
-        first+=s->nv;vtx+=s->nv;idx+=s->ni;base+=s->nb;
+        first+=s->nv;base+=s->nb;
     }
     SDL_UnmapGPUTransferBuffer(r->gpu,temp);
     SDL_GPUCommandBuffer *cmd=SDL_AcquireGPUCommandBuffer(r->gpu);
@@ -516,7 +530,8 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
             }
             order[j]=(Draw){i,vi,ii,queue,z};
         }
-        vi+=s->mesh.nv;ii+=s->mesh.ni;
+        vi+=s->patch.nv?s->patch.nv:s->mesh.nv;
+        ii+=s->patch.ni?s->patch.ni:s->mesh.ni;
     }
     for(int j=0;j<count;j++){
         int i=order[j].surface;
@@ -537,6 +552,9 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
         scene.options.z=s->kind==BODY?(float)((outer&1)!=0):a->blink_meshes?lids[0]:0;
         scene.options.w=s->kind==BODY?(float)((outer&2)!=0):a->blink_meshes?lids[1]:0;
         scene.face.x=a->brow;
+        scene.face.y=s->patch.nv!=0;
+        scene.face.z=s->patch.smooth;
+        int indices_count=s->patch.ni?s->patch.ni:s->mesh.ni;
         SDL_PushGPUVertexUniformData(cmd,0,&scene,sizeof(scene));
         V3 gaze=a->eye_look;
         if(s->kind==IRIS && strstr(s->name,"_R"))gaze.x=gaze.z;
@@ -596,12 +614,12 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
         if(prepass){
             // Depth only. Skip every texture lookup and lighting operation.
             SDL_PushGPUFragmentUniformData(cmd,0,&(V4){0,0,0,-1},sizeof(V4));
-            SDL_DrawGPUIndexedPrimitives(pass,s->mesh.ni,1,order[j].ii,order[j].vi,0);
+            SDL_DrawGPUIndexedPrimitives(pass,indices_count,1,order[j].ii,order[j].vi,0);
             SDL_BindGPUGraphicsPipeline(pass,next);
             SDL_BindGPUFragmentSamplers(pass,0,maps,SDL_arraysize(maps));
         }
         SDL_PushGPUFragmentUniformData(cmd,0,&settings,sizeof(settings));
-        SDL_DrawGPUIndexedPrimitives(pass,s->mesh.ni,1,order[j].ii,order[j].vi,0);
+        SDL_DrawGPUIndexedPrimitives(pass,indices_count,1,order[j].ii,order[j].vi,0);
     }
 }
 static bool scene_targets(Render *r){
