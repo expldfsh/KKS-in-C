@@ -306,7 +306,7 @@ float3 bodyOverlay(float3 base,float3 layer){
     float3 dye=paint.r*(upperTint.rgb+.33*paint.g*glintOffset.y);
     return lerp(base,dye,paint.a*upperTint.a);
 }
-float4 shadePixel(float3 normal,float2 uv,float3 bodyLayer,float3 world,float4 tangent){
+float4 shadePixel(float3 normal,float2 uv,float3 bodyLayer,float3 world,float4 tangent,float2 centerUV){
     int kind=(int)color.w;
     float2 baseUV=kind==6?irisUV(uv,0):uv*texST.xy+texST.zw;
     float2 maskUV=uv*maskST.xy+maskST.zw;
@@ -318,7 +318,13 @@ float4 shadePixel(float3 normal,float2 uv,float3 bodyLayer,float3 world,float4 t
         float2 cover=underMap.Sample(underSampler,st).rg;
         clip((layerFlags.z>0?cover.g:min(cover.r,cover.g))-.5);
     }
-    float4 t=baseMap.Sample(tex,baseUV);
+    // A centroid can jump between covered MSAA samples. Keep the fetch
+    // on the triangle but take the footprint at fixed pixel centers,
+    // before any repeat wrap, so a fabric edge does not change mip.
+    float4 t;
+    if(kind==3 || kind==8)
+        t=baseMap.SampleGrad(tex,baseUV,ddx(centerUV)*texST.xy,ddy(centerUV)*texST.xy);
+    else t=baseMap.Sample(tex,baseUV);
     if(knitPattern.z>0){
         // The authored pattern and denier tint the yarn, while Maintex.a
         // alone defines the boundary of this additional material pass.
@@ -599,7 +605,7 @@ struct Shaded {
 // guide and can sample beyond either side of a narrow material seam.
 Shaded main(float4 position:SV_Position,centroid float3 normal:TEXCOORD0,centroid float2 uv:TEXCOORD1,
             centroid float3 bodyLayer:TEXCOORD2,centroid float3 world:TEXCOORD3,centroid float4 tangent:TEXCOORD4,
-            bool front:SV_IsFrontFace){
+            float2 centerUV:TEXCOORD5,bool front:SV_IsFrontFace){
     Shaded o;
     if(color.w<0){
         if(!front)discard;
@@ -612,7 +618,7 @@ Shaded main(float4 position:SV_Position,centroid float3 normal:TEXCOORD0,centroi
     bool eyePaint=(color.w>=4 && color.w<=7) || color.w==10;
     if((knitPattern.z>0 || style.x==3 || eyePaint) && !front)discard;
     if(layers.w>0 && front)discard;
-    o.color=shadePixel(normal,uv,bodyLayer,world,tangent);
+    o.color=shadePixel(normal,uv,bodyLayer,world,tangent,centerUV);
     if(layers.w>0){
         float alpha=layers.w-1;
         float3 paint=saturate(o.color.rgb);
