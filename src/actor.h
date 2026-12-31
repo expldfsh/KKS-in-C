@@ -11,6 +11,7 @@ typedef struct {
     int axis,owner,chain;
     int support; // Fitted leg collider index plus one, zero if unbound.
     V3 side;
+    float panel_radius;
     float rate,end_length;
     bool authored,root,contacts;
     V3 force,gravity,end_offset;
@@ -180,6 +181,9 @@ V3 forward_gaze(const Actor *a);
 void update_gaze(Actor *a,float blink);
 V4 eye_offset(V4 control,V4 uv,V3 gaze);
 float face_open(float maximum,float rate);
+enum { PANEL_CAPS=4 }; // Upper and lower thigh, left and right.
+void panel_capsules(const Actor *a,V4 out[2*PANEL_CAPS]);
+float panel_clearance(const Actor *a,const Mesh *m,int vertex);
 void bind_panels(Actor *a);
 void read_colliders(Actor *a,Prefab *p,const int *map);
 void read_dynamics(Actor *a,Prefab *p,int *map,Value edits,int outfit,int accessory);

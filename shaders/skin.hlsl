@@ -2,6 +2,7 @@ StructuredBuffer<float4> palette : register(t0,space0);
 cbuffer Scene : register(b0,space1) {
     column_major float4x4 vp;
     float4 options,face,patchEye,tess;
+    float4 legs[8];
 };
 struct Control {
     float4 p,n,tangent,weights;
@@ -51,10 +52,22 @@ Posed skin(Control v) {
     if(dot(n,n)<1e-18)n=v.n.x*x+v.n.y*y+v.n.z*z;
     o.n=dot(n,n)>1e-18?normalize(n):float3(0,0,1);
     o.plane=o.n;
-    if(v.plane.w){
+    if(v.plane.w>0){
         float3 g=v.plane.xyz;
         float3 plane=signDet*(g.x*cross(y,z)+g.y*cross(z,x)+g.z*cross(x,y));
         if(dot(plane,plane)>1e-18)o.plane=normalize(plane);
+    }
+    // Negative plane.w is the fitted clearance of a non-patch garment.
+    // Resolve the skinned control in world space before either draw pass.
+    if(v.plane.w<0){
+        [unroll] for(uint k=0;k<8;k+=2){
+            float4 origin=legs[k],axis=legs[k+1];
+            float3 d=p-origin.xyz;
+            d-=axis.xyz*saturate(dot(d,axis.xyz)*axis.w);
+            float r=origin.w-v.plane.w;
+            float d2=dot(d,d);
+            if(origin.w>0 && d2<r*r && d2>1e-12)p+=d*(r*rsqrt(d2)-1);
+        }
     }
     float3 t=v.tangent.x*x+v.tangent.y*y+v.tangent.z*z;
     o.tangent=float4(t,signDet*v.tangent.w);

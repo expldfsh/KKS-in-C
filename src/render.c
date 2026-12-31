@@ -364,6 +364,7 @@ bool render_model(Render *r,Actor *a){
         for(int j=0;j<s->nv;j++){
             data[first+j]=control(s->vertices+j,base);
             if(patch->planes)data[first+j].plane=v4(patch->planes[j],1);
+            else if(a->surfaces[i].kind==CLOTH)data[first+j].plane.w=-panel_clearance(a,s,j);
             else if(a->surfaces[i].kind==BODY){
                 // Unrefined skin has no smoothing plane. Pack the second
                 // UV set and vertex mask here without growing every control.
@@ -522,7 +523,8 @@ static bool split_alpha(const Surface *s){
 static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,const Actor *a,Camera cam,bool translucent){
     Model *m=&r->model;
     V3 eye;
-    struct {Mat vp;V4 options,face,patch_eye,tess;} scene={view(cam,r->w,r->h,&eye)};
+    struct {Mat vp;V4 options,face,patch_eye,tess,legs[2*PANEL_CAPS];} scene={view(cam,r->w,r->h,&eye)};
+    panel_capsules(a,scene.legs);
     scene.patch_eye=v4(eye,0);
     for(int i=0;i<a->ns;i++)if(!a->surfaces[i].hidden)
         scene.options.y=fmaxf(scene.options.y,a->surfaces[i].crown);

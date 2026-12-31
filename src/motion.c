@@ -115,6 +115,32 @@ static void world_colliders(const Actor *a,Capsule *out){
         out[i]=(Capsule){sub(center,offset),add(center,offset),c.radius*len(column(frame,2)),c.inside};
     }
 }
+static bool thigh(const Actor *a,int i){
+    Collider c=a->collider[i];
+    return !c.inside && c.radius>0 && !strncmp(a->bones[c.joint].name,"cf_hit_thigh",12);
+}
+void panel_capsules(const Actor *a,V4 out[2*PANEL_CAPS]){
+    Capsule shapes[MAX_COLLIDERS];
+    world_colliders(a,shapes);
+    int n=0;
+    for(int i=0;i<a->colliders && n<2*PANEL_CAPS;i++)if(thigh(a,i)){
+        Capsule c=shapes[i];
+        V3 axis=sub(c.b,c.a);
+        out[n++]=v4(c.a,c.radius);
+        out[n++]=v4(axis,1.f/fmaxf(dot(axis,axis),1e-12f));
+    }
+    while(n<2*PANEL_CAPS)out[n++]=(V4){0};
+}
+// The middle of a skinned panel can pierce an inner layer even when
+// both neighboring links are clear. Blend the authored contact radii
+// with the same weights, fading to zero on the rigid waist.
+float panel_clearance(const Actor *a,const Mesh *m,int vertex){
+    const Vertex *p=m->vertices+vertex;
+    float gap=0;
+    for(int k=0;k<4;k++)if(p->weights[k]>0)
+        gap+=p->weights[k]*a->bones[m->bones[p->joints[k]].joint].spring.panel_radius;
+    return gap;
+}
 // Separate point colliders leave a channel between the thighs. The
 // cloth spanning that channel can cut through a leg even when every
 // spring is clear. Keep the side of the support surface from the fitted
@@ -122,11 +148,7 @@ static void world_colliders(const Actor *a,Capsule *out){
 void bind_panels(Actor *a){
     Capsule shapes[MAX_COLLIDERS];
     int legs[MAX_COLLIDERS],count=0;
-    for(int i=0;i<a->colliders;i++){
-        Collider c=a->collider[i];
-        if(!c.inside && c.radius>0 && !strncmp(a->bones[c.joint].name,"cf_hit_thigh",12))
-            legs[count++]=i;
-    }
+    for(int i=0;i<a->colliders;i++)if(thigh(a,i))legs[count++]=i;
     if(!count)return;
     world_colliders(a,shapes);
     for(int i=0;i<a->ns;i++){
@@ -163,6 +185,13 @@ void bind_panels(Actor *a){
                 V3 side=mul(d,fminf(1,(c.radius+thickness)/distance));
                 link->side=dir(inverse(frame->world),side);
             }
+            if(!link->support || count>PANEL_CAPS)continue;
+            link->panel_radius=thickness;
+            // A weighted anchor also drives the first span. Keep its
+            // transform pinned and constrain only the attached fabric.
+            Bone *parent=a->bones+b->parent;
+            if(b->parent==link->chain && parent->children==1)
+                parent->spring.panel_radius=thickness;
         }
     }
 }

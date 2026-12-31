@@ -65,8 +65,9 @@ static void strand_widths(const Actor *a,const V3 *disabled){
 // intermediate transforms still constrain the skinned leaf.
 static void panel_contact_test(void){
     Bone bones[4]={{0}};
-    Binding bind={.joint=1};
-    Surface cloth={.kind=CLOTH,.mesh={.nb=1,.bones=&bind}};
+    Binding bind[2]={{.joint=1},{.joint=2}};
+    Vertex points[2]={{.pos={.06f,0,0},.weights={1}},{.pos={.06f,0,-.007f},.weights={.3f,.7f},.joints={0,1}}};
+    Surface cloth={.kind=CLOTH,.mesh={.nb=2,.bones=bind,.vertices=points,.nv=2}};
     Actor a={.bones=bones,.nb=4,.ns=1,.surfaces=&cloth,.colliders=2};
     for(int i=0;i<4;i++){
         bones[i].parent=-1;
@@ -85,6 +86,12 @@ static void panel_contact_test(void){
     world_pose(&a);
     bind_panels(&a);
     assert(bones[1].spring.support && !bones[0].spring.support);
+    assert(fabsf(panel_clearance(&a,&cloth.mesh,0)-.01f)<1e-6f);
+    assert(fabsf(panel_clearance(&a,&cloth.mesh,1)-.003f)<1e-6f);
+    assert(bones[0].spring.panel_radius==.01f && !bones[2].spring.panel_radius);
+    V4 caps[2*PANEL_CAPS];
+    panel_capsules(&a,caps);
+    assert(caps[0].w==.045f && caps[2].w==.045f && !caps[4].w);
     Motion motion=motion_start(&a);
     motion_update(&a,&motion,NULL,0);
     assert(len(sub(position(&a,1),v(0,-.1f,0)))<1e-6f);
