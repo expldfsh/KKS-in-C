@@ -383,6 +383,14 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
         Value row=unpack(&list.raw);
         if(!matches(row,type,slot,e->standalone?-1:a->slot) || !same(member(row,"MaterialName").raw,material))continue;
         Bytes key=member(row,"Property").raw;
+        if(s->kind==IRIS && (eq(key,"overcolor1") || eq(key,"overcolor2"))){
+            int layer=eq(key,"overcolor2");
+            V4 *tint=&s->glint_color[layer];
+            Value v=member(row,"Value"),alpha=item(v,3);
+            *tint=v4(vector(v,xyz(*tint)),alpha.kind==NUMBER?clampf((float)alpha.number,0,1):tint->w);
+            a->edited++;
+            continue;
+        }
         int channel=eq(key,"Color")?0:eq(key,"Color2")?1:eq(key,"Color3")?2:-1;
         if(s->knit.enabled){
             V3 *dst=eq(key,"SkinColor")?&s->knit.skin:eq(key,"StockingColorTint")?&s->knit.tint:
@@ -426,6 +434,18 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
         if(!matches(row,type,slot,e->standalone?-1:a->slot) || !same(member(row,"MaterialName").raw,material))continue;
         Bytes key=member(row,"Property").raw;
         int id=integer(member(row,"TexID"),-1);
+        // On the iris these are independent highlight layers. The same
+        // texture names on face materials refer to unrelated makeup.
+        if(s->kind==IRIS && (eq(key,"overtex1") || eq(key,"overtex2"))){
+            if(!a->hide_eye_glint && id>=0){
+                Value png=map_index(e->images,id);
+                if(png.kind==BIN){
+                    if(install_map(a,&s->glint[eq(key,"overtex2")],png.raw,false))a->edited++;
+                    else a->ignored++;
+                }
+            }
+            continue;
+        }
         if(s->displacement.enabled && eq(key,"TessTex")){
             Value png=id<0?(Value){0}:map_index(e->images,id);
             if(png.kind==BIN)s->displacement.density=png.raw;

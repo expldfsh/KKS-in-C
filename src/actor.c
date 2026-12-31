@@ -271,10 +271,12 @@ static void eye_layers(Build *ctx,Surface *s,Value face){
     for(int j=0;j<2;j++){
         Value tint=member(face,j?"hlDownColor":"hlUpColor");
         float opacity=unit_value(item(tint,3),1);
+        // A material override can supply the texture even if the card
+        // has no built-in highlight selected for this layer.
+        s->glint_color[j]=v4(vector(tint,ONE),opacity);
         if(opacity<=0)continue;
         face_texture(ctx,&s->glint[j],410+j,integer(member(face,j?"hlDownId":"hlUpId"),-1),false);
         ctx->a->texture_bytes+=s->glint[j].size;
-        if(s->glint[j].pixels)s->glint_color[j]=v4(vector(tint,ONE),opacity);
     }
 }
 static void material(Build *ctx,Unity *u,Surface *s,Unity *owner,Object *mat,Value spec,const Part *part){

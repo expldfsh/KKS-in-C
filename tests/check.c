@@ -92,6 +92,14 @@ static void copy_rules(void){
         Surface painted={.kind=i==0?BODY:i==1?FACE:FACE_SKIN,.opacity=1,.edited=true};
         assert(editor_apply(&e,&a,&painted,source,4,0) && len(sub(painted.colors[0],ONE))==0);
     }
+    const uint8_t highlights[]="\x91\x86\xaa" "ObjectType" "\x04\xa4" "Slot" "\x00\xaf" "CoordinateIndex"
+        "\x00\xac" "MaterialName" "\xa1x\xa8" "Property" "\xaa" "overcolor2" "\xa5" "Value" "\x94\x00\x01\x00\x01";
+    data=(Bytes){highlights,sizeof(highlights)-1};
+    e.colors=unpack(&data);
+    Surface iris={.kind=IRIS};
+    assert(editor_apply(&e,&a,&iris,source,4,0) && !iris.glint_color[0].w);
+    assert(iris.glint_color[1].w==1 && iris.glint_color[1].y==1);
+    assert(editor_apply(&e,&a,&skin,source,4,0) && !skin.glint_color[1].w);
     e.standalone=true;
     assert(material_copies(&e,source,2,0,1,names,1)==1 && eq(names[0],"y"));
 }
