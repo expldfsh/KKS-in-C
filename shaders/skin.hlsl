@@ -19,7 +19,6 @@ struct Out {
     float4 position:SV_Position;
     float3 normal:TEXCOORD0;
     float2 uv:TEXCOORD1;
-    float3 bind:TEXCOORD2;
     float3 world:TEXCOORD3;
     float4 tangent:TEXCOORD4;
 };
@@ -58,7 +57,6 @@ Out main(Vertex v) {
     }
     if(options.x==6 && closed>.97)o.position=float4(2,2,2,1);
     o.uv=v.uv;
-    o.bind=v.p;
     o.world=p;
     return o;
 }

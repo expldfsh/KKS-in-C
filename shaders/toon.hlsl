@@ -291,7 +291,7 @@ float2 irisUV(float2 uv,float2 offset){
     float2 centered=uv*texST.xy+texST.zw+irisControl.xy+offset-.5;
     return mul(float2x2(c,s,-s,c),centered)+.5;
 }
-float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangent){
+float4 shadePixel(float3 normal,float2 uv,float3 world,float4 tangent){
     int kind=(int)color.w;
     float2 baseUV=kind==6?irisUV(uv,0):uv*texST.xy+texST.zw;
     float2 maskUV=uv*maskST.xy+maskST.zw;
@@ -389,13 +389,8 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
         tone=lerp(ambientShadow(albedo),1,sceneLight(light));
     }else if(kind==1 || kind==13){
         if(!style.w)albedo*=lerp(1,t.rgb,.65);
-        // Shade the folded lip geometry in bind space. Card linework and
-        // user overlays retain priority over the subtle seam.
-        float3 normal0=cross(ddx(bind),ddy(bind));
-        float crease=1-smoothstep(.35,.88,abs(normal0.z)/max(1e-12,length(normal0)));
-        float lips=(1-smoothstep(.011,.016,abs(bind.x)))*
-                   (1-smoothstep(.001,.0028,abs(bind.y-.0104)))*step(.083,bind.z);
-        if(kind==1 && !style.w && !trim.w)albedo*=lerp(1,float3(.5,.31,.32),crease*lips);
+        // Keep the card's lip atlas and actual mouth opening. Using
+        // triangle derivatives here paints a faceted band over both.
         if(kind==1 && trim.w>0)albedo=lerp(albedo,trim.rgb,m.a);
         tone=lerp(ambientShadow(albedo),1,sceneLight(light));
     }else if(strand){
@@ -546,7 +541,7 @@ struct Shaded {
     float4 guide:SV_Target1;
 };
 Shaded main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOORD1,
-            float3 bind:TEXCOORD2,float3 world:TEXCOORD3,float4 tangent:TEXCOORD4,
+            float3 world:TEXCOORD3,float4 tangent:TEXCOORD4,
             bool front:SV_IsFrontFace){
     Shaded o;
     if(color.w<0){
@@ -558,7 +553,7 @@ Shaded main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
     // rejects back faces, while explicitly two-sided fabric keeps both.
     if(capShadow.z>0 && capShadow.w==(front?1:2))discard;
     if((knitPattern.z>0 || style.x==3 || color.w==6 || color.w==5) && !front)discard;
-    o.color=shadePixel(normal,uv,bind,world,tangent);
+    o.color=shadePixel(normal,uv,world,tangent);
     // Opaque texels of cutout/blended clothing occlude the character
     // and other layers. Submit the remaining coverage back-to-front.
     if(finish.z>0){
