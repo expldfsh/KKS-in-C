@@ -178,12 +178,13 @@ static void fabric_controls(void){
     assert(editor_apply(&e,&a,&plain,name,1,5) && !plain.cap.amount);
     plain.cap.uts=true;
     assert(editor_apply(&e,&a,&plain,name,1,5) && plain.cap.amount==.6f && plain.cap.base_normal==1);
-    assert(plain.cap.bump==1 && !plain.cap.ortho && !plain.cap.shadow_mix && plain.cap.cull==2);
+    assert(plain.cap.bump==1 && !plain.cap.ortho && !plain.cap.shadow_mix && plain.cap.cull==0);
+    assert(!plain.detail_strength && !plain.normal_scale2 && !plain.specular_power);
     const uint8_t sides[]="\x91\x86\xaa" "ObjectType" "\x01\xa4" "Slot" "\x05\xaf" "CoordinateIndex"
-        "\x04\xac" "MaterialName" "\xa1x\xa8" "Property" "\xa8" "CullMode" "\xa5" "Value" "\xa1" "0";
+        "\x04\xac" "MaterialName" "\xa1x\xa8" "Property" "\xa8" "CullMode" "\xa5" "Value" "\xa1" "2";
     data=(Bytes){sides,sizeof(sides)-1};
     e.floats=unpack(&data);
-    assert(editor_apply(&e,&a,&plain,name,1,5) && !plain.cap.cull);
+    assert(editor_apply(&e,&a,&plain,name,1,5) && plain.cap.cull==2);
     assert(plain.shade_color[1].x==.6f && !plain.cap.rim && plain.cap.rim_power==.1f);
     assert(plain.cap.base_as_first==1 && plain.cap.first_as_second==0);
     assert(!plain.cap.light_mix && len(sub(plain.cap.light_axis,v(-.5f,.9f,-1)))<1e-5f);

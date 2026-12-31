@@ -368,7 +368,13 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
         s->shade_color[1]=(V4){.6f,.6f,.6f,1};
         s->cap.base_normal=1;
         s->cap.bump=1;
-        s->cap.cull=2;
+        // MaterialEditor applies the package's swap defaults before card
+        // overrides. They differ from the bare shader on these controls.
+        s->cap.cull=0;
+        s->normal_scale2=0;
+        s->detail_strength=0;
+        s->specular_power=0;
+        s->rim=0;
         s->cap.add=1;
     }
     list=e->colors;

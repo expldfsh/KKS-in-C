@@ -604,8 +604,8 @@ Shaded main(float4 position:SV_Position,centroid float3 normal:TEXCOORD0,centroi
         o.color=o.guide=0;
         return o;
     }
-    // UTS binds its culling state to a material property. Its default
-    // rejects back faces, while explicitly two-sided fabric keeps both.
+    // The replacement package requests two-sided fabric by default.
+    // An explicit CullMode only applies to the color pass.
     if(capShadow.z>0 && capShadow.w==(front?1:2))discard;
     if((knitPattern.z>0 || style.x==3 || color.w==6 || color.w==5) && !front)discard;
     o.color=shadePixel(normal,uv,bodyLayer,world,tangent);
