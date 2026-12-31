@@ -325,7 +325,10 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
             clip(over.a-properties.x);
             albedo=over.rgb;
         }else{
-            if(!blendAlpha && !opaque)clip(t.a-properties.x);
+            // The native opaque pass still cuts out MainTex alpha at .5.
+            // Unrelated opaque shaders may use alpha for other data.
+            if(rampControl.x>0)clip(t.a-.5);
+            else if(!blendAlpha && !opaque)clip(t.a-properties.x);
             if(layerFlags.w>0){
                 float3 dye=lerp(lerp(lerp(1,color.rgb,m.r),secondary.rgb,m.g),trim.rgb,m.b);
                 float pattern=capMask.Sample(capMaskSampler,uv*capMaskST.xy+capMaskST.zw).r;
