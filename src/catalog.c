@@ -56,6 +56,7 @@ static void read_table(Catalog *c,Bytes src) {
                eq(key,"EyelineUpTex") || eq(key,"EyelineDownTex") || eq(key,"NoseTex") || eq(key,"LiplineTex"))copy_text(p.name,sizeof(p.name),value);
             if(eq(key,"EyeWhiteTex") || eq(key,"EyeHiUpTex") || eq(key,"EyeHiDownTex"))
                 copy_text(p.name,sizeof(p.name),value);
+            if(cat==423 && eq(key,"NipTex"))copy_text(p.name,sizeof(p.name),value);
             if(eq(key,"EyelineShadowTex"))copy_text(p.eye_shadow,sizeof(p.eye_shadow),value);
             if(eq(key,"NotBra")){p.bra_flag=value.n!=0;p.not_bra=eq(value,"1");}
             if(eq(key,"MabUV")){explicit_uv=value.n!=0;p.bra_atlas=eq(value,"1");}

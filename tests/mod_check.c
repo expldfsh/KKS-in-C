@@ -133,6 +133,10 @@ int main(int argc,char **argv) {
     assert(csv_match((Bytes){(void*)blank,sizeof(blank)-1},409,2,&part) && empty_face_map(&part));
     assert(csv_match((Bytes){(void*)blank,sizeof(blank)-1},409,3,&part) && !empty_face_map(&part));
     assert(!empty_face_map(&(Part){.category=408,.ab="0",.name="0"}));
+    const char body[]="423\n0\nx\nID,MainAB,MainData,NipTex\n5,skin.unity3d,unused,tint\n6,0,0,0\n";
+    assert(csv_match((Bytes){(void*)body,sizeof(body)-1},423,5,&part));
+    assert(!strcmp(part.ab,"skin.unity3d") && !strcmp(part.name,"tint"));
+    assert(csv_match((Bytes){(void*)body,sizeof(body)-1},423,6,&part) && empty_face_map(&part));
     Unity other={0};
     void *allocation=NULL;
     assert(!bundle_resource(&other,&allocation,NULL,".", "a/../foo.unity3d"));

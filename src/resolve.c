@@ -90,7 +90,9 @@ bool csv_match(Bytes csv,int cat,int id,Part *out) {
         if(numeric(cell(keys,data,n,"ID"))!=id)continue;
         Part p={.category=cat,.id=id};
         const char *ab=cell(keys,data,n,"MainAB"),*name=cell(keys,data,n,"MainData");
-        if(cat==409){
+        if(cat==423){
+            name=cell(keys,data,n,"NipTex");
+        }else if(cat==409){
             ab=cell(keys,data,n,"ColorMaskAB");
             if(!*ab)ab=cell(keys,data,n,"ColorMaskTexAB");
             name=cell(keys,data,n,"ColorMaskTex");
@@ -139,7 +141,7 @@ done:
 // no texture. Empty fields on an unresolved package are still errors.
 bool empty_face_map(const Part *p){
     int cat=p->category;
-    return (cat==404 || cat==407 || (cat>=409 && cat<=411) || cat==414) &&
+    return (cat==404 || cat==407 || (cat>=409 && cat<=411) || cat==414 || cat==423) &&
            !strcmp(p->ab,"0") && !strcmp(p->name,"0");
 }
 bool mounted_png(Mounted *m,Image *image,const char *bundle,const char *name){
