@@ -273,8 +273,10 @@ int main(int argc,char **argv){
     printf("unique=%d batches=%d peakTexturePayload=%zu\n",r.model.unique,r.model.upload_batches,r.model.peak_staging);
     const char *name=argc>5?argv[5]:"ks_f_tachi_00";
     float stamp=argc>6?(float)atof(argv[6]):0;
-    if(!strcmp(name,"rest"))sample(&a,NULL,0);
-    else{
+    if(!strcmp(name,"rest")){
+        if(SDL_getenv("KKS_TEST_SETTLE"))settle_pose(&a,NULL);
+        else sample(&a,NULL,0);
+    }else{
         bool studio=!strncmp(name,"studio/",7);
         const char *bundle=studio?"studio/anime/00.unity3d":
             !strncmp(name,"Stand",5)?"custom/custompose.unity3d":"action/animator/00.unity3d";
@@ -292,15 +294,13 @@ int main(int argc,char **argv){
             int index=atoi(name+6),steps=atoi(frames);
             if((unsigned)index>=STAND_COUNT || steps<1 || steps>600)goto done;
             Clip poses[NATIVE_CLIPS]={0};
-            if(!clip_load(&poses[5],&a,argv[1],bundle,"Stand_05_00"))goto done;
-            Motion motion=settle_stand(&a,poses[5]);
-            if(index!=5)poses[index]=c;
+            Motion motion=settle_pose(&a,NULL);
+            poses[index]=c;
             choose_clip(&motion,index);
             for(int i=0;i<steps;i++)play(&a,&motion,poses,1.f/60);
-            clip_free(&poses[5]);
             printf("standing=%d frames=%d transition=%.3f\n",index,steps,motion.transition);
         }else if(SDL_getenv("KKS_TEST_SETTLE") && !strcmp(name,"Stand_05_00")){
-            settle_stand(&a,c);
+            settle_pose(&a,&c);
             int active=0,moved=0;
             for(int i=0;i<a.nb;i++){
                 const Bone *b=a.bones+i;

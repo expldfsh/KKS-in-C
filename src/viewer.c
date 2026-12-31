@@ -45,7 +45,7 @@ static void hint(Viewer *v){
         char s[256];
         snprintf(s,sizeof(s),UI(v,"装扮 %d / %d   ·   %s   ·   %s","Outfit %d / %d   ·   %s   ·   %s"),
             a->slot+1,a->slots,v->active->source.outfit?UI(v,"临时试穿","Try-on"):
-            v->motion.current==NEUTRAL_STAND?UI(v,"自然站立","Relaxed stance"):
+            v->motion.current==DEFAULT_POSE?UI(v,"默认姿势","Default pose"):
             UI(v,"站姿","Standing pose"),
             a->legacy?UI(v,"旧卡兼容预览","Legacy card"):a->wear.off==ALL_LAYERS?UI(v,"全脱","Undressed"):
             a->partial?UI(v,"半穿","Half dressed"):a->wear.off?UI(v,"自选穿着","Custom clothing"):UI(v,"原装","As saved"));
@@ -435,8 +435,8 @@ static void show_page(Viewer *v,int page){
     }
     case MOTIONS:{
         PAGE(HOME,"动作与表情","Motion & expressions");
-        ROW(CLIP+NEUTRAL_STAND,"自然站立","Relaxed stance",m->current==NEUTRAL_STAND);
-        LINK(STANDS,"站姿库","Standing poses");
+        ROW(CLIP+DEFAULT_POSE,"默认姿势","Default pose",m->current==DEFAULT_POSE);
+        LINK(STANDS,"基本姿势","Basic poses");
         ROW(BLINK,"自动眨眼","Auto blink",m->blink && m->eyes==EYES_MOTION);
         LINK(EYE_POSES,"眼部表情","Eye expressions");
         break;
@@ -449,7 +449,7 @@ static void show_page(Viewer *v,int page){
         break;
     }
     case STANDS:{
-        PAGE(MOTIONS,"站姿库","Standing poses");
+        PAGE(MOTIONS,"基本姿势","Basic poses");
         for(int n=0;n<STAND_COUNT;n++){
             int i=n;
             const Clip *c=v->active->clips+i;

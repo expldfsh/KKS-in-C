@@ -141,6 +141,8 @@ static void menu_test(Viewer *v){
     if(v->active){
         float t=v->motion.time;
         menu_choose(v,MOTIONS);assert(v->menu.page==MOTIONS && v->menu.count==4);
+        assert(!wcscmp(v->menu.rows[0].label,L"默认姿势") && v->menu.rows[0].on);
+        assert(!wcscmp(v->menu.rows[1].label,L"基本姿势"));
         assert(frame(v,1.f/60) && v->motion.time!=t);
         bool old=v->motion.blink;menu_choose(v,BLINK);assert(old!=v->motion.blink);
         menu_choose(v,BLINK);assert(old==v->motion.blink);
@@ -177,16 +179,25 @@ static void menu_test(Viewer *v){
         wheel.wheel.mouse_x=v->menu.x+30;wheel.wheel.mouse_y=v->menu.y+90;
         event(v,&wheel);assert(frame(v,0));
         assert(v->menu.scroll==STAND_COUNT-v->menu.visible);
-        Motion saved=v->motion;
         menu_choose(v,CLIP+39);
         assert(v->menu.page==STANDS && v->motion.current==39 && v->menu.rows[39].on);
-        assert(frame(v,1.f/60));v->motion=saved;
+        assert(frame(v,1.f/60));
         int scroll=v->menu.scroll;
         click_ui(v,SDL_BUTTON_RIGHT,50,60);
         assert(!v->menu.page);
         click_ui(v,SDL_BUTTON_RIGHT,50,60);
         assert(v->menu.page==STANDS && v->menu.scroll==scroll);
-        back_page(v);back_page(v);camera_test(v);
+        back_page(v);menu_choose(v,CLIP+DEFAULT_POSE);
+        assert(v->menu.page==MOTIONS && v->motion.current==DEFAULT_POSE && v->menu.rows[0].on);
+        for(int n=0;n<10;n++)assert(frame(v,.1f));
+        assert(!v->motion.transition);
+        for(int j=0;j<2;j++){
+            Limb arm=v->motion.limbs[j];
+            V3 span=sub(position(a,arm.end),position(a,arm.top));
+            assert(fabsf(span.x)>.25f && fabsf(span.y)<.05f);
+        }
+        puts("basic poses -> default T-pose OK");
+        back_page(v);camera_test(v);
         menu_choose(v,LOOKS);assert(v->menu.page==LOOKS);
         menu_draw(&v->menu,&v->render,420,400);
         assert(v->menu.h<=380);
@@ -314,7 +325,7 @@ int main(int argc,char **argv){
     Uint64 loaded=SDL_GetTicksNS();
     printf("drop to preview submitted=%.1f, request through model submission=%.1f ms\n",
         (preview-start)/1e6,(loaded-preview)/1e6);
-    assert(v.motion.current==NEUTRAL_STAND);
+    assert(v.motion.current==DEFAULT_POSE);
     gesture_test(&v);menu_test(&v);
     benchmark(&v);
     if(argc==4 && !strcmp(argv[3],"wear")){
@@ -327,7 +338,7 @@ int main(int argc,char **argv){
             while(busy(&v.loader)){swap(&v);assert(SDL_GetTicks()-start<30000);SDL_Delay(2);}
             assert(v.menu.page==WEAR_PAGE);
             Actor *model=&v.active->actor;
-            assert(!v.failed_card && v.motion.current==NEUTRAL_STAND);
+            assert(!v.failed_card && v.motion.current==DEFAULT_POSE);
             if(!i)assert(model->partial&1);
             if(i==1)assert(!model->garments && !model->body_masks);
             if(i==2)assert(model->garments==1);

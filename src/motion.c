@@ -4,7 +4,7 @@ V3 position(const Actor *a,int index) {
     return index<0?ZERO:column(a->bones[index].world,3);
 }
 Motion motion_start(Actor *a){
-    Motion m={.current=NEUTRAL_STAND,.blink=!a->no_blink,.physics=true};
+    Motion m={.current=DEFAULT_POSE,.blink=!a->no_blink,.physics=true};
     motion_bind(&m,a);
     return m;
 }
@@ -405,11 +405,11 @@ static void tick(Actor *a,Motion *m,const Clip *clip,const Clip *prior,float dt)
     m->time+=dt;
     if(m->transition>0){
         m->previous_time+=dt;
-        sample(a,prior,m->prior==NEUTRAL_STAND?0:m->previous_time);
+        sample(a,prior,m->previous_time);
         for(int i=0;i<a->base;i++)a->bones[i].previous=a->bones[i].pose;
     }
-    // Hold a relaxed native frame while keeping blink and secondary motion live.
-    sample(a,clip,m->current==NEUTRAL_STAND?0:m->time);
+    // A null clip restores the customized rest pose before secondary motion.
+    sample(a,clip,m->time);
     if(m->transition>0){
         m->transition=fmaxf(0,m->transition-dt/.75f);
         float x=m->transition*m->transition*(3-2*m->transition);
@@ -432,11 +432,11 @@ static void tick(Actor *a,Motion *m,const Clip *clip,const Clip *prior,float dt)
     if(m->physics)dynamics(a,m,dt);
 }
 void motion_update(Actor *a,Motion *m,const Clip *clip,float dt){
-    if(clip && m->current==NEUTRAL_STAND)m->current=0;
+    if(clip && m->current==DEFAULT_POSE)m->current=0;
     tick(a,m,clip,NULL,dt);
 }
 void choose_clip(Motion *m,int next){
-    if((unsigned)next>NEUTRAL_STAND || m->current==next)return;
+    if((unsigned)next>DEFAULT_POSE || m->current==next)return;
     m->previous_time=m->time;
     m->prior=m->current;
     m->transition=1.f;

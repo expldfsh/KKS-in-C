@@ -79,15 +79,9 @@ static bool unpack_clip(Clip *c,const Actor *a,Field obj) {
         values(&c->samples,array(field(dense,"m_SampleArray")),(size_t)c->frames*c->dense) &&
         values(&c->constant,constants,c->constants) && stream_keys(c,array(field(stream,"data")));
 }
-// Keep the relaxed display pose independent from the animated copy in the
-// stand picker. Only unpack_clip's fully matched tracks are eligible.
+// The default pose samples the character's rest transforms, even when
+// a complete set of animated poses is available.
 const Clip *display_clip(const Clip *clips,int index){
-    if(index==NEUTRAL_STAND){
-        if(clips[5].tracks)return clips+5;
-        if(clips[15].tracks)return clips+15;
-        for(int i=0;i<STAND_COUNT;i++)if(clips[i].tracks)return clips+i;
-        return NULL;
-    }
     return (unsigned)index<NATIVE_CLIPS?clips+index:NULL;
 }
 void load_stands(Clip *clips,const Actor *a,const char *root,SDL_AtomicInt *serial,int expected){

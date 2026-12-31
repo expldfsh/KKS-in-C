@@ -57,23 +57,23 @@ static int load_test(const char *root,const char *path,int cycles){
     }
     printf("sampled native standing clips=%d/%d\n",total,STAND_COUNT);
     Motion motion=motion_start(&active->actor);
-    assert(motion.current==NEUTRAL_STAND);
+    assert(motion.current==DEFAULT_POSE);
     play(&active->actor,&motion,active->clips,0);
     V3 initial=position(&active->actor,motion.limbs[0].end);
     for(int i=0;i<20;i++)play(&active->actor,&motion,active->clips,.05f);
     assert(len(sub(initial,position(&active->actor,motion.limbs[0].end)))<.0001f);
-    const Clip *base=display_clip(active->clips,NEUTRAL_STAND);
-    assert(base && base->tracks && base->matched==base->ntracks);
+    assert(!display_clip(active->clips,DEFAULT_POSE));
     for(int i=0;i<2;i++){
         Limb *arm=motion.limbs+i;
-        assert(position(&active->actor,arm->end).y+.25f<position(&active->actor,arm->top).y);
+        V3 span=sub(position(&active->actor,arm->end),position(&active->actor,arm->top));
+        assert(fabsf(span.x)>.25f && fabsf(span.y)<.05f);
     }
-    printf("relaxed reference bindings=%d, lowered wrists stable OK\n",base->matched);
+    puts("default T-pose, horizontal wrists stable OK");
     choose_clip(&motion,1);
-    assert(motion.transition==1 && motion.prior==NEUTRAL_STAND);
+    assert(motion.transition==1 && motion.prior==DEFAULT_POSE);
     for(int i=0;i<20;i++)play(&active->actor,&motion,active->clips,.05f);
     assert(motion.current==1 && motion.transition==0 && fabsf(motion.time-1)<1e-5f);
-    choose_clip(&motion,NEUTRAL_STAND);
+    choose_clip(&motion,DEFAULT_POSE);
     for(int i=0;i<20;i++)play(&active->actor,&motion,active->clips,.05f);
     assert(len(sub(initial,position(&active->actor,motion.limbs[0].end)))<.0001f);
     for(int n=0;n<cycles;n++){

@@ -54,12 +54,15 @@ static bool inspect_bounds(const Actor *a,int index,int slot){
     return ok;
 }
 
-static Motion settle_stand(Actor *a,Clip c){
-    Clip clips[NATIVE_CLIPS]={0};
-    clips[5]=c;
+static Motion settle_pose(Actor *a,const Clip *c){
     Motion motion=motion_start(a);
-    motion.blink=false; // Compare the same expression while settling physics.
-    for(int i=0;i<120;i++)play(a,&motion,clips,1.f/60);
+    motion.blink=false;
+    // Preserve the first-frame fixture for historical material comparisons.
+    const float dt=1.f/60;
+    for(int i=0;i<120;i++){
+        motion.time=-dt;
+        motion_update(a,&motion,c,dt);
+    }
     return motion;
 }
 typedef bool (*FrameProbe)(void *state,Actor *actor);
@@ -71,7 +74,8 @@ static int batch(const char *root,const char *dir,int per_group,bool all,FramePr
     bool trace=SDL_getenv("KKS_BATCH_TRACE")!=NULL;
     mz_ulong sample_crc=0;
     bool geometry=SDL_getenv("KKS_TEST_GEOMETRY")!=NULL;
-    bool settle=SDL_getenv("KKS_TEST_SETTLE")!=NULL;
+    const char *mode=SDL_getenv("KKS_TEST_SETTLE");
+    bool settle=mode!=NULL,rest=settle && !strcmp(mode,"rest");
     int issues=0,checked=0,settled=0;
     int excluded=0,max_acc=0,total=0,drawn=0,failed=0;
     Uint64 start=SDL_GetTicks();
@@ -101,9 +105,9 @@ static int batch(const char *root,const char *dir,int per_group,bool all,FramePr
                 stats->without_bottom+=!(a.garments&2);
                 if(!a.missing)stats->complete++;
                 Clip c={0};
-                if(clip_load(&c,&a,root,"custom/custompose.unity3d",settle?"Stand_05_00":"Stand_01_00")){
+                if(rest || clip_load(&c,&a,root,"custom/custompose.unity3d",settle?"Stand_05_00":"Stand_01_00")){
                     Motion m=motion_start(&a);
-                    if(settle){m=settle_stand(&a,c);settled++;}
+                    if(settle){m=settle_pose(&a,rest?NULL:&c);settled++;}
                     else sample(&a,&c,.45f*c.duration);
                     V3 wrist=position(&a,m.limbs[0].end);
                     if(m.limbs[0].end>=0 && len(wrist)>.1f && len(wrist)<5)stats->motion++;
