@@ -575,8 +575,10 @@ static void update_particles(Actor *a,float dt){
             if(s.rate==0)p->steps=1;
             else{
                 p->elapsed+=dt*s.rate;
-                p->steps=(int)fminf(3,p->elapsed);
-                p->elapsed=p->steps==3?0:p->elapsed-p->steps;
+                // tick caps dt at 100 ms and asset rates at 240 Hz. Consume
+                // all due steps within that bound, retaining the subframe phase.
+                p->steps=(int)p->elapsed;
+                p->elapsed-=p->steps;
             }
         }
         if(p->steps>loops)loops=p->steps;

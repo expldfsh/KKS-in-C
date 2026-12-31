@@ -167,6 +167,18 @@ static void particle_test(void){
     }
     reset_dynamics(&a);
     assert(!bones[1].particle.ready);
+    // A slow frame must neither discard full ticks nor lose half a tick
+    // on reaching the previous catch-up limit. Compare the actual samples.
+    for(int i=0;i<10;i++)motion_update(&a,&m,NULL,1.f/60);
+    PointState reference=bones[2].particle.joint;
+    reset_dynamics(&a);
+    motion_update(&a,&m,NULL,7.f/120);
+    assert(fabsf(bones[0].particle.elapsed-.5f)<1e-5f);
+    motion_update(&a,&m,NULL,1.f/120);
+    motion_update(&a,&m,NULL,.1f);
+    assert(len(sub(reference.at,bones[2].particle.joint.at))<1e-6f);
+    assert(len(sub(reference.previous,bones[2].particle.joint.previous))<1e-6f);
+    reset_dynamics(&a);
     // At twice the authored rate, present an intermediate constrained
     // link on the integration frame. A redraw must neither advance the
     // display nor feed the interpolated point back into the solver.
