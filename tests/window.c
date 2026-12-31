@@ -80,6 +80,52 @@ static void back_page(Viewer *v){
     click_ui(v,SDL_BUTTON_LEFT,v->menu.x+18,v->menu.y+24);
     assert(to && v->menu.page==to);
 }
+// Compare the same simulation ticks with and without a pointer sweep.
+// Send a whole stroke as one event to exercise coalesced OS input.
+static void hover_test(Viewer *v){
+    Actor *a=&v->active->actor;
+    Mat *control=malloc(a->nb*sizeof(Mat));
+    assert(control);
+    int changed=0,hair=0,skirt=0;
+    for(int pass=0;pass<4;pass++){
+        reset_dynamics(a);
+        Motion m=motion_start(a);
+        m.blink=false;
+        for(int k=0;k<8;k++)motion_update(a,&m,NULL,1.f/60);
+        v->motion=m;
+        if(pass){
+            v->motion.physics=pass!=2;
+            for(int y=0;y<v->h;y+=14){
+                SDL_Event e={.type=SDL_EVENT_MOUSE_MOTION};
+                e.motion.x=.8f*v->w;e.motion.y=(float)y;e.motion.xrel=.6f*v->w;
+                e.motion.state=pass==1?SDL_BUTTON_MMASK:0;
+                event(v,&e);
+            }
+            v->motion.physics=true;
+        }
+        for(int k=0;k<3;k++)motion_update(a,&v->motion,NULL,1.f/60);
+        for(int i=0;i<a->nb;i++){
+            Bone *b=a->bones+i;
+            if(!pass){control[i]=b->world;continue;}
+            float delta=len(sub(position(a,i),column(control[i],3)));
+            if(pass<3 || i==v->motion.hips || i==v->motion.chest)assert(delta<1e-6f);
+            if(pass==3 && b->dynamic && b->weighted && delta>1e-5f){
+                changed++;
+                if(SDL_strcasestr(b->name,"hair"))hair++;
+                if(SDL_strcasestr(b->name,"skirt") || strstr(b->name,"_sk_"))skirt++;
+            }
+        }
+        for(int j=0;j<4;j++){
+            Limb limb=v->motion.limbs[j];
+            int chain[]={limb.top,limb.mid,limb.end};
+            for(int k=0;k<3;k++)if(chain[k]>=0)
+                assert(!memcmp(&control[chain[k]],&a->bones[chain[k]].world,sizeof(Mat)));
+        }
+    }
+    printf("hover slot=%d moved=%d hair=%d skirt=%d blocked=0 limbs=0\n",a->slot,changed,hair,skirt);
+    assert(changed>0);
+    free(control);
+}
 static void gesture_test(Viewer *v){
     Camera saved=v->camera;
     SDL_Event e={.type=SDL_EVENT_MOUSE_BUTTON_DOWN};
@@ -341,6 +387,15 @@ int main(int argc,char **argv){
     printf("drop to preview submitted=%.1f, request through model submission=%.1f ms\n",
         (preview-start)/1e6,(loaded-preview)/1e6);
     assert(v.motion.current==DEFAULT_POSE);
+    if(argc==4 && !strcmp(argv[3],"hover")){
+        hover_test(&v);
+        if(v.active->actor.slots>4){
+            dress(&v,4);wait_load(&v);
+            assert(v.active->actor.slot==4);
+            hover_test(&v);
+        }
+        shutdown_viewer(&v);return 0;
+    }
     gesture_test(&v);menu_test(&v);
     benchmark(&v);
     if(argc==4 && !strcmp(argv[3],"wear")){

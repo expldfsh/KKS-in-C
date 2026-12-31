@@ -624,6 +624,16 @@ static void event(Viewer *v,SDL_Event *e){
         if(v->orbit){
             v->camera.yaw+=e->motion.xrel*.008f;
             v->camera.pitch=clampf(v->camera.pitch+e->motion.yrel*.008f,-1.45f,1.45f);
+        }else if(!e->motion.state && v->active && v->motion.physics && v->w>0 && v->h>0 &&
+                 e->motion.which!=SDL_TOUCH_MOUSEID && !v->gallery.dir && !p->page){
+            // Motion events carry logical window coordinates, even on HiDPI.
+            Camera c=v->camera;
+            V3 eye;
+            view(c,v->w,v->h,&eye);
+            V3 forward=unit(sub(c.target,eye));
+            V3 to=add(forward,camera_plane(c,e->motion.x-v->w*.5f,e->motion.y-v->h*.5f,1,(float)v->h));
+            V3 delta=camera_plane(c,e->motion.xrel,e->motion.yrel,1,(float)v->h);
+            sweep_dynamics(&v->active->actor,eye,forward,sub(to,delta),to);
         }
         break;
     case SDL_EVENT_MOUSE_WHEEL:
