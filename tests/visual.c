@@ -241,6 +241,90 @@ static bool edge_sweep(Render *r,Actor *a,Camera cam){
     return ok && graded && squared[0]>0 && squared[1]<squared[0];
 }
 
+// Measure the visible fraction of a lower garment with and without the
+// other fitted layers. Keep alpha, skinning and depth intact. A constant
+// red channel prevents a moving textile pattern from scoring as a seam.
+static Surface *upload_layer_probe(Render *r,Actor *a){
+    Surface *item=NULL;
+    int overlays=0;
+    for(int i=0;i<a->ns;i++){
+        Surface *s=a->surfaces+i;
+        if(s->hidden || !s->hosiery)continue;
+        if(s->category!=106){overlays++;continue;}
+        if(s->kind==CLOTH && !s->mask.pixels && !s->replace && !s->cap.uts &&
+           s->tex.format==4 && s->tex.pixels && (!item || s->mesh.nv>item->mesh.nv))item=s;
+    }
+    if(!item || !overlays){
+        fprintf(stderr,"Need an unmasked RGBA bottom with a separate fitted layer.\n");
+        return NULL;
+    }
+    Image source=item->tex;
+    size_t count=(size_t)source.w*source.h;
+    if(!count || count>source.size/4)return NULL;
+    uint8_t *marker=malloc(source.size);
+    if(!marker)return NULL;
+    memcpy(marker,source.pixels,source.size);
+    for(size_t i=0;i<count;i++)marker[4*i]=255;
+    item->tex.pixels=marker;
+    item->tex.ref=NULL;
+    bool ok=render_model(r,a);
+    item->tex=source;
+    free(marker);
+    return ok?item:NULL;
+}
+static bool layer_sweep(Render *r,Actor *a,Camera cam,Surface *item){
+    enum { W=480,H=660,N=W*H };
+    bool ok=true;
+
+    // Two RGBA frames and the last pair of layer responses. The control
+    // changes first at each camera step. Count only changes where that
+    // control was stable, separately from the normal silhouette motion.
+    uint8_t *pixels=malloc(11*N);
+    bool *hidden=malloc(a->ns*sizeof(*hidden));
+    if(!pixels || !hidden){free(pixels);free(hidden);return false;}
+    for(int i=0;i<a->ns;i++)hidden[i]=a->surfaces[i].hidden;
+    V3 saved=item->colors[0];
+    cam.channel=ALBEDO;
+    int total=0,control=0;
+    for(int view=0;ok && view<4;view++){
+        int jumps=0,edges=0,visible[2]={0};
+        for(int frame=0;ok && frame<9;frame++){
+            cam.yaw=view%2*PI+frame*.0001f;
+            cam.pitch=-.8f-.15f*(view/2);
+            for(int full=0;ok && full<2;full++){
+                for(int i=0;i<a->ns;i++){
+                    Surface *s=a->surfaces+i;
+                    if(s->hosiery && s->category!=106)s->hidden=hidden[i] || !full;
+                }
+                item->colors[0]=ONE;
+                ok=render_frame(r,a,cam,pixels,W,H);
+                item->colors[0]=ZERO;
+                if(ok)ok=render_frame(r,a,cam,pixels+4*N,W,H);
+                if(!ok)break;
+                for(int i=0;i<N;i++){
+                    int delta=abs(pixels[4*i]-pixels[4*i+4*N]);
+                    visible[full]+=delta>4;
+                    uint8_t *last=pixels+8*N+3*i;
+                    if(!full){last[2]=(uint8_t)delta;continue;}
+                    if(frame){
+                        edges+=(last[2]>4)!=(last[0]>4);
+                        jumps+=last[2]==last[0] && abs(delta-last[1])>=16;
+                    }
+                    last[0]=last[2];
+                    last[1]=(uint8_t)delta;
+                }
+            }
+        }
+        if(ok)printf("layers=%d visible=%d control=%d boundary=%d jumps=%d\n",
+            view,visible[1],visible[0],edges,jumps);
+        total+=visible[1];control+=visible[0];
+    }
+    item->colors[0]=saved;
+    for(int i=0;i<a->ns;i++)a->surfaces[i].hidden=hidden[i];
+    free(hidden);free(pixels);
+    return ok && total>0 && control>0;
+}
+
 int main(int argc,char **argv){
     if(argc<5 && !(argc==2 && !strcmp(argv[1],"blocks")))return 2;
     Render r={0};
@@ -303,8 +387,12 @@ int main(int argc,char **argv){
     }
     if(!catalog_load(&db,argv[1]) || card_read(&card,src.bytes)!=CHARACTER ||
        !assemble_job(&a,argv[1],&db,&card,atoi(argv[3]),NULL,
-                     (Wear){.off=!strcmp(argv[4],"skin-layer")?ALL_LAYERS:0},NULL,0) ||
-       !render_model(&r,&a))goto done;
+                     (Wear){.off=!strcmp(argv[4],"skin-layer")?ALL_LAYERS:0},NULL,0))goto done;
+    Surface *probe=NULL;
+    if(!strcmp(argv[4],"layers")){
+        probe=upload_layer_probe(&r,&a);
+        if(!probe)goto done;
+    }else if(!render_model(&r,&a))goto done;
     printf("unique=%d batches=%d peakTexturePayload=%zu\n",r.model.unique,r.model.upload_batches,r.model.peak_staging);
     const char *name=argc>5?argv[5]:"ks_f_tachi_00";
     float stamp=argc>6?(float)atof(argv[6]):0;
@@ -365,6 +453,10 @@ int main(int argc,char **argv){
     if(argc>8){cam.target=add(column(a.bones[bone(&a,"cf_j_head")].world,3),v(0,.087f,0));cam.distance=.85f;cam.fov=31;cam.pitch=0;}
     const char *pitch=SDL_getenv("KKS_TEST_PITCH");
     if(pitch)cam.pitch=clampf((float)atof(pitch),-1.4f,1.4f);
+    if(probe){
+        if(layer_sweep(&r,&a,cam,probe))result=0;
+        goto done;
+    }
     if(!strcmp(argv[4],"edges")){
         if(edge_sweep(&r,&a,cam))result=0;
         goto done;
