@@ -164,7 +164,14 @@ static void fabric_controls(void){
     assert(editor_apply(&e,&a,&plain,name,1,5) && !plain.cap.amount);
     plain.cap.uts=true;
     assert(editor_apply(&e,&a,&plain,name,1,5) && plain.cap.amount==.6f && plain.cap.base_normal==1);
-    assert(plain.cap.bump==1 && !plain.cap.ortho && !plain.cap.shadow_mix);
+    assert(plain.cap.bump==1 && !plain.cap.ortho && !plain.cap.shadow_mix && plain.cap.cull==2);
+    const uint8_t sides[]="\x91\x86\xaa" "ObjectType" "\x01\xa4" "Slot" "\x05\xaf" "CoordinateIndex"
+        "\x04\xac" "MaterialName" "\xa1x\xa8" "Property" "\xa8" "CullMode" "\xa5" "Value" "\xa1" "0";
+    data=(Bytes){sides,sizeof(sides)-1};
+    e.floats=unpack(&data);
+    assert(editor_apply(&e,&a,&plain,name,1,5) && !plain.cap.cull);
+    data=(Bytes){matcap,sizeof(matcap)-1};
+    e.floats=unpack(&data);
     const uint8_t knit[]="\x91\x86\xaa" "ObjectType" "\x01\xa4" "Slot" "\x05\xaf" "CoordinateIndex"
         "\x04\xac" "MaterialName" "\xa1x\xaa" "ShaderName" "\xb4" "Rinfu/StockingShader"
         "\xab" "RenderQueue" "\xcd\x0a\xf0";

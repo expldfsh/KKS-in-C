@@ -152,6 +152,7 @@ static bool stocking_property(Surface *s,Bytes key,float x){
 static bool cap_property(Surface *s,Bytes key,float x){
     MatCap *m=&s->cap;
     if(eq(key,"MatCap"))m->amount=clampf(x,0,1);
+    else if(eq(key,"CullMode"))m->cull=(uint8_t)clampf(x+.5f,0,2);
     else if(eq(key,"Is_BlendAddToMatCap"))m->add=clampf(x,0,1);
     else if(eq(key,"Tweak_MatCapUV"))m->zoom=clampf(x,-.5f,.49f);
     else if(eq(key,"Rotate_MatCapUV"))m->rotation=PI*clampf(x,-1,1);
@@ -329,6 +330,7 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
         s->cap.tint=ONE;
         s->cap.base_normal=1;
         s->cap.bump=1;
+        s->cap.cull=2;
         s->cap.add=1;
     }
     list=e->colors;

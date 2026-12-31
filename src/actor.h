@@ -42,6 +42,7 @@ typedef struct {
 enum {FX_NORMAL,FX_NORMAL2,FX_DETAIL,FX_RAMP,FX_CAP,FX_CAP_MASK,FX_CAP_NORMAL,FX_COUNT};
 typedef struct {
     bool uts;
+    uint8_t cull;
     float amount,add,zoom,blur,mask_bias,inverse,normal,base_normal,alpha_bias;
     float rotation,normal_rotation,bump,ortho,shadow_mix,shadow_level;
     int encoding;

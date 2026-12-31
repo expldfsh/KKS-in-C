@@ -572,7 +572,7 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
             .rampControl={s->dual_ramp?(images[MAP_DETAIL]?2.f:1.f):0,s->shadow_extend,a->light.shadow_depth,
                 (float)(s->dual_ramp && images[MAP_CAP_MASK]!=NULL)},
             .capProjection={cap->rotation,cap->normal_rotation,cap->bump,cap->ortho},
-            .capShadow={cap->shadow_mix,cap->shadow_level,(float)cap->uts,0},
+            .capShadow={cap->shadow_mix,cap->shadow_level,(float)cap->uts,(float)cap->cull},
         };
         if(prepass){
             // Depth only. Skip every texture lookup and lighting operation.

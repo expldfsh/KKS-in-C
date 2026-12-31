@@ -9,4 +9,4 @@ MATERIAL_VECTOR cap,capMasking,capTint,viewAxis,capST,capMaskST,capNormalST;
 MATERIAL_VECTOR knitSkin,knitTint,knitLight,knitRim,knitScale,knitPattern;
 MATERIAL_VECTOR layerFlags; // outer coverage, atlas UV, half, item emission mode
 MATERIAL_VECTOR rampControl; // native ramp mode, shadow extent, scene depth, line mask
-MATERIAL_VECTOR capProjection,capShadow; // rotations, bump, ortho / shadow controls, UTS
+MATERIAL_VECTOR capProjection,capShadow; // rotations, bump, ortho / shadow controls, UTS, culling
