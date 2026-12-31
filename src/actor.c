@@ -430,7 +430,15 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int renderer,int kind,in
             case EYESHADE:color=a->skin;break;
             case IRIS:color=vector(member(item(member(spec,"pupil"),strstr(s->name,"_R")?1:0),k?"subColor":"baseColor"),v(.25f,.3f,.4f));break;
             case EYELINE:case BROW:color=vector(member(spec,style==BROW?"eyebrowColor":"eyelineColor"),v(.15f,.1f,.1f));break;
-            case CLOTH:color=vector(member(item(member(spec,"colorInfo"),k),"baseColor"),v(.4f,.4f,.5f));break;
+            case CLOTH:{
+                Value dyes=member(spec,"colorInfo");
+                color=vector(member(item(dyes,k),"baseColor"),v(.4f,.4f,.5f));
+                // The third piece of a sailor or blazer top maps its main
+                // mask to the fourth dye. Older cards may lack this slot.
+                if(!k && part && (part->category==202 || part->category==212))
+                    color=vector(member(item(dyes,3),"baseColor"),color);
+                break;
+            }
             case ACCESSORY:color=vector(item(member(spec,"color"),k),ONE);break;
         }
         s->colors[k]=color;
