@@ -173,22 +173,27 @@ float4 iblSurface(float3 n,float4 tangent,float3 world,float2 uv,float4 base,flo
     lit*=camera.w;
     return float4(saturate(lit),alpha);
 }
+// The native shadow hue has unit value and half the saturation of
+// the tinted surface. Overlay it on the scene's ambient shadow color.
+float3 ambientShadow(float3 tinted){
+    float peak=max(tinted.x,max(tinted.y,tinted.z));
+    float3 hue=peak>0?.45*(1+tinted/peak):.9;
+    float ambient=1-rampControl.z*(1-128.0/255.0);
+    return lerp(2*ambient*hue,1-2*(1-ambient)*(1-hue),step(.5,hue));
+}
+float sceneLight(float light){
+    return sceneRamp.SampleLevel(sceneSampler,float2(light,.5),0).r;
+}
 // main_opaque uses the scene ramp for diffuse light and AnotherRamp
 // for the half vector. The line/detail selector is not an emissive mask.
 float3 clothTone(float3 albedo,float light,float nh,float2 uv,float2 detail){
     float2 lines=0;
     if(rampControl.w>0)lines=capMask.Sample(capMaskSampler,uv*capMaskST.xy+capMaskST.zw).rg;
     float select=lerp(lines.r,detail.r,saturate(channels.z));
-    float diffuse=sceneRamp.SampleLevel(sceneSampler,float2(light,.5),0).r;
+    float diffuse=sceneLight(light);
     float sheen=channels.w>0?rampMap.SampleLevel(sceneSampler,abs(nh)*rampST.xy+rampST.zw,0).r:1;
     float lit=lerp(diffuse,sheen,select)*(1-1.2*rampControl.y*max(lines.g,detail.g));
-    // Normalize value and halve HSV saturation using the maximum RGB
-    // component, then overlay this shadow hue on the scene ambient.
-    float3 tinted=albedo*(shadowTint.a>0?shadowTint.rgb:1);
-    float peak=max(tinted.x,max(tinted.y,tinted.z));
-    float3 hue=peak>0?.45*(1+tinted/peak):.9;
-    float ambient=1-rampControl.z*(1-128.0/255.0);
-    float3 shadow=lerp(2*ambient*hue,1-2*(1-ambient)*(1-hue),step(.5,hue));
+    float3 shadow=ambientShadow(albedo*(shadowTint.a>0?shadowTint.rgb:1));
     shadow*=1-min(select,channels.w>0?channels.w-1:0);
     return lerp(shadow,1,lit);
 }
@@ -290,6 +295,7 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
         // Full tops enable both alpha controls. A half top disables
         // only the first control, retaining G over the covered region.
         if(trim.w>0)clip((trim.w==2?m.g:min(m.r,m.g))-.5);
+        tone=lerp(ambientShadow(albedo),1,sceneLight(light));
     }else if(kind==1 || kind==13){
         if(!style.w)albedo*=lerp(1,t.rgb,.65);
         // Shade the folded lip geometry in bind space. Card linework and
@@ -300,7 +306,7 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
                    (1-smoothstep(.001,.0028,abs(bind.y-.0104)))*step(.083,bind.z);
         if(kind==1 && !style.w && !trim.w)albedo*=lerp(1,float3(.5,.31,.32),crease*lips);
         if(kind==1 && trim.w>0)albedo=lerp(albedo,trim.rgb,m.a);
-        tone=lerp(float3(.93,.80,.85),1,smoothstep(-.6,.12,light));
+        tone=lerp(ambientShadow(albedo),1,sceneLight(light));
     }else if(strand){
         if(trim.w>0){
             if(!blendAlpha && !opaque)clip(m.a-.38);
@@ -385,9 +391,8 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
     // The face shader has a material shadow color. Its white setting is
     // neutral, including on painted eyelids. Do not multiply a second
     // default pink shadow into it, or discard an explicit ramp.
-    bool tinted=facePaint(kind) && shadowTint.a>0;
     if(shadowTint.a>0 && !channels.w && !shade1.a && !shade2.a)tone=1;
-    if(shadowTint.a>0)tone*=lerp(shadowTint.rgb,1,shade);
+    if(shadowTint.a>0)tone*=lerp(shadowTint.rgb,1,facePaint(kind)?sceneLight(light):shade);
     if(rampControl.x>0)tone=clothTone(albedo,light,dot(n,normalize(key+eye)),uv,detail.rg);
     // Detail red selects highlights. In skin atlases it marks the bridge of
     // the nose and cheek glints, not a dye or a dark decal.
@@ -413,10 +418,7 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
     if(strand || fabric){
         rim=properties.w*float3(.92,.82,1)*pow(1-facing,finish.x)*(.5+.5*shade);
     }else if(skin){
-        if(!style.w)tone*=float3(1.025,.982,1.014);
-        rim=properties.w*float3(1,.65,.65)*(1-facing);
-    }else if((kind==5 || kind==6) && !tinted){
-        tone*=lerp(float3(.76,.66,.74),float3(.99,.965,.98),smoothstep(-.25,.75,light));
+        rim=properties.w*specular.rgb*(1-facing);
     }
     float spec=properties.z*pow(saturate(dot(n,normalize(eye+key))),32)*.22;
     spec+=glint*(skin?.105:.22)*smoothstep(-.15,.45,light)*(.35+.65*facing);
