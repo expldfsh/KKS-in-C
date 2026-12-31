@@ -10,6 +10,17 @@ Field material_map(Unity *u,Object *mat,const char *slot) {
     }
     return (Field){0};
 }
+// Keep the two packed normal channels intact. After hardware mip
+// generation and interpolation R and B give the mean squared components.
+void normal_moments(uint8_t *dst,const uint8_t *src,size_t count){
+    for(size_t i=0;i<count;i++,src+=4,dst+=4){
+        int x=2*src[3]-255,y=2*src[1]-255;
+        dst[0]=(uint8_t)((x*x+127)/255);
+        dst[1]=src[1];
+        dst[2]=(uint8_t)((y*y+127)/255);
+        dst[3]=src[3];
+    }
+}
 void unpack_rgba(uint8_t *dst,const uint8_t *src,int format,size_t count){
     for(size_t i=0;i<count;i++,dst+=4,src+=4){
         if(format==5){ // ARGB32

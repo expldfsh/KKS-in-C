@@ -143,6 +143,7 @@ float4 iblSurface(float3 n,float4 tangent,float3 world,float2 uv,float4 base,flo
     float3 albedo=color.rgb*base.rgb;
     float3 t,b;
     float ao=1;
+    float variance=0;
     float3 local=float3(0,0,1);
     if(tangentFrame(n,tangent,world,uv,t,b)){
         // Both the primary normal and occlusion share the displaced main UV.
@@ -156,7 +157,13 @@ float4 iblSurface(float3 n,float4 tangent,float3 world,float2 uv,float4 base,flo
         }
         float2 primary=0,fine=0;
         if(channels.x>0)primary=slopes(normalMap.Sample(normalSampler,st),channels.x)*style.z;
-        if(channels.y>0)fine=slopes(normal2Map.Sample(normal2Sampler,uv*normal2ST.xy+normal2ST.zw),channels.y)*finish.y;
+        if(channels.y>0){
+            float4 weave=normal2Map.Sample(normal2Sampler,uv*normal2ST.xy+normal2ST.zw);
+            fine=slopes(weave,2)*finish.y;
+            // Filtered R/B hold E[x²] and E[y²]. Unresolved threads widen
+            // the specular lobe instead of turning into a smooth mirror.
+            if(channels.y==4)variance=max(0,(weave.r+weave.b)*finish.y*finish.y-dot(fine,fine));
+        }
         float z=sqrt(saturate(1-dot(primary,primary))*saturate(1-dot(fine,fine)));
         float2 slope=primary+fine;
         if(dot(slope,slope)+z*z>1e-12)local=normalize(float3(slope,z));
@@ -173,7 +180,9 @@ float4 iblSurface(float3 n,float4 tangent,float3 world,float2 uv,float4 base,flo
     float metallic=style.y,smoothness=properties.z;
     float perceptual=1-smoothness;
     float rough=perceptual*perceptual;
-    float a2=rough*rough;
+    float a2=min(1,rough*rough+variance);
+    rough=sqrt(a2);
+    perceptual=sqrt(rough);
     float d=nh*nh*(a2-1)+1;
     float distribution=a2/(d*d+1e-7);
     float visibility=.5/(lerp(2*nl*nv,nl+nv,rough)+.00001);

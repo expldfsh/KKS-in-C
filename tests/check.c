@@ -191,6 +191,12 @@ static void long_editor_list(void){
     free(selected);free(rows);
 }
 static void shared_maps(void){
+    // Two opposing normals have zero mean slope but nonzero variance.
+    const uint8_t input[]={7,0,7,128,7,255,7,127,2,128,5,0};
+    uint8_t packed[sizeof(input)];
+    normal_moments(packed,input,3);
+    const uint8_t expected[]={0,0,255,128,0,255,255,127,255,128,0,0};
+    assert(!memcmp(packed,expected,sizeof(packed)));
     uint32_t pixels[]={0xff112233,0xff778899};
     size_t n=0;
     void *png=tdefl_write_image_to_png_file_in_memory(pixels,2,1,4,&n);

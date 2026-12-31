@@ -172,7 +172,7 @@ static SDL_GPUTransferBuffer *transfer(Render *r,int size,bool download){
     SDL_GPUTransferBufferCreateInfo info={.size=size,.usage=download?SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD:SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD};
     return SDL_CreateGPUTransferBuffer(r->gpu,&info);
 }
-static SDL_GPUTexture *upload_levels(Render *r,SDL_GPUCopyPass *pass,Image img,int levels){
+static SDL_GPUTexture *upload_levels(Render *r,SDL_GPUCopyPass *pass,Image img,int levels,bool moments){
     SDL_GPUTextureFormat fmt=img.format==10?SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM:
         img.format==12?SDL_GPU_TEXTUREFORMAT_BC3_RGBA_UNORM:img.format==25?SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM:
         SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
@@ -193,7 +193,8 @@ static SDL_GPUTexture *upload_levels(Render *r,SDL_GPUCopyPass *pass,Image img,i
     SDL_GPUTransferBuffer *buf=transfer(r,pitch*rows,false);
     void *dst=buf?SDL_MapGPUTransferBuffer(r->gpu,buf,false):NULL;
     if(dst){
-        if(pitch==tight)memcpy(dst,img.pixels,img.size);
+        if(moments)normal_moments(dst,img.pixels,img.size/4);
+        else if(pitch==tight)memcpy(dst,img.pixels,img.size);
         else for(int y=0;y<rows;y++)memcpy((uint8_t*)dst+y*pitch,img.pixels+y*tight,tight);
         SDL_UnmapGPUTransferBuffer(r->gpu,buf);
         SDL_GPUTextureTransferInfo src={.transfer_buffer=buf,.pixels_per_row=pad?pitch/block*4:0};
@@ -204,7 +205,7 @@ static SDL_GPUTexture *upload_levels(Render *r,SDL_GPUCopyPass *pass,Image img,i
     return t;
 }
 static SDL_GPUTexture *upload_image(Render *r,SDL_GPUCopyPass *pass,Image img){
-    return upload_levels(r,pass,img,1);
+    return upload_levels(r,pass,img,1,false);
 }
 bool render_open(Render *r,SDL_Window *window){
     *r=(Render){0};
@@ -295,6 +296,9 @@ static bool flush_model(Render *r,Model *m,SDL_GPUCommandBuffer *cmd,SDL_GPUCopy
     SDL_ReleaseGPUFence(r->gpu,fence);
     return ok;
 }
+static bool weave_moments(const Surface *s,int slot){
+    return slot==MAP_NORMAL2 && s->shader==SHADER_IBL_ALPHA && s->fx[FX_NORMAL2].format==4;
+}
 bool render_model(Render *r,Actor *a){
     int vs=a->nv*sizeof(Vertex),is=a->ni*4,bones=0;
     for(int i=0;i<a->ns;i++)bones+=a->surfaces[i].mesh.nb;
@@ -339,8 +343,11 @@ bool render_model(Render *r,Actor *a){
     for(int i=0;i<m.count && valid;i++){
         Image *img=surface_map(a->surfaces+i/MAP_COUNT,i%MAP_COUNT);
         if(!img->pixels)continue;
+        bool moments=weave_moments(a->surfaces+i/MAP_COUNT,i%MAP_COUNT);
+        // Only share an upload when the other binding uses the same layout.
         if(img->ref && img->ref->users>1)for(int j=0;j<i;j++){
-            if(surface_map(a->surfaces+j/MAP_COUNT,j%MAP_COUNT)->ref==img->ref){
+            if(surface_map(a->surfaces+j/MAP_COUNT,j%MAP_COUNT)->ref==img->ref &&
+               weave_moments(a->surfaces+j/MAP_COUNT,j%MAP_COUNT)==moments){
                 m.images[i]=m.images[j];break;
             }
         }
@@ -360,7 +367,7 @@ bool render_model(Render *r,Actor *a){
                 pass=SDL_BeginGPUCopyPass(cmd);
             }
             pending+=img->size;
-            m.images[i]=upload_levels(r,pass,*img,levels);
+            m.images[i]=upload_levels(r,pass,*img,levels,moments);
             if(m.images[i]){
                 m.owned[m.unique++]=m.images[i];
                 if(levels>1){
@@ -507,7 +514,8 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
             {(float)(images[2]!=NULL),s->replace?-1.f:(float)(images[3]!=NULL),(float)s->lens,(float)s->hosiery},s->uv,s->mask_uv,
             {s->cutoff,s->opacity,s->gloss,s->rim},
             {(float)s->shader,s->metallic,s->normal_scale,(float)s->edited},
-            {images[MAP_NORMAL]?(float)s->encoding[0]:0,images[MAP_NORMAL2]?(float)s->encoding[1]:0,
+            {images[MAP_NORMAL]?(float)s->encoding[0]:0,
+                images[MAP_NORMAL2]?(weave_moments(s,MAP_NORMAL2)?4.f:(float)s->encoding[1]):0,
                 images[MAP_DETAIL]?(s->shader==SHADER_IBL_ALPHA?1:s->detail_strength):0,images[MAP_RAMP]?1.f+s->shadow_edge:0},
             s->fx_uv[0],s->fx_uv[1],s->fx_uv[2],s->fx_uv[3],s->shadow,s->kind==IRIS?eye_offset(s->iris,s->uv,gaze):s->iris,v4(a->skin,(float)cam.channel),
             v4(s->specular,s->specular_power),s->shade,s->shade_color[0],s->shade_color[1],
