@@ -35,9 +35,9 @@ cbuffer Material : register(b0,space3) {
     float4 depthOrigin;
     float4 cap,capMasking,capTint,viewAxis,capST,capMaskST,capNormalST;
     float4 knitSkin,knitTint,knitLight,knitRim,knitScale,knitPattern;
-    float4 capProjection,capShadow;
     float4 layerFlags; // outer coverage, atlas UV, half, item emission mode
     float4 rampControl; // native ramp mode, shadow extent, scene depth, line mask
+    float4 capProjection,capShadow; // rotations, bump, ortho / shadow controls, UTS
 };
 float3 linearColor(float3 c){
     return lerp(c/12.92,pow((c+.055)/1.055,2.4),step(.04045,c));
@@ -127,7 +127,11 @@ float3 matcapLight(float3 lit,float3 geom,float3 mapped,float4 tangent,float3 wo
     sampleColor=lerp(sampleColor,lit*(1-cap.y),attenuation);
     float3 multiplied=lit*lerp(1,sampleColor,mask*(1-attenuation));
     float3 added=lit+sampleColor*mask;
-    return lerp(lit,lerp(multiplied,added,cap.y),cap.x);
+    // A woven surface shows sheen at grazing angles. Fade the extra
+    // capture at normal incidence without toning down the woven base.
+    float facing=dot(n,eye);
+    float sheen=layers.w>0?saturate(1-facing*facing):1;
+    return saturate(lerp(lit,lerp(multiplied,added,cap.y),cap.x*sheen));
 }
 // The eye atlas mixes multiply and vivid light. The gradient selects
 // between the two dyes independently of the blend slider.
@@ -350,7 +354,9 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
     bool opaque=style.x==4;
     float alpha=properties.y;
     if(blendAlpha){
-        alpha*=saturate(t.a+capTint.a);
+        // UTS limits final coverage. Subtracting from every texel instead
+        // erodes partially transparent lace and antialiased borders.
+        alpha*=capShadow.z>0?saturate(min(t.a,1+capTint.a)):t.a;
         clip(alpha-.003);
     }
     float3 albedo=color.rgb;
