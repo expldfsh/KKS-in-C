@@ -234,7 +234,21 @@ int main(int argc,char **argv){
         if(!clip_load(&c,&a,argv[1],bundle,studio?name+7:name))goto done;
         printf("pose bindings=%d/%d duration=%.3f frames=%d\n",c.matched,c.ntracks,c.duration,c.frames);
         sample(&a,&c,stamp);
-        if(SDL_getenv("KKS_TEST_SETTLE") && !strcmp(name,"Stand_05_00")){
+        // A raw clip samples the skeleton before the garment solver.
+        // Reproduce a menu transition, including the prior neutral pose.
+        const char *frames=SDL_getenv("KKS_TEST_POSE_FRAMES");
+        if(frames && !strncmp(name,"Stand_",6)){
+            int index=atoi(name+6),steps=atoi(frames);
+            if((unsigned)index>=STAND_COUNT || steps<1 || steps>600)goto done;
+            Clip poses[NATIVE_CLIPS]={0};
+            if(!clip_load(&poses[5],&a,argv[1],bundle,"Stand_05_00"))goto done;
+            Motion motion=settle_stand(&a,poses[5]);
+            if(index!=5)poses[index]=c;
+            choose_clip(&motion,index);
+            for(int i=0;i<steps;i++)play(&a,&motion,poses,1.f/60);
+            clip_free(&poses[5]);
+            printf("standing=%d frames=%d transition=%.3f\n",index,steps,motion.transition);
+        }else if(SDL_getenv("KKS_TEST_SETTLE") && !strcmp(name,"Stand_05_00")){
             settle_stand(&a,c);
             int active=0,moved=0;
             for(int i=0;i<a.nb;i++){
