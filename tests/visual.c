@@ -207,6 +207,39 @@ static int open_batch(const char *root,const char *dir,int limit,Render *r){
         total,opened,blocked,failed,legacy,old_opened,crc);
     return opened && !failed?0:1;
 }
+// A small viewport and one twice as large can share the same scene
+// attachments. The resolve must always use the current output dimensions.
+static bool check_resize(Render *r,Actor *a,Camera cam){
+    static const int sizes[][3]={
+        {640,880,2},{1280,1760,1},{975,1073,2},{1920,1080,1},{640,880,2}
+    };
+    size_t bytes=640*880*4;
+    Uint8 *first=malloc(bytes);
+    bool ok=first && r->edge;
+    cam.transparent=true;
+    for(int i=0;ok && i<SDL_arraysize(sizes);i++){
+        int w=sizes[i][0],h=sizes[i][1],scale=sizes[i][2];
+        Uint8 *pixels=malloc(w*h*4);
+        Camera view=cam;
+        camera_fit(&view,a,w,h);
+        ok=pixels && render_frame(r,a,view,pixels,w,h) && r->graded &&
+           r->w==scale*w && r->h==scale*h;
+        int clear=0,partial=0,solid=0;
+        for(int j=3;ok && j<w*h*4;j+=4){
+            if(!pixels[j])clear++;
+            else if(pixels[j]==255)solid++;
+            else partial++;
+        }
+        printf("output=%dx%d scene=%dx%d clear=%d partial=%d solid=%d\n",
+               w,h,r->w,r->h,clear,partial,solid);
+        ok=ok && clear && partial && solid;
+        if(ok && !i)memcpy(first,pixels,bytes);
+        if(ok && i==SDL_arraysize(sizes)-1)ok=!memcmp(first,pixels,bytes);
+        free(pixels);
+    }
+    free(first);
+    return ok;
+}
 // Compare the same subpixel camera sweep with and without the edge pass.
 // Use final display values so a change in the support of a translucent
 // edge doesn't count as flicker simply for crossing an alpha threshold.
@@ -456,6 +489,10 @@ int main(int argc,char **argv){
     if(pitch)cam.pitch=clampf((float)atof(pitch),-1.4f,1.4f);
     if(probe){
         if(layer_sweep(&r,&a,cam,probe))result=0;
+        goto done;
+    }
+    if(!strcmp(argv[4],"resize")){
+        if(check_resize(&r,&a,cam))result=0;
         goto done;
     }
     if(!strcmp(argv[4],"edges")){
