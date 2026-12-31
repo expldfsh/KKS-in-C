@@ -97,6 +97,19 @@ static void particle_test(void){
     }
     reset_dynamics(&a);
     assert(!bones[1].particle.ready);
+    // At twice the authored rate, present an intermediate constrained
+    // link on the integration frame. A redraw must neither advance the
+    // display nor feed the interpolated point back into the solver.
+    motion_update(&a,&m,NULL,1.f/120);
+    motion_update(&a,&m,NULL,1.f/120);
+    V3 half=position(&a,1);
+    V3 solved=bones[1].particle.joint.at;
+    assert(half.x>0 && half.x<solved.x && fabsf(len(half)-.1f)<1e-6f);
+    motion_update(&a,&m,NULL,0);
+    assert(len(sub(half,position(&a,1)))<1e-6f);
+    motion_update(&a,&m,NULL,1.f/120);
+    assert(len(sub(solved,position(&a,1)))<1e-6f);
+    reset_dynamics(&a);
     bones[0].spring.force=ZERO;
     motion_update(&a,&m,NULL,0);
     assert(len(sub(position(&a,2),v(0,-.2f,0)))<1e-6f);
@@ -242,7 +255,9 @@ static int physics_test(const char *root,const char *path,int slot){
         before.height,before.width[0],before.width[1],before.width[2],drift);
     assert(drift<1e-4f);
     printf("idle mesh travel=%.6f\n",idle);
-    assert(idle>.000001f && idle<.18f);
+    // A settled bind pose can remain perfectly still. The impulse below
+    // tests actual vertex response and recovery independently of idle drift.
+    assert(isfinite(idle) && idle>=0 && idle<.18f);
     reset_dynamics(a);
     V3 baseline=ZERO;
     for(int rate=30;rate<=120;rate*=2){

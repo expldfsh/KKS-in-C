@@ -195,6 +195,16 @@ static V3 fit_contacts(V3 p,V3 start,V3 plane,float particle,const Capsule *shap
     }
     return best;
 }
+static float overlap(V3 p,float particle,const Capsule *shapes,int count){
+    float error=0;
+    for(int i=0;i<count;i++){
+        Capsule c=shapes[i];
+        float r=c.inside?fmaxf(0,c.radius-particle):c.radius+particle;
+        float d=len(capsule_delta(p,c.a,c.b))-r;
+        if(c.inside?d>0:d<0)error+=d*d;
+    }
+    return error;
+}
 static void solve_point(PointState *p,V3 start,V3 link,V4 parent,Spring s,const Particle *root,
                         int step,const Capsule *shapes,int count){
     bool integrate=root->steps>0;
@@ -207,19 +217,45 @@ static void solve_point(PointState *p,V3 start,V3 link,V4 parent,Spring s,const 
     bool displaced=integrate || root->initial || dot(correction,correction)>1e-14f;
     // Stiffness and parent motion are evaluated between simulation ticks
     // too. Enforce their contacts and axis on every presented prediction.
-    if(displaced && s.contacts)p->at=collide(shapes,count,p->at,s.radius*root->scale,start,len(link));
     V3 normal=ZERO;
-    if(s.axis>=1 && s.axis<=3){
-        normal=rotation_axis(parent,s.axis-1);
-        p->at=add(start,perpendicular(sub(p->at,start),normal));
+    bool axis=s.axis>=1 && s.axis<=3;
+    if(axis)normal=rotation_axis(parent,s.axis-1);
+    // Newly attached chains have no prior solution. Revisit contacts once
+    // after length correction, before the first fractional redraw.
+    float radius=s.radius*root->scale;
+    for(int i=0;i<2;i++){
+        V3 at=p->at;
+        if(displaced && s.contacts)at=collide(shapes,count,at,radius,start,len(link));
+        if(axis)at=add(start,perpendicular(sub(at,start),normal));
+        at=fixed_length(start,link,at);
+        if(s.contacts && count)at=fit_contacts(at,start,normal,radius,shapes,count);
+        if(i && overlap(at,radius,shapes,count)>=overlap(p->at,radius,shapes,count))break;
+        p->at=at;
+        if(!root->initial || !s.contacts || !count || overlap(at,radius,shapes,count)<1e-12f)break;
     }
-    p->at=fixed_length(start,link,p->at);
-    if(s.contacts && count)p->at=fit_contacts(p->at,start,normal,s.radius*root->scale,shapes,count);
     // Corrections on a fractional tick are not new Verlet velocity.
     if(!integrate)p->previous=root->initial?p->at:sub(p->at,velocity);
 }
+// Interpolate only the displayed pose when rendering faster than the
+// authored simulation rate. Keep the Verlet samples intact and reapply
+// link and contact constraints relative to the displayed parent.
+static V3 present_point(const PointState *p,V3 start,V3 link,V4 parent,Spring s,const Particle *root,
+                        float dt,const Capsule *shapes,int count){
+    // One frame ahead of the previous sample. At the authored rate
+    // this reaches the current solution with no additional delay.
+    float phase=root->elapsed+dt*s.rate;
+    if(phase>=1 || root->initial || !s.rate)return p->at;
+    V3 at=lerp(p->previous,p->at,phase);
+    V3 normal=ZERO;
+    if(s.axis>=1 && s.axis<=3){
+        normal=rotation_axis(parent,s.axis-1);
+        at=add(start,perpendicular(sub(at,start),normal));
+    }
+    at=fixed_length(start,link,at);
+    return s.contacts && count?fit_contacts(at,start,normal,s.radius*root->scale,shapes,count):at;
+}
 static void aim_link(Actor *a,Bone *b,V4 parent,V3 local,V3 endpoint){
-    V3 target=sub(endpoint,b->particle.joint.at);
+    V3 target=sub(endpoint,b->particle.joint.display);
     // A mirrored component (or its immediate parent) reverses the
     // matching world direction once, even when both scales are negative.
     int owner=b->spring.owner;
@@ -309,6 +345,22 @@ static void update_particles(Actor *a,float dt){
         if(!b->children && len(p->tip_local)>0)
             solve_point(&p->tip,p->joint.at,dir(b->world,p->tip_local),p->rotation,s,root,step,shapes,a->colliders);
     }
+    for(int i=0;i<a->nb;i++){
+        Bone *b=a->bones+i;
+        Spring s=b->spring;
+        if(!b->dynamic || !s.authored)continue;
+        Particle *root=&a->bones[s.chain].particle,*p=&b->particle;
+        if(!dt && !root->initial)continue;
+        p->joint.display=p->joint.at;
+        if(!s.root && b->parent>=0){
+            Bone *parent=a->bones+b->parent;
+            if(parent->spring.chain!=s.chain || !parent->particle.ready)continue;
+            V3 link=sub(position(a,i),position(a,b->parent));
+            p->joint.display=present_point(&p->joint,parent->particle.joint.display,link,parent->particle.rotation,s,root,dt,shapes,a->colliders);
+        }
+        if(!b->children && len(p->tip_local)>0)
+            p->tip.display=present_point(&p->tip,p->joint.display,dir(b->world,p->tip_local),p->rotation,s,root,dt,shapes,a->colliders);
+    }
     // Apply one world-space endpoint per joint. Rotate the parent only
     // when it has a single child, never pivot a whole fork toward one tip.
     for(int i=0;i<a->nb;i++){
@@ -316,15 +368,15 @@ static void update_particles(Actor *a,float dt){
         V4 rotation=b->parent>=0?a->bones[b->parent].particle.rotation:IDQ;
         Mat parent=b->parent>=0?a->bones[b->parent].world:identity();
         if(b->particle.ready && !b->spring.root){
-            V3 local=point(inverse(parent),b->particle.joint.at);
+            V3 local=point(inverse(parent),b->particle.joint.display);
             if(len(local)<10)b->pose.t=local;
         }
         if(b->particle.ready && b->children==1 && i+1<a->nb){
             Bone *child=b+1;
             if(child->parent==i && child->particle.ready && child->spring.chain==b->spring.chain)
-                aim_link(a,b,rotation,child->pose.t,child->particle.joint.at);
+                aim_link(a,b,rotation,child->pose.t,child->particle.joint.display);
         }else if(b->particle.ready && !b->children && len(b->particle.tip_local)>0)
-            aim_link(a,b,rotation,b->particle.tip_local,b->particle.tip.at);
+            aim_link(a,b,rotation,b->particle.tip_local,b->particle.tip.display);
         b->particle.rotation=qnorm(qmul(rotation,b->pose.r));
         b->world=mm(parent,transform(b->pose));
     }
