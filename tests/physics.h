@@ -206,6 +206,55 @@ static void particle_test(void){
         assert(len(sub(position(&a,1),v(.08f*sign,-.05f,0)))<1e-5f);
     }
 }
+// Use the same transition and playback path as the viewer. Report rapid
+// direction changes separately from distance: long hair can legitimately
+// travel a long way without flickering. No card or bone names in the log.
+static int motion_trace(const char *root,const char *path,int slot){
+    Loader loader={0};
+    if(!request(&loader,root,path,slot,NULL))return 2;
+    Candidate *c=finish_load(&loader);
+    if(!c || c->error){candidate_free(c);return 2;}
+    Actor *a=&c->actor;
+    typedef struct {V3 last,delta;} History;
+    History *track=calloc(a->nb,sizeof(*track));
+    if(!track){candidate_free(c);return 2;}
+    const int poses[]={DEFAULT_POSE,5,3,18,23,33,7,39,12,24,30};
+    int cases=0,bad=0;
+    for(int i=0;i<SDL_arraysize(poses);i++){
+        int id=poses[i];
+        if(id!=DEFAULT_POSE && !c->clips[id].tracks)continue;
+        for(int rate=120;rate>=(i<2?60:120);rate/=2){
+            Motion m=motion_start(a);
+            m.blink=false;
+            reset_dynamics(a);
+            play(a,&m,c->clips,0);
+            if(id!=DEFAULT_POSE)choose_clip(&m,id);
+            int reversals=0,peak_frame=0;
+            float peak=0;
+            for(int frame=0;frame<5*rate;frame++){
+                play(a,&m,c->clips,1.f/rate);
+                for(int j=0;j<a->nb;j++){
+                    Bone *b=a->bones+j;
+                    if(!b->dynamic || !b->weighted)continue;
+                    V3 p=position(a,j),d=sub(p,track[j].last);
+                    float distance=len(d);
+                    if(!isfinite(distance)){bad=1;continue;}
+                    if(frame>=2*rate){
+                        if(distance>peak){peak=distance;peak_frame=frame;}
+                        if(distance>.001f && dot(track[j].delta,d)<-.5f*len(track[j].delta)*distance)
+                            reversals++;
+                    }
+                    track[j]=(History){p,d};
+                }
+            }
+            printf("pose=%d hz=%d peak=%.6f frame=%d reversals=%d\n",id,rate,peak,peak_frame,reversals);
+            cases++;
+        }
+    }
+    free(track);
+    candidate_free(c);
+    return bad || !cases?2:0;
+}
 static int physics_test(const char *root,const char *path,int slot){
     Loader loader={0};
     assert(request(&loader,root,path,slot,NULL));

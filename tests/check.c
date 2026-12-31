@@ -352,6 +352,7 @@ int main(int argc, char **argv) {
     if(argc==5 && !strcmp(argv[1],"session"))return load_test(argv[2],argv[3],atoi(argv[4]));
     if(argc==3 && !strcmp(argv[1],"audit"))return audit(argv[2]);
     if(argc==3 && !strcmp(argv[1],"index"))return index_test(argv[2]);
+    if(argc==5 && !strcmp(argv[1],"motion-trace"))return motion_trace(argv[2],argv[3],atoi(argv[4]));
     if(argc==5 && !strcmp(argv[1],"physics"))return physics_test(argv[2],argv[3],atoi(argv[4]));
     if(argc==6 && (!strcmp(argv[1],"garment") || !strcmp(argv[1],"parts")))
         return garment_test(argv[2],argv[3],atoi(argv[4]),atoi(argv[5]),!strcmp(argv[1],"parts"));
