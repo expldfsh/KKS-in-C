@@ -44,6 +44,21 @@ A PNG that still looks right in an image viewer may have lost its character data
 
 The primary target is the standard female KKS rig. Support for older KK/SP layouts, custom heads, cross-bundle references, plugin-authored fields, transparency and collisions varies by asset. Male rigs are unsupported. Custom shaders and complex layers can differ from CharaStudio.
 
+### Which card data is supported?
+
+The viewer reads selected fields saved by the tools below. The numbers describe the **data format** in the card. You do not need to run any of these plugins.
+
+| Saved data | Fields used by the viewer |
+| --- | --- |
+| ABMX v2, Pushup v0 | Bone adjustments and garment-dependent body settings |
+| MaterialEditor v0/v1 | Supported material copies, texture replacements, colors, numeric properties and renderer settings |
+| KSOX v2, KCOX v1/v2 | Skin overlays, clothing textures and coverage masks for the selected outfit |
+| EyeControl v0, HairAccessoryCustomizer v0 | Eye opening, blink settings and supported hair accessory lengths |
+| DynamicBoneEditor v0 | Accessory edits that match an existing dynamic chain |
+| Standalone outfit KKEx v3 | Supported overrides and redirects for temporary fittings |
+
+The decoded texture budget per character is 256, 512 or 768 MiB depending on system RAM. Some large images may be reduced. Switching outfits also needs memory for the previous character, temporary uploads and GPU resources.
+
 ## Local data
 
 The viewer never writes back to cards, mods or the game. Next to the executable, `viewer.local.ini` stores the root, `viewer.local.index` caches archive metadata, and `.recent`, `.outfit` and `.language` suffixes on the INI store recent choices and language. Close the app and remove these `viewer.local.*` files to reset. They can contain local paths. Keep them private.
