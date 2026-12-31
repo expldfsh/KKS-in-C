@@ -139,7 +139,7 @@ static float contact_slope(V3 p,V3 tangent,float particle,const Capsule *shapes,
 // or waist capsule. Intersect the link sphere with the contact sphere at
 // the nearest point on the capsule. Of that circle, keep the point closest
 // to the predicted link. Re-evaluate the nearest point as it slides.
-static V3 fit_contacts(V3 p,V3 start,V3 plane,float particle,const Capsule *shapes,int count){
+static V3 fit_arc(V3 p,V3 start,V3 plane,float particle,const Capsule *shapes,int count){
     V3 best=p;
     float best_error=INFINITY;
     float length2=dot(sub(p,start),sub(p,start));
@@ -205,6 +205,26 @@ static float overlap(V3 p,float particle,const Capsule *shapes,int count){
     }
     return error;
 }
+// An accessory's first joint may be intentionally mounted inside the
+// head. If the entire arc lies inside, preserve the authored clearance
+// against inward movement. Neither stretch the link nor pin it to a
+// world direction. Other contacts retain their full radius.
+static V3 fit_contacts(V3 p,V3 start,V3 link,V3 plane,float particle,const Capsule *shapes,int count){
+    Capsule local[MAX_COLLIDERS];
+    float reach=len(link);
+    for(int i=0;i<count;i++){
+        Capsule c=shapes[i];
+        if(c.inside || c.radius+particle<=reach)continue;
+        if(len(capsule_delta(start,c.a,c.b))+reach>=c.radius+particle)continue;
+        if(shapes!=local){
+            memcpy(local,shapes,count*sizeof(*local));
+            shapes=local;
+        }
+        float rest=len(capsule_delta(add(start,link),c.a,c.b));
+        local[i].radius=rest-particle;
+    }
+    return fit_arc(p,start,plane,particle,shapes,count);
+}
 static void solve_point(PointState *p,V3 start,V3 link,V4 parent,Spring s,const Particle *root,
                         int step,const Capsule *shapes,int count){
     bool integrate=root->steps>0;
@@ -228,7 +248,7 @@ static void solve_point(PointState *p,V3 start,V3 link,V4 parent,Spring s,const 
         if(displaced && s.contacts)at=collide(shapes,count,at,radius,start,len(link));
         if(axis)at=add(start,perpendicular(sub(at,start),normal));
         at=fixed_length(start,link,at);
-        if(s.contacts && count)at=fit_contacts(at,start,normal,radius,shapes,count);
+        if(s.contacts && count)at=fit_contacts(at,start,link,normal,radius,shapes,count);
         if(i && overlap(at,radius,shapes,count)>=overlap(p->at,radius,shapes,count))break;
         p->at=at;
         if(!root->initial || !s.contacts || !count || overlap(at,radius,shapes,count)<1e-12f)break;
@@ -252,7 +272,7 @@ static V3 present_point(const PointState *p,V3 start,V3 link,V4 parent,Spring s,
         at=add(start,perpendicular(sub(at,start),normal));
     }
     at=fixed_length(start,link,at);
-    return s.contacts && count?fit_contacts(at,start,normal,s.radius*root->scale,shapes,count):at;
+    return s.contacts && count?fit_contacts(at,start,link,normal,s.radius*root->scale,shapes,count):at;
 }
 static void aim_link(Actor *a,Bone *b,V4 parent,V3 local,V3 endpoint){
     V3 target=sub(endpoint,b->particle.joint.display);

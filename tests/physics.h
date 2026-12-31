@@ -165,6 +165,19 @@ static void particle_test(void){
         motion_update(&a,&m,NULL,1.f/120);
         assert(len(sub(position(&a,1),v(0,-.1f,0)))<1e-6f);
     }
+    // An embedded mount can swing out, but not deeper than its rest
+    // clearance, including interpolated presentations between ticks.
+    bones[0].spring.force=v(-.01f,0,0);
+    first=position(&a,1);
+    float clearance=len(sub(first,a.collider[0].center));
+    for(int frame=0;frame<12;frame++){
+        motion_update(&a,&m,NULL,1.f/120);
+        assert(len(sub(position(&a,1),a.collider[0].center))>=clearance-1e-6f);
+    }
+    bones[0].spring.force=v(.01f,0,0);
+    for(int frame=0;frame<12;frame++)motion_update(&a,&m,NULL,1.f/120);
+    assert(position(&a,1).x>first.x+.001f);
+    bones[0].spring.force=ZERO;
     // Opposed spheres overlap at the link. Keep the closest compromise
     // on its arc rather than jumping between the two boundaries.
     a.colliders=2;
