@@ -286,6 +286,7 @@ bool install_map(Actor *a,Image *dst,Bytes data,bool mask){
 }
 bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,int slot){
     bool color_set=false;
+    unsigned material_dyes=0;
     s->render_queue=-1;
     if(type==2 && integer(member(map_index(e->hair,slot),"ColorMatch"),0)){
         for(int i=0;i<a->ns-1;i++)if(a->surfaces[i].kind==HAIR){
@@ -393,6 +394,7 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
                 Value alpha=item(member(row,"Value"),3);
                 if(blended(s) && alpha.kind==NUMBER)s->opacity=clampf((float)alpha.number,0,1);
             }
+            material_dyes|=1u<<channel;
             s->colors[channel]=vector(member(row,"Value"),s->colors[channel]);
             a->edited++;
         }
@@ -476,6 +478,12 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
     // tint edits, but do not apply the character's skin color a second time.
     if(s->edited && !color_set && (s->kind==BODY || s->kind==FACE || s->kind==FACE_SKIN))
         s->colors[0]=ONE;
+    // KKUTS reads its own three color properties. On a replaced main
+    // texture, the outfit's CustomTextureCreate inputs have no remaining
+    // work. A saved material dye, including black, still binds normally.
+    if(s->cap.uts && s->edited && s->kind==CLOTH){
+        for(int k=0;k<3;k++)if(!(material_dyes&(1u<<k)))s->colors[k]=ONE;
+    }
     // Clothing dyes feed CustomTextureCreate. Replacing its result does
     // not tint that result again. IBL has no color-mask input even when
     // the source garment retains the old dye mask after a shader swap.
