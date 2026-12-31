@@ -159,6 +159,11 @@ static void particle_test(void){
     motion_update(&a,&m,NULL,0);
     assert(position(&a,1).x>.014f && len(sub(bones[1].particle.joint.at,bones[1].particle.joint.previous))<1e-6f);
     V3 first=position(&a,1);
+    // A collision at the anchor must not fold the next free link back
+    // to its pre-cut position or become a new Verlet velocity.
+    V3 end=position(&a,2);
+    assert(len(sub(sub(end,first),v(0,-.1f,0)))<1e-6f);
+    assert(len(sub(end,bones[2].particle.joint.previous))<1e-6f);
     motion_update(&a,&m,NULL,0);
     assert(len(sub(first,position(&a,1)))<1e-6f);
     // At 120 Hz an authored 60 Hz chain redraws between integrations.

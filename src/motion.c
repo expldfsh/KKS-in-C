@@ -400,6 +400,10 @@ static void solve_point(PointState *p,V3 start,V3 link,V4 parent,Spring s,const 
         p->at=add(p->at,root->movement);
         return;
     }
+    // A new pose has no inertial lag. A corrected parent is already
+    // displaced from its input transform, so start the child at its
+    // authored offset from that solution rather than inside the obstacle.
+    if(root->initial && !step)p->previous=p->at=add(start,link);
     predict(p,start,link,step?ZERO:root->movement,root->force,s,integrate);
     V3 normal=ZERO;
     bool axis=s.axis>=1 && s.axis<=3;
