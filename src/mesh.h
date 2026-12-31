@@ -4,7 +4,7 @@
 typedef struct {
     V3 pos,normal,blink,blink_normal,brow,brow_normal;
     V4 tangent;
-    float uv[2],uv2[2],weights[4];
+    float uv[2],uv2[2],weights[4],color_red;
     uint32_t joints[4];
 } Vertex;
 typedef struct {int joint;Mat bind;} Binding;

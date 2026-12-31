@@ -17,6 +17,7 @@ struct Out {
     float4 position:SV_Position;
     float3 normal:TEXCOORD0;
     float2 uv:TEXCOORD1;
+    float3 bodyLayer:TEXCOORD2;
     float3 world:TEXCOORD3;
     float4 tangent:TEXCOORD4;
 };
@@ -103,6 +104,7 @@ Out main(Domain domain) {
     }
     if(options.x==6 && (v.bind.x<0?options.z:options.w)>.97)o.position=float4(2,2,2,1);
     o.uv=v.uv;
+    o.bodyLayer=options.x==0?controls[domain.ids.x].plane.xyz:0;
     o.world=v.p;
     o.normal=v.n;
     o.tangent=v.tangent;

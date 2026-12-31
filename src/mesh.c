@@ -172,7 +172,7 @@ static bool vertices(Mesh *m,Field mesh,Unity *source) {
         // Version 17 has color at channel 2, UV0 at 3, tangents at 7
         // and an independent BoneWeights4 vector rather than streams 12/13.
         if(skin.n && (skin.n!=m->nv || skin.stride!=32))return false;
-        desc[5]=desc[4];desc[4]=desc[3];desc[2]=desc[7];
+        desc[5]=desc[4];desc[4]=desc[3];desc[3]=desc[2];desc[2]=desc[7];
     }
     // Rigidly weighted vertices may select different bones. A single
     // blend index with no explicit weight has an implicit weight of one.
@@ -195,6 +195,12 @@ static bool vertices(Mesh *m,Field mesh,Unity *source) {
                 float n=len(xyz(t));
                 if(n>.001f && n<10 && fabsf(t.w)>.5f && fabsf(t.w)<2)
                     vtx->tangent=v4(mul(xyz(t),1/n),t.w<0?-1.f:1.f);
+            }else if(j==3){
+                float red=0;
+                if(c.format==2)red=ptr[0]/255.f;
+                else if(c.format==1)red=half_float(ptr);
+                else if(c.format==0)memcpy(&red,ptr,sizeof(red));
+                vtx->color_red=isfinite(red)?clampf(red,0,1):0;
             }else if(j==13){
                 if(c.format!=10 && c.format!=11 && c.format!=8 && c.format!=6)return false;
                 for(int k=0;k<c.dims;k++)memcpy(vtx->joints+k,ptr+k*width[c.format],width[c.format]);

@@ -268,7 +268,8 @@ int main(int argc,char **argv){
         SDL_DestroySurface(blank);goto done;
     }
     if(!catalog_load(&db,argv[1]) || card_read(&card,src.bytes)!=CHARACTER ||
-       !assemble(&a,argv[1],&db,&card,atoi(argv[3]),NULL) ||
+       !assemble_job(&a,argv[1],&db,&card,atoi(argv[3]),NULL,
+                     (Wear){.off=!strcmp(argv[4],"skin-layer")?ALL_LAYERS:0},NULL,0) ||
        !render_model(&r,&a))goto done;
     printf("unique=%d batches=%d peakTexturePayload=%zu\n",r.model.unique,r.model.upload_batches,r.model.peak_staging);
     const char *name=argc>5?argv[5]:"ks_f_tachi_00";
@@ -339,6 +340,25 @@ int main(int argc,char **argv){
     if(s && render_frame(&r,&a,cam,s->pixels,s->w,s->h)){
         if(!strcmp(argv[4],"iris")){
             if(check_irises(&r,&a,cam,s))result=0;
+        }else if(!strcmp(argv[4],"skin-layer")){
+            Uint32 *plain=malloc((size_t)s->pitch*s->h);
+            int layers=0,changed=0,coverage=0;
+            for(int i=0;i<a.ns;i++){
+                Surface *body=a.surfaces+i;
+                if(body->kind!=BODY || !body->glint[0].pixels)continue;
+                body->glint_color[0].w=0;
+                layers++;
+            }
+            if(plain && layers && render_frame(&r,&a,cam,plain,s->w,s->h)){
+                for(int i=0;i<s->w*s->h;i++){
+                    Uint32 delta=((Uint32*)s->pixels)[i]^plain[i];
+                    changed+=delta!=0;
+                    coverage+=(delta>>24)!=0;
+                }
+                if(changed && !coverage)result=0;
+            }
+            printf("skin=%d changed=%d coverage=%d\n",layers,changed,coverage);
+            free(plain);
         }else if(!strcmp(argv[4],"fabric")){
             // Isolate the stocking material response without changing
             // geometry, blend order, opacity or any unrelated draw.

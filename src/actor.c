@@ -241,7 +241,7 @@ static void face_texture(Build *ctx,Image *out,int cat,int id,bool shadow){
         if(!shadow && m.matches>1)ctx->a->conflicts++;
         if(!shadow && !out->pixels)missing(ctx->a,cat,ref->slot,ref->guid,m.issue);
         unmount_part(&m);
-        if(shadow || out->pixels || cat==414 || cat==404 || cat==407 || (cat>=409 && cat<=411))return;
+        if(shadow || out->pixels || cat==414 || cat==404 || cat==407 || cat==423 || (cat>=409 && cat<=411))return;
         // A marked generic lash/brow texture prevents solid black quads.
         id=0;
     }
@@ -280,6 +280,23 @@ static void eye_layers(Build *ctx,Surface *s,Value face){
 static void material(Build *ctx,Unity *u,Surface *s,Unity *owner,Object *mat,Value spec,const Part *part){
     if(ctx->a->texture_bytes>=ctx->a->texture_limit*7/8)return;
     int cat=0,id=0;
+    if(s->kind==BODY){
+        // The body material uses UV1 and the red vertex mask for its first
+        // overlay. The eye highlight sampler is free on this draw.
+        Value tint=member(spec,"nipColor");
+        int id=integer(member(spec,"nipId"),-1);
+        float alpha=unit_value(item(tint,3),1);
+        if(id>=0 && alpha>0 && tint.kind==LIST){
+            face_texture(ctx,&s->glint[0],423,id,false);
+            if(s->glint[0].pixels){
+                ctx->a->texture_bytes+=s->glint[0].size;
+                s->glint_color[0]=v4(vector(tint,ONE),alpha);
+                Value size=member(spec,"areolaSize"),gloss=member(spec,"nipGlossPower");
+                s->glint_offset=(V4){size.kind==NUMBER?clampf((float)size.number,-2,3):.5f,
+                    gloss.kind==NUMBER?clampf((float)gloss.number,0,4):.5f,0,0};
+            }
+        }
+    }
     if(s->kind==IRIS){
         eye_layers(ctx,s,spec);
         cat=408;

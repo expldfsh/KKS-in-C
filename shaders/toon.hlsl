@@ -293,7 +293,18 @@ float2 irisUV(float2 uv,float2 offset){
     float2 centered=uv*texST.xy+texST.zw+irisControl.xy+offset-.5;
     return mul(float2x2(c,s,-s,c),centered)+.5;
 }
-float4 shadePixel(float3 normal,float2 uv,float3 world,float4 tangent){
+// main_skin overlays use UV1. The inner disk keeps its texels at
+// the original scale while the outer falloff follows the size slider.
+float3 bodyOverlay(float3 base,float3 layer){
+    float2 st=layer.xy;
+    float weight=saturate((length(st-.5)-.06)/.06);
+    float2 scaled=.5+(st-.5)*(2-1.4*glintOffset.x);
+    float2 coord=lerp(st,scaled,weight)*layer.z;
+    float4 paint=upperMap.Sample(upperSampler,saturate(coord));
+    float3 dye=paint.r*(upperTint.rgb+.33*paint.g*glintOffset.y);
+    return lerp(base,dye,paint.a*upperTint.a);
+}
+float4 shadePixel(float3 normal,float2 uv,float3 bodyLayer,float3 world,float4 tangent){
     int kind=(int)color.w;
     float2 baseUV=kind==6?irisUV(uv,0):uv*texST.xy+texST.zw;
     float2 maskUV=uv*maskST.xy+maskST.zw;
@@ -388,6 +399,7 @@ float4 shadePixel(float3 normal,float2 uv,float3 world,float4 tangent){
         // Full tops enable both alpha controls. A half top disables
         // only the first control, retaining G over the covered region.
         if(trim.w>0)clip((trim.w==2?m.g:min(m.r,m.g))-.5);
+        if(upperTint.a>0 && bodyLayer.z>0)albedo=bodyOverlay(albedo,bodyLayer);
         tone=lerp(ambientShadow(albedo),1,sceneLight(light));
     }else if(kind==1 || kind==13){
         if(!style.w)albedo*=lerp(1,t.rgb,.65);
@@ -571,7 +583,7 @@ struct Shaded {
 // covering its pixel center. Extrapolating there corrupts the depth
 // guide and can sample beyond either side of a narrow material seam.
 Shaded main(float4 position:SV_Position,centroid float3 normal:TEXCOORD0,centroid float2 uv:TEXCOORD1,
-            centroid float3 world:TEXCOORD3,centroid float4 tangent:TEXCOORD4,
+            centroid float3 bodyLayer:TEXCOORD2,centroid float3 world:TEXCOORD3,centroid float4 tangent:TEXCOORD4,
             bool front:SV_IsFrontFace){
     Shaded o;
     if(color.w<0){
@@ -583,7 +595,7 @@ Shaded main(float4 position:SV_Position,centroid float3 normal:TEXCOORD0,centroi
     // rejects back faces, while explicitly two-sided fabric keeps both.
     if(capShadow.z>0 && capShadow.w==(front?1:2))discard;
     if((knitPattern.z>0 || style.x==3 || color.w==6 || color.w==5) && !front)discard;
-    o.color=shadePixel(normal,uv,world,tangent);
+    o.color=shadePixel(normal,uv,bodyLayer,world,tangent);
     // Opaque texels of cutout/blended clothing occlude the character
     // and other layers. Submit the remaining coverage back-to-front.
     if(finish.z>0){

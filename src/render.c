@@ -350,6 +350,12 @@ bool render_model(Render *r,Actor *a){
         for(int j=0;j<s->nv;j++){
             data[first+j]=control(s->vertices+j,base);
             if(patch->planes)data[first+j].plane=v4(patch->planes[j],1);
+            else if(a->surfaces[i].kind==BODY){
+                // Unrefined skin has no smoothing plane. Pack the second
+                // UV set and vertex mask here without growing every control.
+                const Vertex *p=s->vertices+j;
+                data[first+j].plane=(V4){p->uv2[0],p->uv2[1],p->color_red,0};
+            }
         }
         if(patch->nv){
             for(int j=0;j<patch->nv;j++){
