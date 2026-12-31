@@ -104,12 +104,33 @@ float3 irisColor(float3 paint,float3 tint){
 bool facePaint(int kind){
     return kind==1 || (kind>=4 && kind<=7) || kind==9 || kind==10 || kind==12 || kind==13;
 }
-// Approximate the Studio sky probe using the scene's ambient bands.
-// The viewer has no per-object cubemap or reflection-box projection.
-float3 studioSky(float y){
+// Approximate a missing reflection cube with the scene's three ambient
+// bands. Their piecewise linear variation is constant + y + abs(y).
+// Project abs(y) onto Legendre bands 0, 2 and 4 before convolution.
+float3 environment(float y,float3 bands){
     float3 sky=float3(.318,.340,.389),ground=float3(.0705,.0645,.0525);
     float3 horizon=float3(.171,.188,.199);
-    return displayColor(1.5*lerp(horizon,y<0?ground:sky,saturate(abs(y))));
+    float y2=y*y;
+    float p2=(3*y2-1)*.5,p4=((35*y2-30)*y2+3)*.125;
+    float even=.5+.625*p2*bands.y-.1875*p4*bands.z;
+    return displayColor(1.5*(horizon+.5*(sky-ground)*y*bands.x+(.5*(sky+ground)-horizon)*even));
+}
+float3 reflectionBands(float perceptual){
+    // Cosine-weighted moments of GGX reflection about the mirror ray.
+    // For mip i invert 6*p*(1.7-.7*p)=i, alpha=p^2. Integrate P_l(t)
+    // against t / (1 + (alpha^2-1)*(1+t)/2)^2 for 0<t<1, normalize
+    // by its integral. The sharpest level has unit response in all bands.
+    static const float3 moments[7]={
+        float3(1,1,1),
+        float3(0.9985863,0.9959228,0.9877617),
+        float3(0.9846044,0.9568846,0.8811808),
+        float3(0.9439554,0.8492535,0.632228),
+        float3(0.8717506,0.6725523,0.320309),
+        float3(0.7752857,0.4601451,0.0755593),
+        float3(0.6666667,0.25,-0.0416667)};
+    float mip=perceptual*(1.7-.7*perceptual)*6;
+    int level=min((int)mip,5);
+    return lerp(moments[level],moments[level+1],mip-level);
 }
 // The single-sided IBL material has its own parameter layout. It reads
 // one tint, the main map's continuous coverage, independent primary and
@@ -122,6 +143,7 @@ float4 iblSurface(float3 n,float4 tangent,float3 world,float2 uv,float4 base,flo
     float3 albedo=color.rgb*base.rgb;
     float3 t,b;
     float ao=1;
+    float3 local=float3(0,0,1);
     if(tangentFrame(n,tangent,world,uv,t,b)){
         // Both the primary normal and occlusion share the displaced main UV.
         float2 st=uv*texST.xy+texST.zw;
@@ -137,6 +159,7 @@ float4 iblSurface(float3 n,float4 tangent,float3 world,float2 uv,float4 base,flo
         if(channels.y>0)fine=slopes(normal2Map.Sample(normal2Sampler,uv*normal2ST.xy+normal2ST.zw),channels.y)*finish.y;
         float z=sqrt(saturate(1-dot(primary,primary))*saturate(1-dot(fine,fine)));
         float2 slope=primary+fine;
+        if(dot(slope,slope)+z*z>1e-12)local=normalize(float3(slope,z));
         float3 perturbed=t*slope.x+b*slope.y+n*z;
         if(dot(perturbed,perturbed)>1e-12)n=normalize(perturbed);
     }
@@ -165,11 +188,12 @@ float4 iblSurface(float3 n,float4 tangent,float3 world,float2 uv,float4 base,flo
     float3 direct=nl*(diffuse*fd+reflectance*sqrt(max(.0001,distribution*visibility)));
     float grazing=saturate(smoothness+1-diffuseWeight);
     float3 indirectSpec=lerp(f0,grazing,pow(1-nv,5))*(1-.28*rough*perceptual);
-    float3 reflection=studioSky(reflect(-eye,n).y)*.7;
-    float3 ambient=studioSky(n.y);
+    float3 reflection=environment(reflect(-eye,n).y,reflectionBands(perceptual))*.7;
+    // Diffuse irradiance uses the first two SH orders per pixel.
+    float3 ambient=environment(n.y,float3(2.0/3,.25,0));
     float3 lit=direct+ao*(diffuse*ambient+indirectSpec*reflection);
     float edge=finish.x>0?pow(1-saturate(dot(n,eye)),10*finish.x):1;
-    lit+=5*properties.w*secondary.rgb*ambient*edge;
+    lit+=5*properties.w*secondary.rgb*environment(local.y,float3(2.0/3,.25,0))*edge;
     lit*=camera.w;
     return float4(clamp(lit,0,65504),alpha);
 }
