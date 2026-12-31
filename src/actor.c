@@ -352,7 +352,7 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
         .cutoff=style==HAIR?.4f:style==NOSE?.37f:face_line(style)?.42f:.48f,
         .opacity=1,.normal_scale=1,.rim=.07f,.accessory=ctx->accessory,.category=part?part->category:0};
     s->hide_hair=style==ACCESSORY && part && part->hide_hair;
-    s->detail_strength=1;s->shadow_edge=.5f;
+    s->detail_strength=1;s->shadow_edge=.5f;s->shadow_extend=1;
     s->specular=ONE;s->normal_scale2=1;s->rim_power=2;
     s->shade=(V4){.5f,.04f,.25f,.04f};
     for(int k=0;k<FX_COUNT;k++)s->fx_uv[k]=(V4){1,1,0,0};

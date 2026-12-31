@@ -69,7 +69,7 @@ static SDL_GPUShader *shader(Render *r,bool vertex){
         .code_size=vertex?(spv?sizeof(skin_spv):sizeof(skin_dxil)):(spv?sizeof(toon_spv):sizeof(toon_dxil)),
         .format=spv?SDL_GPU_SHADERFORMAT_SPIRV:SDL_GPU_SHADERFORMAT_DXIL,
         .entrypoint="main",.stage=vertex?SDL_GPU_SHADERSTAGE_VERTEX:SDL_GPU_SHADERSTAGE_FRAGMENT,
-        .num_storage_buffers=vertex?1:0,.num_samplers=vertex?0:MAP_COUNT,.num_uniform_buffers=1
+        .num_storage_buffers=vertex?1:0,.num_samplers=vertex?0:MAP_COUNT+1,.num_uniform_buffers=1
     };
     return SDL_CreateGPUShader(r->gpu,&info);
 }
@@ -225,6 +225,7 @@ bool render_open(Render *r,SDL_Window *window){
     return SDL_SubmitGPUCommandBuffer(cmd) && r->white && r->sampler && r->bilinear;
 }
 static void release(Render *r,Model *m) {
+    if(m->ramp)SDL_ReleaseGPUTexture(r->gpu,m->ramp);
     if(m->grade)SDL_ReleaseGPUTexture(r->gpu,m->grade);
     if(m->vertices)SDL_ReleaseGPUBuffer(r->gpu,m->vertices);
     if(m->indices)SDL_ReleaseGPUBuffer(r->gpu,m->indices);
@@ -315,6 +316,7 @@ bool render_model(Render *r,Actor *a){
     SDL_GPUCopyPass *pass=SDL_BeginGPUCopyPass(cmd);
     copy_buffer(pass,temp,0,m.vertices,vs,false);
     copy_buffer(pass,temp,vs,m.indices,is,false);
+    if(a->ramp.pixels)m.ramp=upload_image(r,pass,a->ramp);
     if(a->grade.pixels){
         m.grade=upload_image(r,pass,a->grade);
         if(m.grade)m.grade_size=a->grade.h;
@@ -476,9 +478,10 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
             SDL_BindGPUGraphicsPipeline(pass,next);
             active=next;
         }
-        SDL_GPUTextureSamplerBinding maps[MAP_COUNT];
+        SDL_GPUTextureSamplerBinding maps[MAP_COUNT+1];
         for(int j=0;j<MAP_COUNT;j++)maps[j]=(SDL_GPUTextureSamplerBinding){images[j]?images[j]:r->white,r->sampler};
-        SDL_BindGPUFragmentSamplers(pass,0,maps,MAP_COUNT);
+        maps[MAP_COUNT]=(SDL_GPUTextureSamplerBinding){m->ramp?m->ramp:r->white,r->bilinear};
+        SDL_BindGPUFragmentSamplers(pass,0,maps,SDL_arraysize(maps));
         scene.options.x=(float)s->kind;
         unsigned outer=a->garments & ~a->partial;
         scene.options.z=s->kind==BODY?(float)((outer&1)!=0):a->blink_meshes?lids[0]:0;
@@ -509,7 +512,9 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
             v4(k->light,k->highlight),v4(k->edge,k->rim),
             {k->scale,k->repeat_x,k->repeat_y,k->exponent},
             {images[MAP_DETAIL]?k->pattern:0,images[MAP_RAMP]?k->pattern2:0,(float)k->enabled,0},
-            {(float)(s->coverage && images[MAP_UNDER]),(float)s->bra_atlas,(float)(a->partial&1),s->item_emission?(images[MAP_DETAIL]?2.f:1.f):0}};
+            {(float)(s->coverage && images[MAP_UNDER]),(float)s->bra_atlas,(float)(a->partial&1),s->item_emission?(images[MAP_DETAIL]?2.f:1.f):0},
+            {s->dual_ramp?(images[MAP_DETAIL]?2.f:1.f):0,s->shadow_extend,a->shadow_depth,
+                (float)(s->dual_ramp && images[MAP_CAP_MASK]!=NULL)}};
         SDL_PushGPUFragmentUniformData(cmd,0,settings,sizeof(settings));
         SDL_DrawGPUIndexedPrimitives(pass,s->mesh.ni,1,order[j].ii,order[j].vi,0);
     }

@@ -15,7 +15,7 @@ typedef struct {
     SDL_GPUBuffer *vertices,*indices,*palette;
     SDL_GPUTransferBuffer *upload;
     SDL_GPUTexture **images,**owned;
-    SDL_GPUTexture *grade;
+    SDL_GPUTexture *grade,*ramp;
     int grade_size;
     int count,unique,upload_batches;
     size_t peak_staging;

@@ -68,8 +68,8 @@ typedef struct {
     float specular_power,rim_power,normal_scale2;
     Bytes requested[FX_COUNT];
     int encoding[2];
-    float detail_strength,shadow_edge,emission,parallax,occlusion;
-    bool coverage,bra_atlas,item_emission;
+    float detail_strength,shadow_edge,shadow_extend,emission,parallax,occlusion;
+    bool coverage,bra_atlas,item_emission,dual_ramp;
     bool hosiery,fabric_decal,edited,copy,lens,hidden,clothes_map,replace,hide_hair,hair_layer;
     int accessory,category;
 } Surface;

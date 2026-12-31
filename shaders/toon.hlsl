@@ -24,6 +24,8 @@ Texture2D upperMap:register(t11,space2);
 SamplerState upperSampler:register(s11,space2);
 Texture2D lowerMap:register(t12,space2);
 SamplerState lowerSampler:register(s12,space2);
+Texture2D sceneRamp:register(t13,space2);
+SamplerState sceneSampler:register(s13,space2);
 cbuffer Material : register(b0,space3) {
     float4 color,secondary,trim;
     float4 camera,layers,texST,maskST,properties,style;
@@ -34,6 +36,7 @@ cbuffer Material : register(b0,space3) {
     float4 cap,capMasking,capTint,viewAxis,capST,capMaskST,capNormalST;
     float4 knitSkin,knitTint,knitLight,knitRim,knitScale,knitPattern;
     float4 layerFlags; // outer coverage, atlas UV, half, item emission mode
+    float4 rampControl; // native ramp mode, shadow extent, scene depth, line mask
 };
 float3 displayColor(float3 linearRGB){
     float3 c=max(0,linearRGB);
@@ -170,6 +173,25 @@ float4 iblSurface(float3 n,float4 tangent,float3 world,float2 uv,float4 base,flo
     lit*=camera.w;
     return float4(saturate(lit),alpha);
 }
+// main_opaque uses the scene ramp for diffuse light and AnotherRamp
+// for the half vector. The line/detail selector is not an emissive mask.
+float3 clothTone(float3 albedo,float light,float nh,float2 uv,float2 detail){
+    float2 lines=0;
+    if(rampControl.w>0)lines=capMask.Sample(capMaskSampler,uv*capMaskST.xy+capMaskST.zw).rg;
+    float select=lerp(lines.r,detail.r,saturate(channels.z));
+    float diffuse=sceneRamp.SampleLevel(sceneSampler,float2(light,.5),0).r;
+    float sheen=channels.w>0?rampMap.SampleLevel(sceneSampler,abs(nh)*rampST.xy+rampST.zw,0).r:1;
+    float lit=lerp(diffuse,sheen,select)*(1-1.2*rampControl.y*max(lines.g,detail.g));
+    // Normalize value and halve HSV saturation using the maximum RGB
+    // component, then overlay this shadow hue on the scene ambient.
+    float3 tinted=albedo*(shadowTint.a>0?shadowTint.rgb:1);
+    float peak=max(tinted.x,max(tinted.y,tinted.z));
+    float3 hue=peak>0?.45*(1+tinted/peak):.9;
+    float ambient=1-rampControl.z*(1-128.0/255.0);
+    float3 shadow=lerp(2*ambient*hue,1-2*(1-ambient)*(1-hue),step(.5,hue));
+    shadow*=1-min(select,channels.w>0?channels.w-1:0);
+    return lerp(shadow,1,lit);
+}
 float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangent){
     int kind=(int)color.w;
     if(kind==6){
@@ -246,7 +268,7 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
     }else if(kind!=6)albedo=lerp(albedo,under.rgb,layers.x*under.a);
     float3 n=normalize(normal),eye=normalize(camera.xyz-world);
     float4 detail=0;
-    if(channels.z>0 || layerFlags.w==2)detail=detailMap.Sample(detailSampler,uv*detailST.xy+detailST.zw);
+    if(channels.z>0 || layerFlags.w==2 || rampControl.x==2)detail=detailMap.Sample(detailSampler,uv*detailST.xy+detailST.zw);
     float3 mapped=materialNormal(n,tangent,world,uv);
     n=normalize(lerp(n,mapped,capMasking.w));
     float facing=saturate(abs(dot(n,eye)));
@@ -345,7 +367,7 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
         if(secondary.w>0)albedo=lerp(secondary.rgb,albedo,t.r);
         tone=1;
     }
-    if(channels.w>0){
+    if(channels.w>0 && !rampControl.x){
         float2 rampUV=float2(saturate(.5*light+2-channels.w),.5);
         float3 ramp=rampMap.Sample(rampSampler,rampUV*rampST.xy+rampST.zw).rgb;
         tone=lerp(float3(.62,.55,.72),1,ramp);
@@ -363,9 +385,10 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
     bool tinted=facePaint(kind) && shadowTint.a>0;
     if(shadowTint.a>0 && !channels.w && !shade1.a && !shade2.a)tone=1;
     if(shadowTint.a>0)tone*=lerp(shadowTint.rgb,1,shade);
+    if(rampControl.x>0)tone=clothTone(albedo,light,dot(n,normalize(key+eye)),uv,detail.rg);
     // Detail red selects highlights. In skin atlases it marks the bridge of
     // the nose and cheek glints, not a dye or a dark decal.
-    float glint=layerFlags.w>0?0:saturate(detail.r*channels.z);
+    float glint=layerFlags.w>0 || rampControl.x>0?0:saturate(detail.r*channels.z);
     if(kind!=6)albedo=lerp(albedo,over.rgb,saturate(layers.y)*over.a);
     if(kind==6){
         if(upperTint.a>0){

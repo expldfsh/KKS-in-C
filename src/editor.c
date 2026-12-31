@@ -177,6 +177,7 @@ static bool property(Surface *s,Bytes key,Value value){
     else if(eq(key,"EmissionPower"))s->emission=clampf(x,0,4);
     else if(eq(key,"Metallic"))s->metallic=clampf(x,0,1);
     else if(eq(key,"DetailRLineR"))s->detail_strength=clampf(x,0,2);
+    else if(eq(key,"ShadowExtend"))s->shadow_extend=clampf(x,0,1);
     else if(eq(key,"ShadowExtendAnother"))s->shadow_edge=clampf(x,0,1);
     else if(s->shader==SHADER_IBL_ALPHA && eq(key,"Parallax"))s->parallax=clampf(x,0,.01f);
     else if(s->shader==SHADER_IBL_ALPHA && eq(key,"Occlusion"))s->occlusion=clampf(x,0,1);
@@ -276,6 +277,7 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
             if(name.kind==TEXT){
                 ShaderKind shader=shader_kind(name.raw);
                 if(s->kind==CLOTH || s->kind==ACCESSORY){
+                    s->dual_ramp=eq(name.raw,"Shader Forge/main_opaque");
                     s->item_emission=eq(name.raw,"Shader Forge/main_item_emission");
                     s->cap.uts=eq(name.raw,"KKUTSalpha");
                     s->knit.enabled=eq(name.raw,"Rinfu/StockingShader");
@@ -296,6 +298,7 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
         s->parallax=.002f;s->occlusion=1;
         s->rim=0;s->rim_power=1;s->colors[1]=ONE;
     }
+    if(s->dual_ramp){s->shadow_edge=0;s->detail_strength=0;}
     if(s->knit.enabled){
         s->hosiery=true;
         s->knit=(Stocking){.enabled=true,.pattern=1,.scale=4,.repeat_x=1,.repeat_y=1,
@@ -356,6 +359,7 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
         int extra=eq(key,"NormalMap")?0:(eq(key,"NormalMap2") || eq(key,"NormalMapDetail"))?1:eq(key,"DetailMask")?2:eq(key,"AnotherRamp")?3:-1;
         // The item shader has an animation mask in place of MatCap.
         if(s->item_emission && eq(key,"AnimationMask"))extra=FX_CAP_MASK;
+        if((s->dual_ramp || s->shader==SHADER_BASE) && eq(key,"LineMask"))extra=FX_CAP_MASK;
         if(s->cap.uts){
             if(eq(key,"MatCap_Sampler"))extra=FX_CAP;
             if(eq(key,"Set_MatcapMask"))extra=FX_CAP_MASK;
@@ -392,6 +396,10 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
             if(map==&s->tex)s->edited=true;
         }
     }
+    // A prefab can already use this lighting model with no ShaderName
+    // override. Require both maps from its own editor record in that case.
+    if(s->shader==SHADER_BASE && !s->item_emission && (s->kind==CLOTH || s->kind==ACCESSORY) &&
+       s->requested[FX_RAMP].n && s->requested[FX_DETAIL].n)s->dual_ramp=true;
     // A painted alpha decal replaces the built-in line mask. Its RGB is
     // the artwork and should not inherit the procedural nose-line tint.
     if(s->kind==NOSE && s->edited && !color_set && blended(s))s->colors[0]=ONE;
@@ -431,7 +439,7 @@ void load_details(Actor *a){
         Surface *s=a->surfaces+i;
         Bytes data=s->requested[k];
         s->requested[k]=(Bytes){0};
-        if(k>=FX_CAP && s->cap.amount<=0 && !((s->knit.enabled || s->item_emission) && k==FX_CAP_MASK))continue;
+        if(k>=FX_CAP && s->cap.amount<=0 && !((s->knit.enabled || s->item_emission || s->dual_ramp) && k==FX_CAP_MASK))continue;
         if(k==FX_CAP_NORMAL && s->cap.normal<=0)continue;
         if(!data.n)continue;
         if(install_layer(a,&s->fx[k],data,true,true)){
