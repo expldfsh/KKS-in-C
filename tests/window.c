@@ -5,6 +5,19 @@
 #include <psapi.h>
 #include "budget.h"
 
+// A second GPU backend can be exercising another card at the same time.
+// Give each process its own settings and recent-selection sidecars.
+static char *test_settings;
+static void remove_test_settings(void){
+    const char *suffix[]={"",".language",".recent",".outfit"};
+    for(int i=0;i<SDL_arraysize(suffix);i++){
+        char *path=NULL;
+        SDL_asprintf(&path,"%s%s",test_settings,suffix[i]);
+        if(path)SDL_RemovePath(path);
+        SDL_free(path);
+    }
+    SDL_free(test_settings);
+}
 static void wait_load(Viewer *v){
     Uint64 start=SDL_GetTicks();
     for(;;){
@@ -267,7 +280,9 @@ int main(int argc,char **argv){
     assert(welcome_hit(false,false,12,13)==START_NONE);
     assert(welcome_hit(false,false,1000,52)==START_LANGUAGE);
     assert(welcome_hit(true,false,1000,52)==START_LANGUAGE);
-    SDL_asprintf(&v.settings,"%swindow-test.local.ini",SDL_GetBasePath());
+    SDL_asprintf(&test_settings,"%swindow-test-%lu.local.ini",SDL_GetBasePath(),GetCurrentProcessId());
+    assert(test_settings && atexit(remove_test_settings)==0);
+    v.settings=SDL_strdup(test_settings);
     click_panel(&v,false,1000,52);assert(v.render.english && frame(&v,0));
     v.render.english=false;restore_language(&v);assert(v.render.english);
     switch_language(&v);assert(!v.render.english);
@@ -314,7 +329,7 @@ int main(int argc,char **argv){
     Uint64 start=SDL_GetTicksNS();
     push_file(argv[2]);wait_load(&v);assert(v.waiting && v.preview.n);
     Uint64 preview=SDL_GetTicksNS();
-    SDL_asprintf(&v.settings,"%swindow-test.local.ini",SDL_GetBasePath());
+    v.settings=SDL_strdup(test_settings);
     select_root(&v,argv[1],true);
     assert(v.loader.warming || !SDL_GetAtomicInt(&v.loader.indexing));
     char *remembered=SDL_LoadFile(v.settings,NULL);
