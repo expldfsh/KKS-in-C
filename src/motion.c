@@ -199,7 +199,7 @@ static bool obscured(V3 eye,V3 end,const Capsule *shapes,int count){
     return false;
 }
 void sweep_dynamics(Actor *a,V3 eye,V3 forward,V3 from,V3 to){
-    const float hover_gain=1.10f;
+    const float hover_gain=1.65f;
     V3 stroke=sub(to,from);
     float span=len(stroke);
     if(!(span>1e-7f && span<10))return;
