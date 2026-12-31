@@ -207,6 +207,40 @@ static int open_batch(const char *root,const char *dir,int limit,Render *r){
         total,opened,blocked,failed,legacy,old_opened,crc);
     return opened && !failed?0:1;
 }
+// Compare the same subpixel camera sweep with and without the edge pass.
+// Use final display values so a change in the support of a translucent
+// edge doesn't count as flicker simply for crossing an alpha threshold.
+static bool edge_sweep(Render *r,Actor *a,Camera cam){
+    enum { W=480,H=660,N=W*H*4 };
+    Uint8 *frames=malloc(3*N);
+    bool ok=frames && render_frame(r,a,cam,frames,W,H);
+    SDL_GPUTexture *graded=r->graded;
+    int jumps[2]={0},reversals[2]={0};
+    double squared[2]={0};
+    for(int aa=0;ok && aa<2;aa++){
+        r->graded=aa?graded:NULL;
+        for(int view=0;ok && view<4;view++)for(int frame=0;frame<9;frame++){
+            cam.yaw=(view%2)*PI+frame*.0001f;
+            cam.pitch=view<2?0:-.8f;
+            Uint8 *pixels=frames+(frame%3)*N;
+            if(!render_frame(r,a,cam,pixels,W,H)){ok=false;break;}
+            if(!frame)continue;
+            Uint8 *last=frames+((frame+2)%3)*N,*older=frames+((frame+1)%3)*N;
+            for(int i=1;i<N;i+=4){
+                int change=pixels[i]-last[i];
+                jumps[aa]+=abs(change)>=16;
+                squared[aa]+=change*change;
+                if(frame>1 && change*(last[i]-older[i])<0 &&
+                   abs(change)>=8 && abs(last[i]-older[i])>=8)reversals[aa]++;
+            }
+        }
+        printf("edge=%d energy=%.0f jumps=%d reversals=%d\n",aa,squared[aa],jumps[aa],reversals[aa]);
+    }
+    r->graded=graded;
+    free(frames);
+    return ok && graded && squared[0]>0 && squared[1]<squared[0];
+}
+
 int main(int argc,char **argv){
     if(argc<5 && !(argc==2 && !strcmp(argv[1],"blocks")))return 2;
     Render r={0};
@@ -331,6 +365,10 @@ int main(int argc,char **argv){
     if(argc>8){cam.target=add(column(a.bones[bone(&a,"cf_j_head")].world,3),v(0,.087f,0));cam.distance=.85f;cam.fov=31;cam.pitch=0;}
     const char *pitch=SDL_getenv("KKS_TEST_PITCH");
     if(pitch)cam.pitch=clampf((float)atof(pitch),-1.4f,1.4f);
+    if(!strcmp(argv[4],"edges")){
+        if(edge_sweep(&r,&a,cam))result=0;
+        goto done;
+    }
     if(!strcmp(argv[4],"compose")){
         if(check_composite(&r,&a,cam))result=0;
         goto done;

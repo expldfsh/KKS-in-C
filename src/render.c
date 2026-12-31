@@ -10,6 +10,8 @@
 #include "bloom.spv.h"
 #include "bloom.dxil.h"
 #include "finish.spv.h"
+#include "edge.spv.h"
+#include "edge.dxil.h"
 
 typedef struct {
 #define MATERIAL_VECTOR V4
@@ -80,7 +82,7 @@ static SDL_GPUShader *shader(Render *r,bool vertex){
     };
     return SDL_CreateGPUShader(r->gpu,&info);
 }
-enum QuadPass { PANEL_PASS, GLOW_PASS, FINISH_PASS };
+enum QuadPass { PANEL_PASS, GLOW_PASS, FINISH_PASS, EDGE_PASS };
 static SDL_GPUGraphicsPipeline *quad_pipeline(Render *r,SDL_GPUColorTargetDescription *target,enum QuadPass stage){
     bool spv=SDL_GetGPUShaderFormats(r->gpu)&SDL_GPU_SHADERFORMAT_SPIRV;
     SDL_GPUShaderCreateInfo shader_info={
@@ -94,6 +96,9 @@ static SDL_GPUGraphicsPipeline *quad_pipeline(Render *r,SDL_GPUColorTargetDescri
     if(stage==GLOW_PASS){
         shader_info.code=spv?bloom_spv:bloom_dxil;
         shader_info.code_size=spv?sizeof(bloom_spv):sizeof(bloom_dxil);
+    }else if(stage==EDGE_PASS){
+        shader_info.code=spv?edge_spv:edge_dxil;
+        shader_info.code_size=spv?sizeof(edge_spv):sizeof(edge_dxil);
     }else if(stage==FINISH_PASS){
         shader_info.code=spv?finish_spv:finish_dxil;
         shader_info.code_size=spv?sizeof(finish_spv):sizeof(finish_dxil);
@@ -179,6 +184,7 @@ static bool pipeline(Render *r){
     SDL_GPUColorTargetDescription bright={.format=SCENE_FORMAT};
     r->bloom=quad_pipeline(r,&bright,GLOW_PASS);
     r->finish=quad_pipeline(r,color,FINISH_PASS);
+    r->edge=quad_pipeline(r,color,EDGE_PASS);
     return r->pipeline && r->cloth_depth && r->translucent && r->composite && r->finish && r->bloom;
 }
 static SDL_GPUTexture *texture(Render *r,int w,int h,SDL_GPUTextureFormat fmt,SDL_GPUTextureUsageFlags usage){
@@ -264,7 +270,7 @@ static void release(Render *r,Model *m) {
     free(m->images);
 }
 static void release_targets(Render *r){
-    SDL_GPUTexture **slots[]={&r->depth,&r->msaa,&r->scene,&r->guide,&r->guide_ms,&r->half,&r->glow[0],&r->glow[1]};
+    SDL_GPUTexture **slots[]={&r->depth,&r->msaa,&r->scene,&r->guide,&r->guide_ms,&r->half,&r->glow[0],&r->glow[1],&r->graded};
     for(int i=0;i<SDL_arraysize(slots);i++){
         if(*slots[i])SDL_ReleaseGPUTexture(r->gpu,*slots[i]);
         *slots[i]=NULL;
@@ -278,6 +284,7 @@ void render_close(Render *r){
     if(r->bloom)SDL_ReleaseGPUGraphicsPipeline(r->gpu,r->bloom);
     if(r->bilinear)SDL_ReleaseGPUSampler(r->gpu,r->bilinear);
     if(r->finish)SDL_ReleaseGPUGraphicsPipeline(r->gpu,r->finish);
+    if(r->edge)SDL_ReleaseGPUGraphicsPipeline(r->gpu,r->edge);
     if(r->overlay)SDL_ReleaseGPUTexture(r->gpu,r->overlay);
     if(r->composite)SDL_ReleaseGPUGraphicsPipeline(r->gpu,r->composite);
     if(r->panel)SDL_ReleaseGPUTexture(r->gpu,r->panel);
@@ -646,6 +653,7 @@ static bool scene_targets(Render *r){
     r->depth=SDL_CreateGPUTexture(r->gpu,&info);
     SDL_GPUTextureUsageFlags usage=SDL_GPU_TEXTUREUSAGE_SAMPLER|SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
     r->scene=texture(r,r->w,r->h,SCENE_FORMAT,usage);
+    if(r->edge)r->graded=texture(r,r->w,r->h,r->format,usage);
     SDL_GPUTextureCreateInfo guide=info;
     guide.format=SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;guide.usage=usage;
     guide.sample_count=SDL_GPU_SAMPLECOUNT_1;
@@ -695,7 +703,11 @@ static bool bloom_scene(Render *r,SDL_GPUCommandBuffer *cmd){
 }
 static void finish_scene(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPUTexture *target,Camera cam,SDL_FColor bg){
     bool glow=cam.channel==BEAUTY && bloom_scene(r,cmd);
-    SDL_GPUColorTargetInfo color={.texture=target,.load_op=SDL_GPU_LOADOP_DONT_CARE,.store_op=SDL_GPU_STOREOP_STORE};
+    bool smooth=cam.channel==BEAUTY && r->graded;
+    SDL_FColor backdrop=bg;
+    if(smooth)bg=(SDL_FColor){0};
+    SDL_GPUColorTargetInfo color={.texture=smooth?r->graded:target,
+        .load_op=SDL_GPU_LOADOP_DONT_CARE,.store_op=SDL_GPU_STOREOP_STORE};
     SDL_GPURenderPass *pass=SDL_BeginGPURenderPass(cmd,&color,1,NULL);
     SDL_BindGPUGraphicsPipeline(pass,r->finish);
     SDL_GPUTextureSamplerBinding maps[]={{r->scene,r->sampler},{r->guide,r->sampler},
@@ -707,6 +719,17 @@ static void finish_scene(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPUTexture *tar
         cam.distance,(float)r->model.grade_size,glow?.4f:0,r->model.line_depth};
     SDL_PushGPUVertexUniformData(cmd,0,rect,sizeof(rect));
     SDL_PushGPUFragmentUniformData(cmd,0,params,sizeof(params));
+    SDL_DrawGPUPrimitives(pass,4,1,0,0);
+    SDL_EndGPURenderPass(pass);
+    if(!smooth)return;
+    color.texture=target;
+    pass=SDL_BeginGPURenderPass(cmd,&color,1,NULL);
+    SDL_BindGPUGraphicsPipeline(pass,r->edge);
+    SDL_GPUTextureSamplerBinding source={r->graded,r->bilinear};
+    SDL_BindGPUFragmentSamplers(pass,0,&source,1);
+    float edge[]={1.f/r->w,1.f/r->h,0,0,backdrop.r,backdrop.g,backdrop.b,backdrop.a};
+    SDL_PushGPUVertexUniformData(cmd,0,rect,sizeof(rect));
+    SDL_PushGPUFragmentUniformData(cmd,0,edge,sizeof(edge));
     SDL_DrawGPUPrimitives(pass,4,1,0,0);
     SDL_EndGPURenderPass(pass);
 }

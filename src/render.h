@@ -25,9 +25,9 @@ typedef struct {
     SDL_GPUDevice *gpu;
     SDL_Window *window;
     SDL_GPUTextureFormat format;
-    SDL_GPUGraphicsPipeline *pipeline,*cloth_depth,*translucent,*composite,*finish,*bloom;
+    SDL_GPUGraphicsPipeline *pipeline,*cloth_depth,*translucent,*composite,*finish,*bloom,*edge;
     SDL_GPUSampler *sampler,*bilinear;
-    SDL_GPUTexture *depth,*white,*panel,*msaa,*scene,*guide,*guide_ms,*half,*glow[2];
+    SDL_GPUTexture *depth,*white,*panel,*msaa,*scene,*guide,*guide_ms,*half,*glow[2],*graded;
     SDL_GPUSampleCount samples;
     int w,h;
     Model model;
