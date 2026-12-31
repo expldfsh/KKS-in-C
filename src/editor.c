@@ -287,6 +287,7 @@ bool install_map(Actor *a,Image *dst,Bytes data,bool mask){
 bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,int slot){
     bool color_set=false;
     unsigned material_dyes=0;
+    bool alpha_plus=false,cloth_alpha=false,painted_mask=false;
     s->render_queue=-1;
     if(type==2 && integer(member(map_index(e->hair,slot),"ColorMatch"),0)){
         for(int i=0;i<a->ns-1;i++)if(a->surfaces[i].kind==HAIR){
@@ -323,6 +324,8 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
                     s->dual_ramp=eq(name.raw,"Shader Forge/main_opaque");
                     s->item_emission=eq(name.raw,"Shader Forge/main_item_emission");
                     s->cap.uts=eq(name.raw,"KKUTSalpha");
+                    alpha_plus=eq(name.raw,"xukmi/MainAlphaPlus") || eq(name.raw,"xukmi/MainAlphaPlusTess");
+                    cloth_alpha=eq(name.raw,"Shader Forge/main_alpha") || eq(name.raw,"Koikano/main_clothes_alpha");
                     s->knit.enabled=eq(name.raw,"Rinfu/StockingShader");
                 }
                 if(!face_line(s->kind) || shader==SHADER_ALPHA || shader==SHADER_BASE)
@@ -392,7 +395,7 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
             if(channel==0){
                 color_set=true;
                 Value alpha=item(member(row,"Value"),3);
-                if(blended(s) && alpha.kind==NUMBER)s->opacity=clampf((float)alpha.number,0,1);
+                if(!alpha_plus && blended(s) && alpha.kind==NUMBER)s->opacity=clampf((float)alpha.number,0,1);
             }
             material_dyes|=1u<<channel;
             s->colors[channel]=vector(member(row,"Value"),s->colors[channel]);
@@ -464,6 +467,7 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
             if(!install_map(a,map,encoded.raw,map!=&s->tex)){a->ignored++;continue;}
             a->edited++;
             if(map==&s->tex)s->edited=true;
+            if(map==&s->mask)painted_mask=true;
         }
     }
     // A prefab can already use this lighting model with no ShaderName
@@ -478,10 +482,14 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
     // tint edits, but do not apply the character's skin color a second time.
     if(s->edited && !color_set && (s->kind==BODY || s->kind==FACE || s->kind==FACE_SKIN))
         s->colors[0]=ONE;
-    // KKUTS reads its own three color properties. On a replaced main
-    // texture, the outfit's CustomTextureCreate inputs have no remaining
-    // work. A saved material dye, including black, still binds normally.
-    if(s->cap.uts && s->edited && s->kind==CLOTH){
+    // MainAlphaPlus samples the finished texture and has a separate alpha
+    // scalar. It does not consume Color or ColorMask from the old shader.
+    if(s->edited && alpha_plus){
+        for(int k=0;k<3;k++)s->colors[k]=ONE;
+    }
+    // An outfit's CustomTextureCreate inputs are already baked into a
+    // replacement main map. Keep explicit material dyes and custom masks.
+    if(s->edited && s->kind==CLOTH && (s->cap.uts || (cloth_alpha && !painted_mask))){
         for(int k=0;k<3;k++)if(!(material_dyes&(1u<<k)))s->colors[k]=ONE;
     }
     // Clothing dyes feed CustomTextureCreate. Replacing its result does

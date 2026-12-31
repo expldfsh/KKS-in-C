@@ -159,6 +159,13 @@ static void fabric_controls(void){
     Surface dyed={.kind=CLOTH,.cap={.uts=true},.shader=SHADER_ALPHA,.edited=true,.mask=swapped.mask};
     assert(editor_apply(&e,&a,&dyed,name,1,5));
     assert(len(sub(dyed.colors[0],v(0,1,0)))==0 && len(sub(dyed.colors[1],ONE))==0);
+    const uint8_t plus[]="\x91\x85\xaa" "ObjectType" "\x01\xa4" "Slot" "\x05\xaf" "CoordinateIndex"
+        "\x04\xac" "MaterialName" "\xa1x\xaa" "ShaderName" "\xb3" "xukmi/MainAlphaPlus";
+    data=(Bytes){plus,sizeof(plus)-1};
+    Editor alpha={.shaders=unpack(&data),.colors=e.colors};
+    Surface painted={.kind=CLOTH,.edited=true,.mask=swapped.mask,.opacity=.75f};
+    assert(editor_apply(&alpha,&a,&painted,name,1,5) && painted.shader==SHADER_ALPHA);
+    assert(painted.opacity==.75f && len(sub(painted.colors[0],ONE))==0);
     e.colors=(Value){0};
     assert(editor_apply(&e,&a,&dyed,name,1,5) && len(sub(dyed.colors[0],ONE))==0);
     dyed.edited=false;
