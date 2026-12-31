@@ -29,7 +29,7 @@ typedef struct {
     SDL_GPUSampler *sampler,*bilinear;
     SDL_GPUTexture *depth,*white,*panel,*msaa,*scene,*guide,*guide_ms,*half,*glow[2],*graded;
     SDL_GPUSampleCount samples;
-    int w,h;
+    int w,h,requested_w,requested_h;
     Model model;
     bool gallery,english;
     SDL_GPUTexture *overlay;

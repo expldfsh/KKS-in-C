@@ -681,6 +681,24 @@ static bool scene_targets(Render *r){
     release_targets(r);
     return false;
 }
+// Resolve shader cutouts and the post-lighting contours as well as mesh
+// edges. Limit the large MSAA and depth attachments to about 5 MP at 2x.
+// Cache a native-resolution fallback until the next resize.
+static bool prepare_scene(Render *r,int width,int height,bool beauty){
+    bool twice=beauty && r->edge && width<=4096 && height<=4096 &&
+               (uint64_t)width*height<=1152*1152;
+    int w=twice?width*2:width,h=twice?height*2:height;
+    if(r->depth && r->requested_w==w && r->requested_h==h &&
+       (r->w==w || (twice && r->w==width && r->h==height)))return true;
+    release_targets(r);
+    r->requested_w=r->w=w;
+    r->requested_h=r->h=h;
+    if(!twice)return scene_targets(r);
+    if(scene_targets(r) && r->graded)return true;
+    release_targets(r);
+    r->w=width;r->h=height;
+    return scene_targets(r);
+}
 static SDL_GPUColorTargetInfo scene_target(SDL_GPUTexture *out,SDL_GPUTexture *msaa){
     return (SDL_GPUColorTargetInfo){.texture=msaa?msaa:out,.load_op=SDL_GPU_LOADOP_CLEAR,
         .store_op=msaa?SDL_GPU_STOREOP_RESOLVE:SDL_GPU_STOREOP_STORE,.resolve_texture=msaa?out:NULL,
@@ -714,9 +732,9 @@ static bool bloom_scene(Render *r,SDL_GPUCommandBuffer *cmd){
     }
     return true;
 }
-static void finish_scene(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPUTexture *target,Camera cam,SDL_FColor bg){
+static void finish_scene(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPUTexture *target,Camera cam,SDL_FColor bg,int width,int height){
     bool glow=cam.channel==BEAUTY && bloom_scene(r,cmd);
-    bool smooth=cam.channel==BEAUTY && r->graded;
+    bool smooth=cam.channel==BEAUTY && r->edge && r->graded;
     SDL_FColor backdrop=bg;
     if(smooth)bg=(SDL_FColor){0};
     SDL_GPUColorTargetInfo color={.texture=smooth?r->graded:target,
@@ -740,7 +758,7 @@ static void finish_scene(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPUTexture *tar
     SDL_BindGPUGraphicsPipeline(pass,r->edge);
     SDL_GPUTextureSamplerBinding source={r->graded,r->bilinear};
     SDL_BindGPUFragmentSamplers(pass,0,&source,1);
-    float edge[]={1.f/r->w,1.f/r->h,0,0,backdrop.r,backdrop.g,backdrop.b,backdrop.a};
+    float edge[]={1.f/width,1.f/height,0,0,backdrop.r,backdrop.g,backdrop.b,backdrop.a};
     SDL_PushGPUVertexUniformData(cmd,0,rect,sizeof(rect));
     SDL_PushGPUFragmentUniformData(cmd,0,edge,sizeof(edge));
     SDL_DrawGPUPrimitives(pass,4,1,0,0);
@@ -760,15 +778,11 @@ bool render_frame(Render *r,const Actor *a,Camera cam,void *capture,int width,in
         }
         if(!target)return SDL_SubmitGPUCommandBuffer(cmd);
     }
-    if(r->w!=w || r->h!=h){
-        release_targets(r);
-        r->w=w;r->h=h;
-    }
     uint32_t rgb=cam.background;
     SDL_FColor bg=cam.transparent?(SDL_FColor){0}:(SDL_FColor){
         ((rgb>>16)&255)/255.f,((rgb>>8)&255)/255.f,(rgb&255)/255.f,1};
     if(a){
-        if(!scene_targets(r) || !palette(r,cmd,a)){
+        if(!prepare_scene(r,w,h,cam.channel==BEAUTY) || !palette(r,cmd,a)){
             SDL_SubmitGPUCommandBuffer(cmd);
             if(capture)SDL_ReleaseGPUTexture(r->gpu,target);
             return false;
@@ -782,7 +796,7 @@ bool render_frame(Render *r,const Actor *a,Camera cam,void *capture,int width,in
         draw(r,cmd,pass,a,cam,false);
         for(int i=0;i<a->ns;i++)if(blended(a->surfaces+i)){draw(r,cmd,pass,a,cam,true);break;}
         SDL_EndGPURenderPass(pass);
-        finish_scene(r,cmd,target,cam,bg);
+        finish_scene(r,cmd,target,cam,bg,w,h);
     }else{
         SDL_GPUColorTargetInfo color={.texture=target,.load_op=SDL_GPU_LOADOP_CLEAR,
             .store_op=SDL_GPU_STOREOP_STORE,.clear_color=bg};

@@ -214,11 +214,11 @@ static bool edge_sweep(Render *r,Actor *a,Camera cam){
     enum { W=480,H=660,N=W*H*4 };
     Uint8 *frames=malloc(3*N);
     bool ok=frames && render_frame(r,a,cam,frames,W,H);
-    SDL_GPUTexture *graded=r->graded;
+    SDL_GPUGraphicsPipeline *edge=r->edge;
     int jumps[2]={0},reversals[2]={0};
     double squared[2]={0};
     for(int aa=0;ok && aa<2;aa++){
-        r->graded=aa?graded:NULL;
+        r->edge=aa?edge:NULL;
         for(int view=0;ok && view<4;view++)for(int frame=0;frame<9;frame++){
             cam.yaw=(view%2)*PI+frame*.0001f;
             cam.pitch=view<2?0:-.8f;
@@ -236,9 +236,10 @@ static bool edge_sweep(Render *r,Actor *a,Camera cam){
         }
         printf("edge=%d energy=%.0f jumps=%d reversals=%d\n",aa,squared[aa],jumps[aa],reversals[aa]);
     }
-    r->graded=graded;
+    r->edge=edge;
     free(frames);
-    return ok && graded && squared[0]>0 && squared[1]<squared[0];
+    printf("scene=%dx%d output=%dx%d\n",r->w,r->h,W,H);
+    return ok && edge && r->graded && squared[0]>0 && squared[1]<squared[0];
 }
 
 // Measure the visible fraction of a lower garment with and without the
