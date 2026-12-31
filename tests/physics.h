@@ -105,6 +105,9 @@ static void particle_test(void){
     a.colliders=1;
     a.collider[0]=(Collider){.joint=0,.radius=.025f,.height=.045f,.center={-.01f,-.1f,0},.axis=1};
     bones[1].spring.contacts=true;
+    reset_dynamics(&a);
+    motion_update(&a,&m,NULL,0);
+    assert(position(&a,1).x>.014f && len(sub(bones[1].particle.joint.at,bones[1].particle.joint.previous))<1e-6f);
     motion_update(&a,&m,NULL,1.f/60);
     assert(position(&a,1).x>.014f && fabsf(len(position(&a,1))-.1f)<1e-5f);
     reset_dynamics(&a);

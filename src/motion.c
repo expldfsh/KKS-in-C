@@ -5,6 +5,10 @@ V3 position(const Actor *a,int index) {
 }
 Motion motion_start(Actor *a){
     Motion m={.current=NEUTRAL_STAND,.blink=!a->no_blink,.physics=true};
+    motion_bind(&m,a);
+    return m;
+}
+void motion_bind(Motion *m,Actor *a){
     const char *names[][3]={
         {"cf_j_arm00_L","cf_j_forearm01_L","cf_j_hand_L"},
         {"cf_j_arm00_R","cf_j_forearm01_R","cf_j_hand_R"},
@@ -12,10 +16,9 @@ Motion motion_start(Actor *a){
         {"cf_j_thigh00_R","cf_j_leg01_R","cf_j_leg03_R"}
     };
     for(int i=0;i<4;i++){
-        m.limbs[i]=(Limb){bone(a,names[i][0]),bone(a,names[i][1]),bone(a,names[i][2])};
+        m->limbs[i]=(Limb){bone(a,names[i][0]),bone(a,names[i][1]),bone(a,names[i][2])};
     }
-    m.hips=bone(a,"cf_j_waist02");m.chest=bone(a,"cf_j_spine03");
-    return m;
+    m->hips=bone(a,"cf_j_waist02");m->chest=bone(a,"cf_j_spine03");
 }
 static bool mobile(const Bone *b){
     return b->dynamic && b->weighted && b->parent>=0 && !b->spring.root && len(b->rest.t)>.0001f;
@@ -119,7 +122,9 @@ static V3 rotation_axis(V4 q,int i){
 static void solve_point(PointState *p,V3 start,V3 link,V4 parent,Spring s,const Particle *root,
                         int step,const Capsule *shapes,int count){
     predict(p,start,link,step?ZERO:root->movement,root->force,s,root->steps>0);
-    if(root->steps){
+    // Resolve authored contacts before presenting a newly bound outfit,
+    // even if there is not yet a full simulation step to consume.
+    if(root->steps || root->initial){
         if(s.contacts)p->at=collide(shapes,count,p->at,s.radius*root->scale);
         if(s.axis>=1 && s.axis<=3){
             V3 normal=rotation_axis(parent,s.axis-1);
@@ -127,6 +132,7 @@ static void solve_point(PointState *p,V3 start,V3 link,V4 parent,Spring s,const 
         }
     }
     p->at=fixed_length(start,link,p->at);
+    if(root->initial && !root->steps)p->previous=p->at;
 }
 static void aim_link(Actor *a,Bone *b,V4 parent,V3 local,V3 endpoint){
     V3 target=sub(endpoint,b->particle.joint.at);
@@ -165,7 +171,8 @@ static void update_particles(Actor *a,float dt){
         if(!b->dynamic || !s.authored)continue;
         Particle *p=&b->particle;
         V3 at=position(a,i);
-        if(!p->ready){
+        p->initial=!p->ready;
+        if(p->initial){
             p->ready=true;
             p->joint.at=p->joint.previous=at;
             // EndLength extrapolates the last link. EndOffset is authored

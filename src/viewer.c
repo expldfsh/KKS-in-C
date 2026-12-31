@@ -168,9 +168,7 @@ static void swap(Viewer *v){
     if(!same){
         v->motion=motion_start(&c->actor);
         v->motion.lids.seed=SDL_rand_bits();
-        play(&c->actor,&v->motion,c->clips,0);
-        if(!v->keep)camera_fit(&v->camera,&c->actor,v->w,v->h);
-    }
+    }else motion_bind(&v->motion,&c->actor);
     if(same && c->source.slot==v->active->source.slot){
         const Request *last=&v->active->source;
         bool outfit=(!last->outfit && !c->source.outfit) ||
@@ -185,6 +183,8 @@ static void swap(Viewer *v){
             }
         }
     }
+    play(&c->actor,&v->motion,c->clips,0);
+    if(!same && !v->keep)camera_fit(&v->camera,&c->actor,v->w,v->h);
     if(!same)recent_selection(v,false,c->source.card);
     if(c->source.outfit)recent_selection(v,true,c->source.outfit);
     candidate_free(v->active);

@@ -20,6 +20,7 @@ typedef struct {
 } Motion;
 
 Motion motion_start(Actor *a);
+void motion_bind(Motion *m,Actor *a);
 void reset_dynamics(Actor *a);
 void choose_clip(Motion *m,int next);
 void play(Actor *a,Motion *m,const Clip clips[NATIVE_CLIPS],float elapsed);

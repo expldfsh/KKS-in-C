@@ -20,7 +20,7 @@ typedef struct {
     V4 rotation;
     float elapsed,scale;
     int steps;
-    bool ready;
+    bool ready,initial;
 } Particle;
 enum { TARGET_X=1, TARGET_Y=2, TARGET_Z=4, TARGET_ROTATION=8, TARGET_SCALE=16 };
 typedef struct {
