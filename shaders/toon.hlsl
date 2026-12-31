@@ -105,8 +105,10 @@ float3 matcapLight(float3 lit,float3 geom,float3 mapped,float4 tangent,float3 wo
         float3 reflection=capMap.Sample(capSampler,rotated*capST.xy+capST.zw).rgb;
         // On layered hosiery use the capture as illumination. Its baked
         // environment hue is independent of both the yarn and the cap dye.
-        float energy=dot(linearColor(reflection),float3(.2126,.7152,.0722));
-        return displayColor(linearColor(max(0,lit))+energy*capTint.rgb*cap.x);
+        // The forward shader adds the capture in material color space.
+        // Only the common component is neutral in the baked environment.
+        float energy=min(reflection.r,min(reflection.g,reflection.b));
+        return lit+energy*capTint.rgb*cap.x;
     }
     // Center the view-space capture on each pixel's eye ray. The
     // orthographic control blends back to the uncorrected view normal.
