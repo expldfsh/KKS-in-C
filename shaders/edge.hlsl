@@ -30,13 +30,13 @@ float4 smoothEdge(float2 uv,float4 c){
     float horizontal=abs(nw+sw-2*left)+2*abs(top+bottom-2*center)+abs(ne+se-2*right);
     float vertical=abs(nw+ne-2*top)+2*abs(left+right-2*center)+abs(sw+se-2*bottom);
 
-    // A straight line is constant along its tangent, even if only one
-    // pixel wide. Limit filtering of corners and diagonal line art.
+    // A straight line is constant along its tangent, even at one pixel.
+    // Keep the same kernel when the center moves between its neighbors.
+    // Gating on its second differences drops the filter halfway across
+    // a stair step and brings it back on the very next frame.
     float h=horizontal/(horizontal+vertical+1e-5);
-    float dx=abs(left+right-2*center),dy=abs(top+bottom-2*center);
-    float weight=saturate(dx/range)*saturate(dy/range);
     float4 tangent=lerp(n+s,w+e,h);
-    return lerp(c,.5*tangent,contrast*weight*.5);
+    return lerp(c,.5*tangent,contrast*.5);
 }
 float4 main(float4 position:SV_Position,float2 uv:TEXCOORD0):SV_Target {
     float4 c=smoothEdge(uv,image.Load(int3(position.xy,0)));
