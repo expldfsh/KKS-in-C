@@ -1,5 +1,10 @@
 cmake_minimum_required(VERSION 3.23)
-set(files KKS-in-C.exe README.md SOURCES.md licenses/SDL3.txt licenses/miniz.txt licenses/stb-LICENSE licenses/ZZZ-in-C.txt)
+# A previously launched viewer may have private preferences beside it.
+# Name every entry explicitly so a reused install directory is safe to package.
+set(files
+  KKS-in-C.exe README.md README.zh-CN.md
+  LICENSE SOURCES.md SOURCES.zh-CN.md
+  licenses/SDL3.txt licenses/miniz.txt licenses/stb-LICENSE licenses/ZZZ-in-C.txt)
 foreach(name IN LISTS files)
   if(NOT EXISTS "${root}/${name}")
     message(FATAL_ERROR "Missing portable file: ${name}")
