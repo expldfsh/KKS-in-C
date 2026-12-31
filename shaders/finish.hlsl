@@ -28,9 +28,15 @@ float2 depthAt(float2 uv,float level){
 }
 // At a discontinuity, ink the nearer side only. Use coverage, not the
 // background color, so the edge is identical in straight-alpha exports.
-float contour(float z,float2 sampleZ,float bias){
+float contour(float z,float2 sampleZ,float2 other,float bias){
+    // A plane viewed edge-on has a large first depth derivative, even
+    // though it has no outline. Extrapolate its one-sided slope across
+    // the center pixel. Require a jump beyond that slope and the depth
+    // tolerance. Uncovered samples still outline the true silhouette.
+    float slope=other.y*max(0,z-other.x);
     float dz=sampleZ.x-z;
-    return 1-sampleZ.y+sampleZ.y*smoothstep(bias,bias*3,dz);
+    float tolerance=max(bias,slope);
+    return 1-sampleZ.y+sampleZ.y*smoothstep(tolerance,tolerance*3,dz-slope);
 }
 float contact(float z,float2 sampleZ,float bias){
     float dz=z-sampleZ.x;
@@ -50,9 +56,13 @@ float4 main(float4 position:SV_Position,float2 uv:TEXCOORD0):SV_Target {
         float radius=clamp(.012/max(unit,.00001),1.5,16);
         float bias=max(.002,unit*2.0);
         float level=clamp(log2(radius*.68),0,3);
+        [unroll] for(int axis=0;axis<2;axis++){
+            float2 stepUV=screen.xy*max(width,1)*(axis==0?float2(1,0):float2(0,1));
+            float2 a=depthAt(uv+stepUV,0),b=depthAt(uv-stepUV,0);
+            edge=max(edge,max(contour(z,a,b,bias),contour(z,b,a,bias)));
+        }
         [unroll] for(int i=0;i<4;i++){
             float2 dir=float2(i<2?1:0,i<2?0:1)*(i%2?1:-1);
-            edge=max(edge,contour(z,depthAt(uv+dir*screen.xy*max(width,1),0),bias));
             shadow+=contact(z,depthAt(uv+dir*screen.xy*radius*.55,max(0,level-1)),max(bias,.65*radius*unit));
         }
         // Retain local crevice contact even for unlit face paint. Only
