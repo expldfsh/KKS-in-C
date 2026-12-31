@@ -244,7 +244,8 @@ static bool check_resize(Render *r,Actor *a,Camera cam){
 // Use final display values so a change in the support of a translucent
 // edge doesn't count as flicker simply for crossing an alpha threshold.
 static bool edge_sweep(Render *r,Actor *a,Camera cam){
-    enum { W=480,H=660,N=W*H*4 };
+    bool large=SDL_getenv("KKS_TEST_LARGE")!=NULL;
+    int W=large?1280:480,H=large?1760:660,N=W*H*4;
     Uint8 *frames=malloc(3*N);
     bool ok=frames && render_frame(r,a,cam,frames,W,H);
     SDL_GPUGraphicsPipeline *edge=r->edge;
