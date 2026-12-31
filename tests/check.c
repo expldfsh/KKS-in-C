@@ -115,12 +115,13 @@ static void garment_shape(void){
     assert(item(sliders,4).number==1);
 }
 static void light_profile(void){
-    const uint8_t xml[]="<rampId>9</rampId><Graphic><rampId>7</rampId><shadowDepth>0</shadowDepth></Graphic>";
+    const uint8_t xml[]="<rampId>9</rampId><Graphic><rampId>7</rampId><shadowDepth>0</shadowDepth>"
+        "<lineWidth>0</lineWidth><lineDepth>0.35</lineDepth></Graphic>";
     StudioLight l=studio_light((Bytes){xml,sizeof(xml)-1});
-    assert(l.ramp==7 && !l.shadow_depth);
+    assert(l.ramp==7 && !l.shadow_depth && !l.line_width && l.line_depth==.35f);
     const uint8_t bad[]="<Graphic><rampId>-1</rampId><shadowDepth>0.9bad</shadowDepth></Graphic>";
     l=studio_light((Bytes){bad,sizeof(bad)-1});
-    assert(l.ramp==1 && l.shadow_depth==.26f);
+    assert(l.ramp==1 && l.shadow_depth==.26f && l.line_depth==1 && l.line_width==.307f);
     l=studio_light((Bytes){xml,sizeof(xml)-2});
     assert(l.ramp==1 && l.shadow_depth==.26f);
 }

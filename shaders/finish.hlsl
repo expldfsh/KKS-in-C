@@ -7,7 +7,7 @@ SamplerState colorSampler:register(s2,space2);
 Texture2D glow:register(t3,space2);
 SamplerState glowSampler:register(s3,space2);
 cbuffer Frame : register(b0,space3) {
-    float4 screen; // inverse size, focal length in pixels, contour mode
+    float4 screen; // inverse size, focal length in pixels, line width (negative for debug)
     float4 background,depthOrigin;
 };
 // The LUT stores adjacent blue slices horizontally, with red along
@@ -38,18 +38,21 @@ float contact(float z,float2 sampleZ,float bias){
 }
 float4 main(float4 position:SV_Position,float2 uv:TEXCOORD0):SV_Target {
     float4 c=scene.Load(int3(position.xy,0));
-    if(c.a>0 && screen.w>0){
+    if(c.a>0 && screen.w>=0){
         float3 receiver=guide.Load(int3(position.xy,0)).rgb;
         float z=depthOrigin.x+receiver.x/max(receiver.y,.0001);
         float neutral=saturate(receiver.z/max(receiver.y,.0001));
         float unit=z/screen.z;
+        // Project the native distance-dependent outline width onto the
+        // covered side. Keep fractional coverage for subpixel silhouettes.
+        float width=.005*screen.w*(.3+.1*z)/max(unit,.00001);
         float edge=0,shadow=0;
         float radius=clamp(.012/max(unit,.00001),1.5,16);
         float bias=max(.002,unit*2.0);
         float level=clamp(log2(radius*.68),0,3);
         [unroll] for(int i=0;i<4;i++){
             float2 dir=float2(i<2?1:0,i<2?0:1)*(i%2?1:-1);
-            edge+=contour(z,depthAt(uv+dir*screen.xy,0),bias);
+            edge=max(edge,contour(z,depthAt(uv+dir*screen.xy*max(width,1),0),bias));
             shadow+=contact(z,depthAt(uv+dir*screen.xy*radius*.55,max(0,level-1)),max(bias,.65*radius*unit));
         }
         // Retain local crevice contact even for unlit face paint. Only
@@ -65,7 +68,9 @@ float4 main(float4 position:SV_Position,float2 uv:TEXCOORD0):SV_Target {
         }
         float occlusion=saturate((ambient+shadow*(1-neutral))*.14);
         c.rgb*=lerp(1,180.0/255.0,occlusion);
-        c.rgb*=1-float3(.36,.40,.31)*saturate(.54*edge*screen.w);
+        float lineAlpha=1-depthOrigin.w;
+        float3 ink=lineAlpha<=.5?c.rgb*lineAlpha:c.a-(1-lineAlpha)*(2*c.a-c.rgb);
+        c.rgb=lerp(c.rgb,ink,saturate(width)*edge);
         // Only add light to the covered image. The background and UI
         // are composited later and retain the user's exact RGB values.
         float3 rgb=c.rgb/c.a;

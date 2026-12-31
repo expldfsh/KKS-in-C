@@ -90,10 +90,20 @@ static void read_table(Catalog *c,Bytes src) {
         c->parts[c->count++]=p;
     }
 }
-// SceneInfo starts a new scene from GraphicSystem. Read only its two
-// numeric light settings, without loading an XML runtime or any plug-ins.
+// SceneInfo starts a new scene from GraphicSystem. Read only its numeric
+// light settings, without loading an XML runtime or any plug-ins.
+static float light_setting(const char *xml,const char *name,float fallback){
+    char key[32],close[32],*end;
+    snprintf(key,sizeof(key),"<%s>",name);
+    snprintf(close,sizeof(close),"</%s>",name);
+    const char *p=strstr(xml,key);
+    if(!p)return fallback;
+    p+=strlen(key);
+    double d=strtod(p,&end);
+    return end!=p && !strncmp(end,close,strlen(close)) && isfinite(d) && d>=0 && d<=1?(float)d:fallback;
+}
 StudioLight studio_light(Bytes settings){
-    StudioLight light={1,.26f};
+    StudioLight light={1,.26f,1,.307f};
     if(!settings.p || !settings.n || settings.n>1024*1024)return light;
     char *xml=SDL_strndup((const char*)settings.p,settings.n);
     if(!xml)return light;
@@ -107,12 +117,9 @@ StudioLight studio_light(Bytes settings){
             long id=strtol(p,&end,10);
             if(end!=p && !strncmp(end,"</rampId>",9) && id>=0 && id<=65535)light.ramp=(int)id;
         }
-        p=strstr(start,"<shadowDepth>");
-        if(p){
-            p+=strlen("<shadowDepth>");
-            double d=strtod(p,&end);
-            if(end!=p && !strncmp(end,"</shadowDepth>",14) && isfinite(d) && d>=0 && d<=1)light.shadow_depth=(float)d;
-        }
+        light.shadow_depth=light_setting(start,"shadowDepth",light.shadow_depth);
+        light.line_depth=light_setting(start,"lineDepth",light.line_depth);
+        light.line_width=light_setting(start,"lineWidth",light.line_width);
     }
     SDL_free(xml);
     return light;

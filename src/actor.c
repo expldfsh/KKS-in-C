@@ -928,7 +928,7 @@ static bool build_actor(Build *job,Outfit *override){
     return !cancelled(&ctx);
 }
 static void studio_ramp(const char *root,const Catalog *db,Actor *a){
-    a->shadow_depth=db->light.shadow_depth;
+    a->light=db->light;
     const Part *entry=lookup(db,432,db->light.ramp);
     if(!entry)entry=lookup(db,432,1);
     Unity u={0};

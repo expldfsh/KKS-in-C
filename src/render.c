@@ -316,6 +316,8 @@ bool render_model(Render *r,Actor *a){
     SDL_GPUCopyPass *pass=SDL_BeginGPUCopyPass(cmd);
     copy_buffer(pass,temp,0,m.vertices,vs,false);
     copy_buffer(pass,temp,vs,m.indices,is,false);
+    m.line_width=a->light.line_width;
+    m.line_depth=a->light.line_depth;
     if(a->ramp.pixels)m.ramp=upload_image(r,pass,a->ramp);
     if(a->grade.pixels){
         m.grade=upload_image(r,pass,a->grade);
@@ -513,7 +515,7 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
             {k->scale,k->repeat_x,k->repeat_y,k->exponent},
             {images[MAP_DETAIL]?k->pattern:0,images[MAP_RAMP]?k->pattern2:0,(float)k->enabled,0},
             {(float)(s->coverage && images[MAP_UNDER]),(float)s->bra_atlas,(float)(a->partial&1),s->item_emission?(images[MAP_DETAIL]?2.f:1.f):0},
-            {s->dual_ramp?(images[MAP_DETAIL]?2.f:1.f):0,s->shadow_extend,a->shadow_depth,
+            {s->dual_ramp?(images[MAP_DETAIL]?2.f:1.f):0,s->shadow_extend,a->light.shadow_depth,
                 (float)(s->dual_ramp && images[MAP_CAP_MASK]!=NULL)}};
         SDL_PushGPUFragmentUniformData(cmd,0,settings,sizeof(settings));
         SDL_DrawGPUIndexedPrimitives(pass,s->mesh.ni,1,order[j].ii,order[j].vi,0);
@@ -585,7 +587,8 @@ static void finish_scene(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPUTexture *tar
     SDL_BindGPUFragmentSamplers(pass,0,maps,SDL_arraysize(maps));
     float rect[]={-1,1,2,-2};
     float params[]={1.f/r->w,1.f/r->h,r->h/(2*tanf(cam.fov*PI/360)),
-        cam.channel!=BEAUTY?0:1.f,bg.r,bg.g,bg.b,bg.a,cam.distance,(float)r->model.grade_size,glow?.4f:0,0};
+        cam.channel!=BEAUTY?-1.f:r->model.line_width,bg.r,bg.g,bg.b,bg.a,
+        cam.distance,(float)r->model.grade_size,glow?.4f:0,r->model.line_depth};
     SDL_PushGPUVertexUniformData(cmd,0,rect,sizeof(rect));
     SDL_PushGPUFragmentUniformData(cmd,0,params,sizeof(params));
     SDL_DrawGPUPrimitives(pass,4,1,0,0);

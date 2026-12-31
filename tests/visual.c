@@ -254,7 +254,8 @@ int main(int argc,char **argv){
     Camera cam=camera_default();
     camera_fit(&cam,&a,640,880);
     if(SDL_getenv("KKS_TEST_BLACK"))cam.background=0;
-    printf("studioLut=%d ramp=%dx%d shadowDepth=%.3f\n",r.model.grade_size,a.ramp.w,a.ramp.h,a.shadow_depth);
+    printf("studioLut=%d ramp=%dx%d shadowDepth=%.3f line=%.3f/%.3f\n",
+           r.model.grade_size,a.ramp.w,a.ramp.h,a.light.shadow_depth,a.light.line_depth,a.light.line_width);
     if(SDL_getenv("KKS_TEST_NO_LUT"))r.model.grade_size=0;
     const char *channel=SDL_getenv("KKS_TEST_CHANNEL");
     if(channel && !strcmp(channel,"albedo"))cam.channel=ALBEDO;
