@@ -49,9 +49,37 @@ static bool check_composite(Render *r,Actor *a,Camera cam){
             delta=SDL_max(delta,abs((int)clear[j]-black[j]));
         }
     }
-    printf("clear=%d solid=%d partial=%d rgbDelta=%d\n",empty,solid,partial,delta);
+    // Camera effects operate on the model alone. Even subpixel edges
+    // must composite over an arbitrary background in display space.
+    cam.background=DEFAULT_BACKGROUND;
+    ok=ok && render_frame(r,a,cam,black,W,H);
+    int backdrop=0,changed=0;
+    for(int i=0;ok && i<W*H*4;i+=4){
+        ok=black[i+3]==255;
+        for(int c=0;c<3;c++){
+            int bg=(cam.background>>(16-8*c))&255;
+            int expected=clear[i+c]+(bg*(255-clear[i+3])+127)/255;
+            backdrop=SDL_max(backdrop,abs(black[i+c]-expected));
+        }
+    }
+    int size=r->model.grade_size;
+    if(size>1 && ok){
+        r->model.grade_size=0;
+        cam.transparent=true;
+        ok=render_frame(r,a,cam,black,W,H);
+        r->model.grade_size=size;
+        for(int i=0;ok && i<W*H*4;i+=4){
+            ok=black[i+3]==clear[i+3];
+            if(memcmp(black+i,clear+i,3)){
+                if(!black[i+3])ok=false;
+                changed++;
+            }
+        }
+    }
+    printf("clear=%d solid=%d partial=%d rgbDelta=%d backdropDelta=%d gradePixels=%d\n",
+           empty,solid,partial,delta,backdrop,changed);
     free(black);free(clear);
-    return ok && empty>1000 && solid>1000 && (partial || !r->samples) && delta<=1;
+    return ok && empty>1000 && solid>1000 && (partial || !r->samples) && delta<=1 && backdrop<=1;
 }
 // Never save images in batch mode. Verify real GPU uploads and alpha
 // coverage on each successfully assembled slot from two views.
