@@ -78,6 +78,13 @@ Posed evaluate(Domain d){
     r.plane=a.plane*w.x+b.plane*w.y+c.plane*w.z;
     float3 p=a.p*w.x+b.p*w.y+c.p*w.z;
     float3 correction=projectPlane(p,a)*w.x+projectPlane(p,b)*w.y+projectPlane(p,c)*w.z;
+    // A fitted shell can touch the skin at the original triangle.
+    // Round convex edges but don't pull a concave arc under that plane.
+    // Explicit artist smoothing and signed displacement keep both signs.
+    if(face.w){
+        float inward=max(0,dot(correction,r.plane));
+        correction-=r.plane*(inward/max(dot(r.plane,r.plane),1e-8));
+    }
     r.p=p-face.z*correction+d.bary.w*r.plane;
     return r;
 }

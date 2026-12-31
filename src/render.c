@@ -557,6 +557,7 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
         scene.face.x=a->brow;
         scene.face.y=s->patch.nv!=0;
         scene.face.z=s->patch.smooth;
+        scene.face.w=s->patch.fitted;
         int indices_count=s->patch.ni?s->patch.ni:s->mesh.ni;
         SDL_PushGPUVertexUniformData(cmd,0,&scene,sizeof(scene));
         V3 gaze=a->eye_look;

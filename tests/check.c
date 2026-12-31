@@ -304,7 +304,7 @@ static void displacement_test(void){
     load_details(&a);
     for(int i=0;i<2;i++){
         Patch p=layers[i].patch;
-        assert(p.nv==42 && p.ni==150 && p.smooth==.5f && p.planes);
+        assert(p.nv==42 && p.ni==150 && p.fitted && p.smooth==.5f && p.planes);
         assert(p.planes[1].z==1 && p.planes[4].z==1 && p.planes[0].x==0);
         assert(p.planes[2].x==p.planes[3].x && p.planes[2].x==0);
         free(p.points);free(p.indices);free(p.planes);

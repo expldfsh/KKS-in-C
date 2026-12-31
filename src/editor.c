@@ -626,6 +626,7 @@ static void refine_cloth(Actor *a){
         // copies. The half projection reproduces the leading term of the
         // circular arc's sagitta at the edge midpoint on unmarked surfaces.
         int count=0,n=3;
+        bool fitted=true;
         float curvature=.5f;
         const Mesh *guide=&s->mesh;
         for(int j=i;j<a->ns;j++){
@@ -637,7 +638,10 @@ static void refine_cloth(Actor *a){
             if(!setting->enabled)guide=&p->mesh;
             else{
                 n=(int)ceilf(setting->maximum)|1;
-                if(setting->smooth_set)curvature=setting->smooth;
+                if(setting->smooth_set){
+                    fitted=false;
+                    curvature=setting->smooth;
+                }
             }
         }
         while(n>1 && count>budget/((n+1)*(n+2)/2))n-=2;
@@ -646,6 +650,7 @@ static void refine_cloth(Actor *a){
             Surface *p=a->surfaces+j;
             displace_garment(p,n,planes?curvature:0,&budget);
             if(!planes || !p->patch.nv)continue;
+            p->patch.fitted=fitted;
             size_t bytes=guide->nv*sizeof(*planes);
             p->patch.planes=malloc(bytes);
             if(p->patch.planes)memcpy(p->patch.planes,planes,bytes);

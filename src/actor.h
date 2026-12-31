@@ -71,6 +71,7 @@ typedef struct {
     int nv,ni;
     V3 *planes;
     float smooth;
+    bool fitted;
 } Patch;
 typedef struct {
     char name[128];
