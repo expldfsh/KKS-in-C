@@ -11,7 +11,7 @@ typedef struct {
     int axis,owner,chain;
     int support; // Fitted leg collider index plus one, zero if unbound.
     V3 side;
-    float panel_radius;
+    float panel_radius,pin_overlap;
     float rate,end_length;
     bool authored,root,contacts;
     V3 force,gravity,end_offset;

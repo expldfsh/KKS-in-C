@@ -141,6 +141,33 @@ float panel_clearance(const Actor *a,const Mesh *m,int vertex){
         gap+=p->weights[k]*a->bones[m->bones[p->joints[k]].joint].spring.panel_radius;
     return gap;
 }
+static void fit_mounts(Actor *a,const Capsule *shapes){
+    // A bead bigger than its link can enclose the attachment itself.
+    // For a first accessory link whose entire swing is inside a body
+    // collider, fit the pad to the space available in the dressed pose.
+    // Do this once, so turning the head cannot flip the contact radius.
+    for(int i=0;i<a->ns;i++){
+        const Surface *s=a->surfaces+i;
+        if(s->kind!=ACCESSORY || s->hidden)continue;
+        for(int j=0;j<s->mesh.nb;j++){
+            int index=s->mesh.bones[j].joint;
+            Bone *b=a->bones+index;
+            Spring *p=&b->spring;
+            if(!b->weighted || !b->dynamic || !p->authored || p->root || !p->contacts ||
+               b->parent!=p->chain || !p->radius)continue;
+            V3 at=position(a,index),pin=position(a,p->chain);
+            float scale=len(column(a->bones[p->owner].world,0));
+            float size=p->radius*scale,reach=len(sub(at,pin)),gap=size;
+            if(size<=reach)continue;
+            for(int k=0;k<a->colliders;k++){
+                Capsule c=shapes[k];
+                if(c.inside || len(capsule_delta(pin,c.a,c.b))+reach>=size+c.radius)continue;
+                gap=fminf(gap,fmaxf(0,len(capsule_delta(at,c.a,c.b))-c.radius));
+            }
+            p->pin_overlap=(size-gap)/scale;
+        }
+    }
+}
 // Separate point colliders leave a channel between the thighs. The
 // cloth spanning that channel can cut through a leg even when every
 // spring is clear. Keep the side of the support surface from the fitted
@@ -149,8 +176,9 @@ void bind_panels(Actor *a){
     Capsule shapes[MAX_COLLIDERS];
     int legs[MAX_COLLIDERS],count=0;
     for(int i=0;i<a->colliders;i++)if(thigh(a,i))legs[count++]=i;
-    if(!count)return;
     world_colliders(a,shapes);
+    fit_mounts(a,shapes);
+    if(!count)return;
     for(int i=0;i<a->ns;i++){
         const Surface *s=a->surfaces+i;
         if(s->kind!=CLOTH || s->hidden)continue;
@@ -597,6 +625,7 @@ static V3 joint_link(const Actor *a,int i,Spring *s,float scale){
         s->radius=s->panel_radius/scale;
         return mul(unit(s->side),len(link));
     }
+    s->radius=fmaxf(0,s->radius-s->pin_overlap);
     return link;
 }
 static void update_particles(Actor *a,float dt){

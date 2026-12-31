@@ -122,7 +122,34 @@ static void panel_contact_test(void){
     assert(fabsf(at.z-.035f)<1e-6f && fabsf(at.x)<1e-6f);
     assert(fabsf(len(at)-.1f)<1e-6f);
 }
+static void mount_test(void){
+    Bone bones[2]={{0}};
+    Binding bind={.joint=1};
+    Surface part={.kind=ACCESSORY,.mesh={.nb=1,.bones=&bind}};
+    Actor a={.bones=bones,.nb=2,.ns=1,.surfaces=&part,.colliders=1};
+    for(int i=0;i<2;i++){
+        bones[i].parent=i-1;
+        bones[i].pose=bones[i].rest=REST;
+        bones[i].dynamic=bones[i].weighted=true;
+        bones[i].spring=(Spring){.authored=true,.root=!i,.contacts=true,.radius=.15f,.weight=1};
+    }
+    bones[0].children=1;
+    bones[1].pose.t=bones[1].rest.t=v(0,-.06f,0);
+    a.collider[0]=(Collider){.joint=0,.center={0,-.15f,0},.radius=.07f};
+    world_pose(&a);
+    bind_panels(&a);
+    Spring s=bones[1].spring;
+    assert(s.radius==.15f && fabsf(s.radius-s.pin_overlap-.02f)<1e-6f);
+    Motion m=motion_start(&a);
+    motion_update(&a,&m,NULL,0);
+    assert(len(sub(position(&a,1),bones[1].rest.t))<1e-6f);
+    // A reachable obstacle must use the full authored pad.
+    a.collider[0].center.y=-.20f;
+    bind_panels(&a);
+    assert(!bones[1].spring.pin_overlap);
+}
 static void particle_test(void){
+    mount_test();
     panel_contact_test();
     V3 points[]={v(.03f,0,0),v(2,0,0),v(-.08f,.2f,0),v(0,.3f,0)};
     uint32_t subset[]={0,2,3};
