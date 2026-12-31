@@ -63,7 +63,42 @@ static void strand_widths(const Actor *a,const V3 *disabled){
 }
 // World-space particles must not widen a resting garment. Unweighted
 // intermediate transforms still constrain the skinned leaf.
+static void panel_contact_test(void){
+    Bone bones[4]={{0}};
+    Binding bind={.joint=1};
+    Surface cloth={.kind=CLOTH,.mesh={.nb=1,.bones=&bind}};
+    Actor a={.bones=bones,.nb=4,.ns=1,.surfaces=&cloth,.colliders=2};
+    for(int i=0;i<4;i++){
+        bones[i].parent=-1;
+        bones[i].pose=bones[i].rest=REST;
+    }
+    bones[0].children=1;
+    bones[1].parent=0;
+    bones[1].pose.t=bones[1].rest.t=v(0,-.1f,0);
+    for(int i=0;i<2;i++){
+        bones[i].dynamic=bones[i].weighted=true;
+        bones[i].spring=(Spring){.authored=true,.root=!i,.contacts=true,.radius=.01f,.weight=1};
+        strcpy(bones[2+i].name,i?"cf_hit_thigh01_R":"cf_hit_thigh01_L");
+        a.collider[i]=(Collider){.joint=2+i,.radius=.045f,.height=.145f,.axis=1,
+            .center={i?.06f:-.06f,-.1f,-.055f}};
+    }
+    world_pose(&a);
+    bind_panels(&a);
+    assert(bones[1].spring.support && !bones[0].spring.support);
+    Motion motion=motion_start(&a);
+    motion_update(&a,&motion,NULL,0);
+    assert(len(sub(position(&a,1),v(0,-.1f,0)))<1e-6f);
+    // Neither capsule reaches the centerline. The sheet between their
+    // tangent points must still stay in front when the legs advance.
+    a.collider[0].center.z=a.collider[1].center.z=-.02f;
+    reset_dynamics(&a);
+    motion_update(&a,&motion,NULL,0);
+    V3 at=position(&a,1);
+    assert(fabsf(at.z-.035f)<1e-6f && fabsf(at.x)<1e-6f);
+    assert(fabsf(len(at)-.1f)<1e-6f);
+}
 static void particle_test(void){
+    panel_contact_test();
     V3 points[]={v(.03f,0,0),v(2,0,0),v(-.08f,.2f,0),v(0,.3f,0)};
     uint32_t subset[]={0,2,3};
     Mesh mesh={.ni=3,.indices=subset};

@@ -1,4 +1,5 @@
 #include "motion.h"
+#include <string.h>
 
 V3 position(const Actor *a,int index) {
     return index<0?ZERO:column(a->bones[index].world,3);
@@ -113,6 +114,70 @@ static void world_colliders(const Actor *a,Capsule *out){
         V3 offset=mul(column(frame,c.axis),.5f*fmaxf(0,c.height-c.radius));
         out[i]=(Capsule){sub(center,offset),add(center,offset),c.radius*len(column(frame,2)),c.inside};
     }
+}
+// Separate point colliders leave a channel between the thighs. The
+// cloth spanning that channel can cut through a leg even when every
+// spring is clear. Keep the side of the support surface from the fitted
+// rest pose. Only bind weighted garment links with authored thickness.
+void bind_panels(Actor *a){
+    Capsule shapes[MAX_COLLIDERS];
+    int legs[MAX_COLLIDERS],count=0;
+    for(int i=0;i<a->colliders;i++){
+        Collider c=a->collider[i];
+        if(!c.inside && c.radius>0 && !strncmp(a->bones[c.joint].name,"cf_hit_thigh",12))
+            legs[count++]=i;
+    }
+    if(!count)return;
+    world_colliders(a,shapes);
+    for(int i=0;i<a->ns;i++){
+        const Surface *s=a->surfaces+i;
+        if(s->kind!=CLOTH || s->hidden)continue;
+        for(int k=0;k<s->mesh.nb;k++){
+            int joint=s->mesh.bones[k].joint;
+            Bone *b=a->bones+joint;
+            Spring *link=&b->spring;
+            if(!b->weighted || !b->dynamic || !link->authored || link->root || link->support ||
+               !link->contacts || link->radius<=0 || link->axis)continue;
+            V3 p=position(a,joint);
+            float thickness=link->radius*len(column(a->bones[link->owner].world,0));
+            float best=len(sub(p,position(a,b->parent)));
+            for(int j=0;j<count;j++){
+                int l=legs[j];
+                Capsule c=shapes[l];
+                const Bone *frame=a->bones+a->collider[l].joint;
+                V3 d=capsule_delta(p,c.a,c.b);
+                // Between a matching left/right pair use the tangent
+                // across both axes. On the outside use the round capsule.
+                for(int n=0;n<count;n++){
+                    int r=legs[n];
+                    const char *name=a->bones[a->collider[r].joint].name;
+                    if(l==r || strncmp(frame->name,name,strlen(frame->name)-1))continue;
+                    V3 other=capsule_delta(p,shapes[r].a,shapes[r].b);
+                    V3 span=sub(d,other);
+                    if(dot(d,span)>0 && dot(other,span)<0)d=perpendicular(d,unit(span));
+                }
+                float distance=len(d),gap=distance-(c.radius+thickness);
+                if(distance<c.radius || gap>=best)continue;
+                best=gap;
+                link->support=l+1;
+                V3 side=mul(d,fminf(1,(c.radius+thickness)/distance));
+                link->side=dir(inverse(frame->world),side);
+            }
+        }
+    }
+}
+// Intersect the support plane with the link sphere before resolving
+// individual capsule contacts. Keep both the root and bone length fixed.
+static V3 support_panel(V3 at,V3 start,V3 link,V3 side,float particle,Capsule c){
+    V3 n=unit(side),d=sub(at,start);
+    float reach=len(link);
+    float depth=fminf(len(side),particle+c.radius)-dot(capsule_delta(at,c.a,c.b),n);
+    if(depth<=0)return at;
+    float along=dot(d,n)+depth;
+    V3 tangent=perpendicular(d,n);
+    if(fabsf(along)>=reach || len(tangent)<1e-7f)return at;
+    V3 moved=add(mul(n,along),mul(unit(tangent),sqrtf(fmaxf(0,reach*reach-along*along))));
+    return dot(moved,link)>0?add(start,moved):at;
 }
 // from and to are screen rays with unit depth on the camera axis.
 // Intersect the whole pointer segment at the depth of each moving link.
@@ -411,6 +476,7 @@ static void solve_point(PointState *p,V3 start,V3 link,V4 parent,Spring s,const 
     // Newly attached chains have no prior solution. Revisit contacts once
     // after length correction, before the first fractional redraw.
     float radius=s.radius*root->scale;
+    if(s.support)p->at=support_panel(fixed_length(start,link,p->at),start,link,s.side,radius,shapes[s.support-1]);
     for(int i=0;i<2;i++){
         V3 at=p->at;
         if(s.contacts)at=collide(shapes,count,at,radius,start,len(link));
@@ -527,8 +593,10 @@ static void update_particles(Actor *a,float dt){
             Bone *parent=a->bones+b->parent;
             if(parent->spring.chain!=s.chain || !parent->particle.ready)continue;
             V3 link=sub(position(a,i),position(a,b->parent));
+            if(s.support)s.side=dir(a->bones[a->collider[s.support-1].joint].world,s.side);
             solve_point(&p->joint,parent->particle.joint.at,link,parent->particle.rotation,s,root,step,shapes,a->colliders);
         }
+        s.support=0;
         if(!b->children && len(p->tip_local)>0)
             solve_point(&p->tip,p->joint.at,dir(b->world,p->tip_local),p->rotation,s,root,step,shapes,a->colliders);
     }

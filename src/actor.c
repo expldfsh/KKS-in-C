@@ -1026,6 +1026,7 @@ static bool build_actor(Build *job,Outfit *override){
     update_gaze(a,1);
     hair_layers(a);
     refresh_visibility(a);
+    bind_panels(a);
     fit_crown(a);
     return !cancelled(&ctx);
 }

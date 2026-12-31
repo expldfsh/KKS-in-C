@@ -9,6 +9,8 @@ enum { BODY, FACE, HAIR, CLOTH, EYELINE, WHITE, IRIS, BROW, ACCESSORY, NOSE, EYE
 typedef struct {
     float damping,elasticity,stiffness,inertia,weight,radius;
     int axis,owner,chain;
+    int support; // Fitted leg collider index plus one, zero if unbound.
+    V3 side;
     float rate,end_length;
     bool authored,root,contacts;
     V3 force,gravity,end_offset;
@@ -178,6 +180,7 @@ V3 forward_gaze(const Actor *a);
 void update_gaze(Actor *a,float blink);
 V4 eye_offset(V4 control,V4 uv,V3 gaze);
 float face_open(float maximum,float rate);
+void bind_panels(Actor *a);
 void read_colliders(Actor *a,Prefab *p,const int *map);
 void read_dynamics(Actor *a,Prefab *p,int *map,Value edits,int outfit,int accessory);
 void toggle_accessory(Actor *a,int slot);
