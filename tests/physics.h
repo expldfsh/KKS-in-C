@@ -226,6 +226,19 @@ static void particle_test(void){
     bones[1].spring.axis=0;
     a.collider[0]=(Collider){.joint=0,.center={-.04f,-.1f,-.02f},.radius=.05f};
     a.collider[1]=(Collider){.joint=0,.center={.04f,-.1f,-.02f},.radius=.05f};
+    // A rigid mount can relieve a pinch along the shared tangent.
+    // Check both clearances, a bounded correction and no creep on redraw.
+    bones[1].spring.stiffness=1;
+    reset_dynamics(&a);
+    motion_update(&a,&m,NULL,1.f/60);
+    V3 locked=position(&a,1);
+    assert(locked.z>0 && locked.z<.011f && fabsf(len(locked)-.1f)<1e-6f);
+    for(int j=0;j<2;j++)assert(len(sub(locked,a.collider[j].center))>=.05f-1e-6f);
+    for(int frame=0;frame<8;frame++){
+        motion_update(&a,&m,NULL,0);
+        assert(len(sub(position(&a,1),locked))<1e-6f);
+    }
+    bones[1].spring.stiffness=saved_stiffness;
     reset_dynamics(&a);
     for(int frame=0;frame<12;frame++){
         motion_update(&a,&m,NULL,1.f/120);

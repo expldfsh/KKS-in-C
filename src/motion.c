@@ -313,7 +313,7 @@ static V3 contact_pair(V3 p,V3 start,float particle,Capsule a,Capsule b){
 // head. If the entire arc lies inside, preserve the authored clearance
 // against inward movement. Neither stretch the link nor pin it to a
 // world direction. Other contacts retain their full radius.
-static V3 fit_contacts(V3 p,V3 start,V3 link,V3 plane,float particle,const Capsule *shapes,int count,Spring s){
+static V3 fit_contacts(V3 p,V3 start,V3 link,V3 plane,float particle,const Capsule *shapes,int count,Spring s,bool predicted){
     Capsule local[MAX_COLLIDERS];
     float reach=len(link);
     for(int i=0;i<count;i++){
@@ -329,7 +329,7 @@ static V3 fit_contacts(V3 p,V3 start,V3 link,V3 plane,float particle,const Capsu
     }
     bool conflict=false;
     V3 best=fit_arc(p,start,plane,particle,shapes,count,&conflict);
-    if(!conflict || s.stiffness>=1 || dot(plane,plane)>0 || count<2)return best;
+    if(!conflict || dot(plane,plane)>0 || count<2)return best;
     // At a waist or hip two contact planes may each undo the other's
     // correction. Only use the joint solution inside the available swing.
     int first=-1,second=-1;
@@ -342,6 +342,23 @@ static V3 fit_contacts(V3 p,V3 start,V3 link,V3 plane,float particle,const Capsu
         else if(gap>other){second=i;other=gap;}
     }
     if(second<0 || worst<1e-6f)return best;
+    if(s.stiffness>=1){
+        if(!predicted)return best;
+        // A locked mount has no free swing. Slide in the common outward
+        // direction of both capsules once per prediction, with at most the
+        // residual overlap as travel. The bisector collapses continuously
+        // for opposing normals. Do not reapply during interpolation.
+        V3 radial=unit(sub(best,start));
+        Capsule a=shapes[first],b=shapes[second];
+        V3 u=perpendicular(capsule_delta(best,a.a,a.b),radial);
+        V3 v=perpendicular(capsule_delta(best,b.a,b.b),radial);
+        if(len(u)<1e-7f || len(v)<1e-7f)return best;
+        V3 bisector=add(unit(u),unit(v));
+        float bound=sqrtf(worst*worst+other*other);
+        V3 slide=mul(bisector,fminf(reach,bound/fmaxf(1e-7f,len(bisector))));
+        V3 trial=fixed_length(start,link,add(best,slide));
+        return overlap(trial,particle,shapes,count)<overlap(best,particle,shapes,count)?trial:best;
+    }
     V3 better=contact_pair(best,start,particle,shapes[first],shapes[second]);
     if(len(sub(better,best))>2*reach*(1-s.stiffness)*s.weight)return best;
     return overlap(better,particle,shapes,count)<overlap(best,particle,shapes,count)?better:best;
@@ -369,7 +386,7 @@ static void solve_point(PointState *p,V3 start,V3 link,V4 parent,Spring s,const 
         if(displaced && s.contacts)at=collide(shapes,count,at,radius,start,len(link));
         if(axis)at=add(start,perpendicular(sub(at,start),normal));
         at=fixed_length(start,link,at);
-        if(s.contacts && count)at=fit_contacts(at,start,link,normal,radius,shapes,count,s);
+        if(s.contacts && count)at=fit_contacts(at,start,link,normal,radius,shapes,count,s,displaced && i==0);
         if(i && overlap(at,radius,shapes,count)>=overlap(p->at,radius,shapes,count))break;
         p->at=at;
         if(!root->initial || !s.contacts || !count || overlap(at,radius,shapes,count)<1e-12f)break;
@@ -393,7 +410,7 @@ static V3 present_point(const PointState *p,V3 start,V3 link,V4 parent,Spring s,
         at=add(start,perpendicular(sub(at,start),normal));
     }
     at=fixed_length(start,link,at);
-    return s.contacts && count?fit_contacts(at,start,link,normal,s.radius*root->scale,shapes,count,s):at;
+    return s.contacts && count?fit_contacts(at,start,link,normal,s.radius*root->scale,shapes,count,s,false):at;
 }
 static void aim_link(Actor *a,Bone *b,V4 parent,V3 local,V3 endpoint){
     V3 target=sub(endpoint,b->particle.joint.display);
