@@ -35,6 +35,7 @@ cbuffer Material : register(b0,space3) {
     float4 depthOrigin;
     float4 cap,capMasking,capTint,viewAxis,capST,capMaskST,capNormalST;
     float4 knitSkin,knitTint,knitLight,knitRim,knitScale,knitPattern;
+    float4 capProjection,capShadow;
     float4 layerFlags; // outer coverage, atlas UV, half, item emission mode
     float4 rampControl; // native ramp mode, shadow extent, scene depth, line mask
 };
@@ -87,10 +88,16 @@ float3 materialNormal(float3 n,float4 tangent,float3 world,float2 uv){
 }
 // MatCap is a camera-space sphere lookup. Its mask and optional normal
 // use the mesh UVs, independent of the base normal's contribution.
-float3 matcapLight(float3 lit,float3 geom,float3 mapped,float4 tangent,float3 world,float2 uv){
+float2 capRotate(float2 pos,float angle){
+    float sn,cs;
+    sincos(angle,sn,cs);
+    return float2(dot(pos,float2(cs,sn)),dot(pos,float2(-sn,cs)));
+}
+float3 matcapLight(float3 lit,float3 geom,float3 mapped,float4 tangent,float3 world,float2 uv,float shadow){
     float3 t,b;
     if(viewAxis.w>0 && tangentFrame(geom,tangent,world,uv,t,b)){
-        float2 xy=slopes(capNormal.Sample(capNormalSampler,uv*capNormalST.xy+capNormalST.zw),viewAxis.w);
+        float2 mapUV=.5+capRotate(uv-.5,capProjection.y);
+        float2 xy=slopes(capNormal.Sample(capNormalSampler,mapUV*capNormalST.xy+capNormalST.zw),viewAxis.w)*capProjection.z;
         mapped=normalize(t*xy.x+b*xy.y+geom*sqrt(max(.001,1-dot(xy,xy))));
     }
     float3 n=normalize(lerp(geom,mapped,capMasking.z));
@@ -98,21 +105,29 @@ float3 matcapLight(float3 lit,float3 geom,float3 mapped,float4 tangent,float3 wo
     float3 up=cross(viewAxis.xyz,right);
     if(knitPattern.z>0){
         float2 pos=.5*float2(dot(n,right),dot(n,up));
-        float sn,cs;
-        sincos(knitPattern.w,sn,cs);
-        float2 rotated=.5+float2(dot(pos,float2(cs,sn)),dot(pos,float2(-sn,cs)));
+        float2 rotated=.5+capRotate(pos,knitPattern.w);
         float3 reflection=capMap.Sample(capSampler,rotated*capST.xy+capST.zw).rgb;
         // On layered hosiery use the capture as illumination. Its baked
         // environment hue is independent of both the yarn and the cap dye.
         float energy=dot(linearColor(reflection),float3(.2126,.7152,.0722));
         return displayColor(linearColor(max(0,lit))+energy*capTint.rgb*cap.x);
     }
-    float2 st=saturate(.5+.5*float2(dot(n,right),-dot(n,up))/(1-2*cap.z));
-    float3 sampleColor=capMap.SampleLevel(capSampler,clamp(st*capST.xy+capST.zw,.001,.999),cap.w).rgb;
-    sampleColor*=capTint.rgb;
-    float mask=capMask.Sample(capMaskSampler,uv*capMaskST.xy+capMaskST.zw).r;
+    // Center the view-space capture on each pixel's eye ray. The
+    // orthographic control blends back to the uncorrected view normal.
+    float3 eye=normalize(camera.xyz-world);
+    float2 pos=float2(dot(n,right),dot(n,up));
+    float2 ray=float2(dot(eye,right),dot(eye,up));
+    float factor=(dot(eye,n)-dot(n,viewAxis.xyz))/max(.001,1-dot(eye,viewAxis.xyz));
+    pos-=ray*factor*(1-capProjection.w);
+    float2 st=.5+capRotate(.5*pos/(1-2*cap.z),capProjection.x);
+    float3 sampleColor=capMap.SampleLevel(capSampler,st*capST.xy+capST.zw,cap.w).rgb*capTint.rgb;
+    float mask=capMask.Sample(capMaskSampler,uv*capMaskST.xy+capMaskST.zw).g;
     mask=saturate(lerp(mask,1-mask,capMasking.y)+capMasking.x);
-    return lerp(lit,lerp(lit*sampleColor,lit+sampleColor,cap.y),mask*cap.x);
+    float attenuation=shadow*capShadow.x*(1-capShadow.y);
+    sampleColor=lerp(sampleColor,lit*(1-cap.y),attenuation);
+    float3 multiplied=lit*lerp(1,sampleColor,mask*(1-attenuation));
+    float3 added=lit+sampleColor*mask;
+    return lerp(lit,lerp(multiplied,added,cap.y),cap.x);
 }
 // The eye atlas mixes multiply and vivid light. The gradient selects
 // between the two dyes independently of the blend slider.
@@ -320,7 +335,7 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
         float nl=saturate(dot(normalTex,float3(0,.64278761,.76604444)));
         float3 lit=albedo+knitLight.rgb*knitLight.w*pow(nl,knitScale.w);
         lit+=knitRim.rgb*knitRim.w*pow(edge,finish.x);
-        if(cap.x>0)lit=matcapLight(lit,geom,normalTex,tangent,world,uv);
+        if(cap.x>0)lit=matcapLight(lit,geom,normalTex,tangent,world,uv,0);
         return float4(clamp(lit*camera.w,0,65504),alpha);
     }
     if(style.x==3){
@@ -515,7 +530,10 @@ float4 shadePixel(float3 normal,float2 uv,float3 bind,float3 world,float4 tangen
     spec+=glint*(skin?.105:.22)*smoothstep(-.15,.45,light)*(.35+.65*facing);
     spec+=specular.w*pow(saturate(dot(n,normalize(eye+key))),24)*.18;
     float3 lit=albedo*tone+rim+spec*specular.rgb;
-    if(cap.x>0)lit=matcapLight(lit,normalize(normal),mapped,tangent,world,uv);
+    if(cap.x>0){
+        float shadow=saturate((steps.x-(.5+.5*light))/max(.001,steps.y));
+        lit=matcapLight(lit,normalize(normal),mapped,tangent,world,uv,shadow);
+    }
     lit*=camera.w;
     // main_item_emission gates both stages by the saved power.
     // R selects the lit area and G excludes it, including neutral decals.

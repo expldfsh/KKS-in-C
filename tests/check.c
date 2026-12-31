@@ -164,6 +164,7 @@ static void fabric_controls(void){
     assert(editor_apply(&e,&a,&plain,name,1,5) && !plain.cap.amount);
     plain.cap.uts=true;
     assert(editor_apply(&e,&a,&plain,name,1,5) && plain.cap.amount==.6f && plain.cap.base_normal==1);
+    assert(plain.cap.bump==1 && !plain.cap.ortho && !plain.cap.shadow_mix);
     const uint8_t knit[]="\x91\x86\xaa" "ObjectType" "\x01\xa4" "Slot" "\x05\xaf" "CoordinateIndex"
         "\x04\xac" "MaterialName" "\xa1x\xaa" "ShaderName" "\xb4" "Rinfu/StockingShader"
         "\xab" "RenderQueue" "\xcd\x0a\xf0";

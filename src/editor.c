@@ -154,6 +154,12 @@ static bool cap_property(Surface *s,Bytes key,float x){
     if(eq(key,"MatCap"))m->amount=clampf(x,0,1);
     else if(eq(key,"Is_BlendAddToMatCap"))m->add=clampf(x,0,1);
     else if(eq(key,"Tweak_MatCapUV"))m->zoom=clampf(x,-.5f,.49f);
+    else if(eq(key,"Rotate_MatCapUV"))m->rotation=PI*clampf(x,-1,1);
+    else if(eq(key,"Rotate_NormalMapForMatCapUV"))m->normal_rotation=PI*clampf(x,-1,1);
+    else if(eq(key,"BumpScaleMatcap"))m->bump=clampf(x,0,1);
+    else if(eq(key,"Is_Ortho"))m->ortho=clampf(x,0,1);
+    else if(eq(key,"Is_UseTweakMatCapOnShadow"))m->shadow_mix=clampf(x,0,1);
+    else if(eq(key,"TweakMatCapOnShadow"))m->shadow_level=clampf(x,0,1);
     else if(eq(key,"BlurLevelMatcap"))m->blur=clampf(x,0,12);
     else if(eq(key,"Tweak_MatcapMaskLevel"))m->mask_bias=clampf(x,-1,1);
     else if(eq(key,"Inverse_MatcapMask"))m->inverse=clampf(x,0,1);
@@ -322,6 +328,7 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
     if(s->cap.uts){
         s->cap.tint=ONE;
         s->cap.base_normal=1;
+        s->cap.bump=1;
         s->cap.add=1;
     }
     list=e->colors;
