@@ -184,7 +184,11 @@ static bool property(Surface *s,Bytes key,Value value){
     if(!isfinite(x))return false;
     if(s->displacement.enabled){
         if(eq(key,"TessMax")){s->displacement.maximum=clampf(x,1,5);return true;}
-        if(eq(key,"TessSmooth")){s->displacement.smooth=clampf(x,0,1);return true;}
+        if(eq(key,"TessSmooth")){
+            s->displacement.smooth=clampf(x,0,1);
+            s->displacement.smooth_set=true;
+            return true;
+        }
         if(eq(key,"DisplaceMultiplier")){s->displacement.multiplier=clampf(x,-1,1);return true;}
         if(eq(key,"DisplaceFull")){s->displacement.full=clampf(x,-1,1);return true;}
     }
@@ -525,15 +529,14 @@ static bool patch_build(Surface *s,int n,float smooth,const Image *map,int *budg
     *budget-=patch.nv;
     return true;
 }
-static void displace_garment(Surface *s,int *budget){
+static void displace_garment(Surface *s,int n,float smooth,int *budget){
     Displacement *d=&s->displacement;
     Bytes input=d->texture;
     d->texture=(Bytes){0};
-    if(!d->enabled || (!d->multiplier && !d->smooth))return;
+    if(!d->multiplier && !smooth)return;
     Image map={0};
-    if(input.n && !image_png(&map,input,true))return;
-    int n=(int)ceilf(d->maximum)|1;
-    if(patch_build(s,n,d->smooth,&map,budget)){
+    if(input.n && !image_png(&map,input,true))d->multiplier=0;
+    if(patch_build(s,n,smooth,d->multiplier?&map:NULL,budget)){
         free(map.pixels);
         return;
     }
@@ -543,6 +546,93 @@ static void displace_garment(Surface *s,int *budget){
         p->pos=add(p->pos,mul(p->normal,offset));
     }
     free(map.pixels);
+}
+
+// Overlays exported from the same leg template may have different
+// shading normals. A common tangent plane field keeps their geometry
+// together. Never share the artist's colors, UVs, lighting or bone weights.
+static bool same_template(const Mesh *a,const Mesh *b){
+    if(a->nv!=b->nv || a->ni!=b->ni ||
+       memcmp(a->indices,b->indices,a->ni*sizeof(*a->indices)))return false;
+    for(int i=0;i<a->nv;i++){
+        const Vertex *p=a->vertices+i,*q=b->vertices+i;
+        if(memcmp(&p->pos,&q->pos,sizeof(V3)) || dot(p->normal,q->normal)<.5f)return false;
+    }
+    return true;
+}
+typedef struct {V3 pos;int index;} Seam;
+static int seam_order(const void *a,const void *b){
+    const Seam *p=a,*q=b;
+    if(p->pos.x!=q->pos.x)return p->pos.x<q->pos.x?-1:1;
+    if(p->pos.y!=q->pos.y)return p->pos.y<q->pos.y?-1:1;
+    if(p->pos.z!=q->pos.z)return p->pos.z<q->pos.z?-1:1;
+    return p->index-q->index;
+}
+// UV splits must use the same projection plane on both sides. An edge
+// manufactured by a UV seam must not open up under curved interpolation.
+static V3 *seam_planes(const Mesh *m){
+    Seam *order=malloc(m->nv*sizeof(*order));
+    V3 *out=malloc(m->nv*sizeof(*out));
+    if(!order || !out){free(order);free(out);return NULL;}
+    for(int i=0;i<m->nv;i++)order[i]=(Seam){m->vertices[i].pos,i};
+    qsort(order,m->nv,sizeof(*order),seam_order);
+    for(int i=0;i<m->nv;){
+        int end=i+1;
+        V3 sum=m->vertices[order[i].index].normal;
+        while(end<m->nv){
+            V3 diff=sub(order[end].pos,order[i].pos);
+            if(dot(diff,diff)!=0)break;
+            sum=add(sum,m->vertices[order[end++].index].normal);
+        }
+        V3 normal=unit(sum);
+        for(;i<end;i++)out[order[i].index]=normal;
+    }
+    free(order);
+    return out;
+}
+static void refine_cloth(Actor *a){
+    int budget=600000;
+    int *group=calloc(a->ns,sizeof(*group));
+    for(int i=0;i<a->ns;i++){
+        Surface *s=a->surfaces+i;
+        Displacement d=s->displacement;
+        if(!group || !s->hosiery || !s->mesh.ni){
+            if(d.enabled && !s->patch.nv)displace_garment(s,(int)ceilf(d.maximum)|1,d.smooth,&budget);
+            continue;
+        }
+        if(group[i] || s->patch.nv)continue;
+        // Use a common odd partition across fitted layers, including material
+        // copies. The half projection reproduces the leading term of the
+        // circular arc's sagitta at the edge midpoint on unmarked surfaces.
+        int count=0,n=3;
+        float curvature=.5f;
+        const Mesh *guide=&s->mesh;
+        for(int j=i;j<a->ns;j++){
+            Surface *p=a->surfaces+j;
+            if(j!=i && (group[j] || !p->hosiery || !same_template(&p->mesh,&s->mesh)))continue;
+            group[j]=i+1;
+            count+=p->mesh.ni/3;
+            const Displacement *setting=&p->displacement;
+            if(!setting->enabled)guide=&p->mesh;
+            else{
+                n=(int)ceilf(setting->maximum)|1;
+                if(setting->smooth_set)curvature=setting->smooth;
+            }
+        }
+        while(n>1 && count>budget/((n+1)*(n+2)/2))n-=2;
+        V3 *planes=n>1 && curvature?seam_planes(guide):NULL;
+        for(int j=i;j<a->ns;j++)if(group[j]==i+1){
+            Surface *p=a->surfaces+j;
+            displace_garment(p,n,planes?curvature:0,&budget);
+            if(!planes || !p->patch.nv)continue;
+            size_t bytes=guide->nv*sizeof(*planes);
+            p->patch.planes=malloc(bytes);
+            if(p->patch.planes)memcpy(p->patch.planes,planes,bytes);
+            else p->patch.smooth=0;
+        }
+        free(planes);
+    }
+    free(group);
 }
 
 // Queue secondary maps until after the skin, clothing and face have their
@@ -560,8 +650,7 @@ static int normal_encoding(const Image *map){
     return green>samples*160?3:2;
 }
 void load_details(Actor *a){
-    int budget=600000;
-    for(int i=0;i<a->ns;i++)displace_garment(a->surfaces+i,&budget);
+    refine_cloth(a);
     // Small ramps first. A large detail mask must not displace them.
     static const int order[]={FX_RAMP,FX_CAP,FX_CAP_MASK,FX_DETAIL,FX_NORMAL2,FX_NORMAL,FX_CAP_NORMAL};
     for(int pass=0;pass<FX_COUNT;pass++)for(int i=0;i<a->ns;i++){

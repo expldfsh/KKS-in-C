@@ -54,7 +54,7 @@ typedef struct {
     V3 skin,tint,light,edge;
 } Stocking;
 typedef struct {
-    bool enabled;
+    bool enabled,smooth_set;
     float multiplier,full,maximum,smooth;
     V4 uv;
     Bytes texture;
@@ -66,6 +66,7 @@ typedef struct {
     Domain *points;
     uint32_t *indices;
     int nv,ni;
+    V3 *planes;
     float smooth;
 } Patch;
 typedef struct {

@@ -267,6 +267,30 @@ static void displacement_test(void){
     assert(quad[0].pos.z==0);
     free(patch.points);free(patch.indices);
     mz_free(png);
+
+    // A second UV island duplicates one edge with split normals. A
+    // translucent copy has its own material normals on the same template.
+    Vertex seam[6]={0},copy[6];
+    uint32_t split[]={0,1,2,3,4,5};
+    for(int i=0;i<6;i++){
+        int h=indices[i];
+        seam[i].pos=v(h%2,h/2,0);
+        seam[i].normal=unit(v(i<3?.2f:-.2f,0,1));
+    }
+    memcpy(copy,seam,sizeof(seam));
+    copy[0].normal=v(0,0,1);
+    layers[0]=(Surface){.hosiery=true,.mesh={.nv=6,.ni=6,.vertices=seam,.indices=split},
+        .displacement={.enabled=true,.maximum=4}};
+    layers[1]=(Surface){.hosiery=true,.mesh={.nv=6,.ni=6,.vertices=copy,.indices=split}};
+    load_details(&a);
+    for(int i=0;i<2;i++){
+        Patch p=layers[i].patch;
+        assert(p.nv==42 && p.ni==150 && p.smooth==.5f && p.planes);
+        assert(p.planes[1].z==1 && p.planes[4].z==1 && p.planes[0].x==0);
+        assert(p.planes[2].x==p.planes[3].x && p.planes[2].x==0);
+        free(p.points);free(p.indices);free(p.planes);
+    }
+    assert(seam[0].normal.x>0 && seam[4].normal.x<0 && copy[0].normal.x==0);
 }
 static void shared_maps(void){
     // Two opposing normals have zero mean slope but nonzero variance.

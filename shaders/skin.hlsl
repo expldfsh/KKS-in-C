@@ -6,7 +6,7 @@ cbuffer Scene : register(b0,space1) {
 struct Control {
     float4 p,n,tangent,weights;
     uint4 joints;
-    float4 blink,blinkNormal,brow;
+    float4 blink,blinkNormal,brow,plane;
 };
 StructuredBuffer<Control> controls : register(t1,space0);
 struct Domain {
@@ -21,7 +21,7 @@ struct Out {
     float4 tangent:TEXCOORD4;
 };
 struct Posed {
-    float3 p,n;
+    float3 p,n,plane;
     float4 tangent;
     float2 uv;
     float3 bind;
@@ -48,6 +48,12 @@ Posed skin(Control v) {
     float3 n=signDet*(v.n.x*cross(y,z)+v.n.y*cross(z,x)+v.n.z*cross(x,y));
     if(dot(n,n)<1e-18)n=v.n.x*x+v.n.y*y+v.n.z*z;
     o.n=dot(n,n)>1e-18?normalize(n):float3(0,0,1);
+    o.plane=o.n;
+    if(v.plane.w){
+        float3 g=v.plane.xyz;
+        float3 plane=signDet*(g.x*cross(y,z)+g.y*cross(z,x)+g.z*cross(x,y));
+        if(dot(plane,plane)>1e-18)o.plane=normalize(plane);
+    }
     float3 t=v.tangent.x*x+v.tangent.y*y+v.tangent.z*z;
     o.tangent=float4(t,signDet*v.tangent.w);
     o.p=p;
@@ -56,7 +62,7 @@ Posed skin(Control v) {
     return o;
 }
 float3 projectPlane(float3 p,Posed vertex){
-    return dot(p-vertex.p,vertex.n)*vertex.n;
+    return dot(p-vertex.p,vertex.plane)*vertex.plane;
 }
 Posed evaluate(Domain d){
     Posed a=skin(controls[d.ids.x]);
@@ -69,9 +75,10 @@ Posed evaluate(Domain d){
     r.uv=a.uv*w.x+b.uv*w.y+c.uv*w.z;
     r.tangent=a.tangent*w.x+b.tangent*w.y+c.tangent*w.z;
     r.n=a.n*w.x+b.n*w.y+c.n*w.z;
+    r.plane=a.plane*w.x+b.plane*w.y+c.plane*w.z;
     float3 p=a.p*w.x+b.p*w.y+c.p*w.z;
     float3 correction=projectPlane(p,a)*w.x+projectPlane(p,b)*w.y+projectPlane(p,c)*w.z;
-    r.p=p-face.z*correction+d.bary.w*r.n;
+    r.p=p-face.z*correction+d.bary.w*r.plane;
     return r;
 }
 Out main(Domain domain) {
