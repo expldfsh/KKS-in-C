@@ -659,10 +659,10 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
         SDL_DrawGPUIndexedPrimitives(pass,indices_count,1,order[j].ii,order[j].vi,0);
         // Skin, hair and solid clothes use a back-face outline. Eyes,
         // decals and blended fabric do not have that extra forward pass.
-        if(cam.channel==BEAUTY && !translucent && !blended(s) && m->line_width>0 &&
+        if(cam.channel==BEAUTY && !translucent && !blended(s) && m->line_width>0 && s->line_width>0 &&
            (s->kind==BODY || s->kind==FACE || s->kind==FACE_SKIN || s->kind==HAIR ||
             s->kind==CLOTH || s->kind==ACCESSORY)){
-            scene.patch_eye.w=m->line_width;
+            scene.patch_eye.w=m->line_width*s->line_width;
             settings.layers.w=2-m->line_depth;
             SDL_PushGPUVertexUniformData(cmd,0,&scene,sizeof(scene));
             SDL_PushGPUFragmentUniformData(cmd,0,&settings,sizeof(settings));

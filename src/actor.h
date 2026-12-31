@@ -83,7 +83,7 @@ typedef struct {
     V3 colors[3];
     V4 uv,mask_uv,iris;
     ShaderKind shader;
-    float cutoff,opacity,gloss,rim,crown,metallic,normal_scale;
+    float cutoff,opacity,gloss,rim,crown,metallic,normal_scale,line_width;
     Image tex,mask,under,over,fx[FX_COUNT],glint[2];
     V4 glint_color[2],glint_offset,gradient;
     MatCap cap;

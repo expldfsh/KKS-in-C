@@ -408,12 +408,33 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int renderer,int kind,in
         .opacity=1,.normal_scale=1,.rim=.07f,.accessory=ctx->accessory,.category=part?part->category:0};
     s->hide_hair=style==ACCESSORY && part && part->hide_hair;
     s->detail_strength=1;s->shadow_edge=.5f;s->shadow_extend=1;
+    s->line_width=1;
     s->specular=ONE;s->normal_scale2=1;s->rim_power=2;
     s->shade=(V4){.5f,.04f,.25f,.04f};
     for(int k=0;k<FX_COUNT;k++)s->fx_uv[k]=(V4){1,1,0,0};
     strcpy(s->name,j->name);
     Unity *owner;
     Object *mat=linked_object(ctx->mount,u,reference,&owner);
+    if(mat && (kind==CLOTH || kind==ACCESSORY || kind==HAIR || style==FACE || style==BODY)){
+        Field source=fields(owner,mat);
+        Array values=array(field(field(source,"m_SavedProperties"),"m_Floats"));
+        while(values.n){
+            Field pair=next_field(&values);
+            if(eq(string(field(pair,"first")),"_LineWidthS")){
+                float width=real(field(pair,"second"));
+                if(isfinite(width))s->line_width=clampf(width,0,1);
+            }
+        }
+        if(kind==CLOTH || kind==ACCESSORY){
+            Unity *file=NULL;
+            Object *shader=linked_object(ctx->mount,owner,field(source,"m_Shader"),&file);
+            if(shader && shader->type->id==48){
+                Bytes name=string(field(field(fields(file,shader),"m_ParsedForm"),"m_Name"));
+                if(eq(name,"Shader Forge/main_alpha") || eq(name,"Koikano/main_clothes_alpha") ||
+                   eq(name,"Shader Forge/main_item_studio_alpha"))s->shader=SHADER_ALPHA;
+            }
+        }
+    }
     if(secondary && kind==CLOTH && a->texture_bytes<a->texture_limit*7/8){
         linked_map(ctx,u,owner,mat,&s->tex,"_MainTex");
         linked_map(ctx,u,owner,mat,&s->mask,"_ColorMask");

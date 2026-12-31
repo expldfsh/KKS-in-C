@@ -210,7 +210,8 @@ static bool property(Surface *s,Bytes key,Value value){
     }
     if(s->knit.enabled)return stocking_property(s,key,x);
     if(s->cap.uts && cap_property(s,key,x))return true;
-    if(eq(key,"Glossiness"))s->gloss=clampf(x,0,1);
+    if(eq(key,"LineWidthS"))s->line_width=clampf(x,0,1);
+    else if(eq(key,"Glossiness"))s->gloss=clampf(x,0,1);
     else if(eq(key,"EmissionPower"))s->emission=clampf(x,0,4);
     else if(eq(key,"Metallic"))s->metallic=clampf(x,0,1);
     else if(eq(key,"DetailRLineR"))s->detail_strength=clampf(x,0,2);
@@ -291,7 +292,7 @@ bool install_map(Actor *a,Image *dst,Bytes data,bool mask){
 bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,int slot){
     bool color_set=false;
     unsigned material_dyes=0;
-    bool alpha_plus=false,cloth_alpha=false,painted_mask=false;
+    bool alpha_plus=false,cloth_alpha=s->shader==SHADER_ALPHA,painted_mask=false;
     s->render_queue=-1;
     if(type==2 && integer(member(map_index(e->hair,slot),"ColorMatch"),0)){
         for(int i=0;i<a->ns-1;i++)if(a->surfaces[i].kind==HAIR){
