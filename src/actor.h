@@ -13,7 +13,7 @@ typedef struct {
     bool authored,root,contacts;
     V3 force,gravity,end_offset;
 } Spring;
-typedef struct {V3 at,previous,display;} PointState;
+typedef struct {V3 at,previous,display,impulse;} PointState;
 typedef struct {
     PointState joint,tip;
     V3 tip_local,owner,movement,local_gravity,force;

@@ -65,7 +65,7 @@ static void refresh_visibility(Actor *a){
     for(int i=0;i<a->nb;i++){
         Bone *b=a->bones+i;
         if(!b->dynamic || b->weighted)continue;
-        b->swing=b->velocity=ZERO;
+        b->swing=b->velocity=b->particle.joint.impulse=ZERO;
         b->anchored=false;
     }
 }

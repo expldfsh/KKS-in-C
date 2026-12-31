@@ -73,7 +73,8 @@ static void predict(PointState *p,V3 start,V3 link,V3 movement,V3 force,Spring s
     if(integrate){
         V3 velocity=mul(sub(p->at,p->previous),1-s.damping);
         p->previous=add(p->at,mul(movement,s.inertia));
-        p->at=add(p->previous,add(velocity,force));
+        p->at=add(p->previous,add(velocity,add(force,p->impulse)));
+        p->impulse=ZERO;
         p->at=lerp(p->at,add(start,link),s.elasticity);
     }else{
         p->at=add(p->at,movement);
@@ -95,6 +96,63 @@ static void world_colliders(const Actor *a,Capsule *out){
         // along the selected local axis, including on nonuniform joints.
         V3 offset=mul(column(frame,c.axis),.5f*fmaxf(0,c.height-c.radius));
         out[i]=(Capsule){sub(center,offset),add(center,offset),c.radius*len(column(frame,2)),c.inside};
+    }
+}
+// from and to are screen rays with unit depth on the camera axis.
+// Intersect the whole pointer segment at the depth of each moving link.
+// This keeps fast swipes local, even when the OS coalesces motion events.
+static bool obscured(V3 eye,V3 end,const Capsule *shapes,int count){
+    V3 ray=unit(sub(end,eye));
+    for(int i=0;i<count;i++){
+        Capsule c=shapes[i];
+        if(c.inside)continue;
+        V3 near=segment_near_ray(eye,ray,c.a,c.b);
+        if(dot(sub(near,end),ray)>=0 || dot(sub(near,eye),ray)<=0)continue;
+        V3 offset=perpendicular(sub(near,eye),ray);
+        if(dot(offset,offset)<c.radius*c.radius)return true;
+    }
+    return false;
+}
+void sweep_dynamics(Actor *a,V3 eye,V3 forward,V3 from,V3 to){
+    V3 stroke=sub(to,from);
+    float span=len(stroke);
+    if(!(span>1e-7f && span<10))return;
+    V3 along=mul(stroke,1/span);
+    Capsule shapes[MAX_COLLIDERS];
+    world_colliders(a,shapes);
+    for(int i=0;i<a->nb;i++){
+        Bone *b=a->bones+i;
+        if(!mobile(b))continue;
+        Spring s=b->spring;
+        if(s.authored && (s.weight<=0 || s.stiffness>=1))continue;
+        V3 end=position(a,i),link=sub(end,position(a,b->parent));
+        float length=len(link);
+        if(length<1e-5f)continue;
+        float depth=dot(sub(end,eye),forward);
+        if(depth<.01f)continue;
+        V3 offset=sub(sub(end,eye),mul(from,depth));
+        float at=dot(offset,along);
+        // Only the length inside the contact disk transfers momentum.
+        // A single long event and subdivided events sweep the same disk.
+        float radius=.04f+fminf(s.radius,.04f);
+        float gap2=radius*radius-dot(offset,offset)+at*at;
+        if(gap2<=0)continue;
+        float half=sqrtf(gap2);
+        float travel=fminf(span*depth,at+half)-fmaxf(0,at-half);
+        if(travel<=0 || obscured(eye,end,shapes,a->colliders))continue;
+        V3 direction=perpendicular(along,unit(link));
+        float fraction=travel/(2*radius);
+        if(s.authored){
+            // Consume once at the next actual simulation tick, before
+            // stiffness, axis, contact and length constraints are applied.
+            V3 push=add(b->particle.joint.impulse,mul(direction,length*fraction*s.weight));
+            float limit=length*fminf(.25f,1-s.stiffness);
+            b->particle.joint.impulse=len(push)>limit?mul(unit(push),limit):push;
+        }else{
+            V3 spin=mul(cross(unit(link),direction),fraction*3);
+            b->velocity=add(b->velocity,spin);
+            if(len(b->velocity)>3)b->velocity=mul(unit(b->velocity),3);
+        }
     }
 }
 static V3 collide(const Capsule *shapes,int count,V3 p,float particle,V3 start,float length){

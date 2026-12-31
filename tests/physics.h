@@ -82,6 +82,28 @@ static void particle_test(void){
     Motion m=motion_start(&a);
     for(int i=0;i<120;i++)motion_update(&a,&m,NULL,1.f/60);
     assert(len(sub(position(&a,2),v(0,-.2f,0)))<1e-6f);
+    V3 eye=v(0,-.2f,1),left=v(-.15f,0,-1),right=v(.15f,0,-1),forward=v(0,0,-1);
+    sweep_dynamics(&a,eye,forward,left,left);
+    assert(!len(bones[2].particle.joint.impulse));
+    sweep_dynamics(&a,eye,forward,left,right);
+    V3 push=bones[2].particle.joint.impulse;
+    assert(push.x>0 && push.x<=.02501f && !len(bones[1].particle.joint.impulse));
+    bones[2].particle.joint.impulse=ZERO;
+    sweep_dynamics(&a,eye,forward,left,forward);
+    sweep_dynamics(&a,eye,forward,forward,right);
+    assert(len(sub(push,bones[2].particle.joint.impulse))<1e-6f);
+    motion_update(&a,&m,NULL,0);
+    assert(len(bones[2].particle.joint.impulse)>0);
+    motion_update(&a,&m,NULL,1.f/60);
+    assert(position(&a,2).x>0 && !len(bones[2].particle.joint.impulse));
+    assert(fabsf(len(sub(position(&a,2),position(&a,1)))-.1f)<1e-5f);
+    for(int i=0;i<120;i++)motion_update(&a,&m,NULL,1.f/60);
+    assert(fabsf(position(&a,2).x)<1e-5f);
+    a.collider[0]=(Collider){.joint=0,.center={0,-.2f,.5f},.radius=.09f};
+    a.colliders=1;
+    sweep_dynamics(&a,eye,forward,left,right);
+    assert(!len(bones[2].particle.joint.impulse));
+    a.colliders=0;
     V3 target=ZERO;
     for(int hz=30;hz<=120;hz*=2){
         reset_dynamics(&a);

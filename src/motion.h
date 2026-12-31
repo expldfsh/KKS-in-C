@@ -22,6 +22,7 @@ typedef struct {
 Motion motion_start(Actor *a);
 void motion_bind(Motion *m,Actor *a);
 void reset_dynamics(Actor *a);
+void sweep_dynamics(Actor *a,V3 eye,V3 forward,V3 from,V3 to);
 void choose_clip(Motion *m,int next);
 void play(Actor *a,Motion *m,const Clip clips[NATIVE_CLIPS],float elapsed);
 void motion_update(Actor *a,Motion *m,const Clip *clip,float elapsed);
