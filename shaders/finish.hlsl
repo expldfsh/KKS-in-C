@@ -12,7 +12,7 @@ cbuffer Frame : register(b0,space3) {
 };
 // The LUT stores adjacent blue slices horizontally, with red along
 // each row and green along columns. Align endpoints to texel centers.
-float3 grade(float3 rgb,float size){
+float3 grade(float3 rgb,float size,float fabric){
     float3 p=saturate(rgb)*(size-1);
     float z=floor(p.b);
     float2 uv=(p.rg+.5)/float2(size*size,size);
@@ -27,7 +27,13 @@ float3 grade(float3 rgb,float size){
     float peak=max(rgb.r,max(rgb.g,rgb.b));
     float low=peak<=.04045?peak/12.92:pow((peak+.055)/1.055,2.4);
     float value=max(mapped.r,max(mapped.g,mapped.b));
-    return mapped+rgb*(max(0,low-value)/max(peak,1e-6));
+    // Preserve the material's own two shadow ramps where the display
+    // curve compresses them again. Recover only the fraction lost in
+    // grading, in the source hue. Black and uncompressed stops stay put.
+    float missing=saturate(1-value/max(peak,1e-6));
+    float restore=max(0,low-value);
+    restore=lerp(restore,low*missing,fabric);
+    return mapped+rgb*(restore/max(peak,1e-6));
 }
 float3 depthAt(float2 uv){
     float2 edge=.5*screen.xy;
@@ -61,9 +67,9 @@ float localShadow(float2 uv,float z,float unit,float neutral,float face){
 float4 main(float4 position:SV_Position,float2 uv:TEXCOORD0):SV_Target {
     float4 c=scene.Load(int3(position.xy,0));
     if(c.a>0 && screen.w>=0){
+        float4 receiver=guide.Load(int3(position.xy,0));
+        float3 surface=receiver.xyz/max(receiver.a,.0001);
         if(screen.w>0){
-            float4 receiver=guide.Load(int3(position.xy,0));
-            float3 surface=receiver.xyz/max(receiver.a,.0001);
             float z=depthOrigin.x+surface.x;
             float occlusion=localShadow(uv,z,z/screen.z,saturate(surface.z),saturate(surface.y));
             c.rgb*=lerp(1,180.0/255.0,occlusion*screen.w);
@@ -76,7 +82,7 @@ float4 main(float4 position:SV_Position,float2 uv:TEXCOORD0):SV_Target {
         rgb=saturate(rgb);
         spill=saturate(spill);
         rgb+=spill*(1-rgb);
-        c.rgb=(depthOrigin.y>1?grade(rgb,depthOrigin.y):saturate(rgb))*c.a;
+        c.rgb=(depthOrigin.y>1?grade(rgb,depthOrigin.y,saturate(-surface.z)):saturate(rgb))*c.a;
     }
     return c+background*(1-c.a);
 }

@@ -377,7 +377,9 @@ static void displacement_test(void){
     layers[0]=(Surface){.hosiery=true,.mesh={.nv=6,.ni=6,.vertices=seam,.indices=split},
         .displacement={.enabled=true,.maximum=4}};
     layers[1]=(Surface){.hosiery=true,.mesh={.nv=6,.ni=6,.vertices=copy,.indices=split}};
+    layers[0].cap.uts=true;
     load_details(&a);
+    assert(layers[0].cap.single_hosiery && !layers[1].cap.single_hosiery);
     for(int i=0;i<2;i++){
         Patch p=layers[i].patch;
         assert(p.nv==42 && p.ni==150 && p.fitted && p.smooth==.5f && p.planes);
@@ -389,7 +391,9 @@ static void displacement_test(void){
     layers[0].patch=layers[1].patch=(Patch){0};
     layers[0].displacement=(Displacement){.enabled=true,.maximum=4,.minimum=1,.bias=75,
         .smooth_set=true,.smooth=1};
+    layers[1].knit.enabled=true;
     load_details(&a);
+    assert(!layers[0].cap.single_hosiery && !layers[1].cap.single_hosiery);
     for(int i=0;i<2;i++){
         Patch p=layers[i].patch;
         assert(!p.fitted && p.smooth==1 && p.divisions==5);

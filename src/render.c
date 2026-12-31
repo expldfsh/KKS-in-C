@@ -642,7 +642,10 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
             .knitScale={k->scale,k->repeat_x,k->repeat_y,k->exponent},
             // Missing yarn patterns default to gray and white. The mask
             // also defaults to gray. All GPU fallback maps are white.
-            .knitPattern={images[MAP_DETAIL]?k->pattern:k->pattern*.5f,k->pattern2,(float)k->enabled,k->rotation},
+            // z distinguishes single-layer shading (-1), ordinary
+            // surfaces (0) and the separate woven overlay (+1).
+            .knitPattern={images[MAP_DETAIL]?k->pattern:k->pattern*.5f,k->pattern2,
+                k->enabled?1.f:s->cap.single_hosiery?-1.f:0,k->rotation},
             .layerFlags={(float)(s->coverage && images[MAP_UNDER]),(float)s->bra_atlas,(float)(a->partial&1),s->item_emission?(images[MAP_DETAIL]?2.f:1.f):0},
             .rampControl={s->dual_ramp?(images[MAP_DETAIL]?2.f:1.f):0,s->shadow_extend,a->light.shadow_depth,
                 (float)(s->dual_ramp && images[MAP_CAP_MASK]!=NULL)},

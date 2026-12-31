@@ -637,6 +637,8 @@ Shaded main(float4 position:SV_Position,centroid float3 normal:TEXCOORD0,centroi
     // The face and its painted parts already carry their own crease lines.
     // Keep their resolved fraction separate from total coverage in alpha.
     float facial=facePaint((int)color.w) || color.w==11;
-    o.guide=float4(z-depthOrigin.x,facial,neutral,o.color.a);
+    // Reserve the negative half for single-layer hosiery. A translucent
+    // overlay attenuates it along with the underlying material.
+    o.guide=float4(z-depthOrigin.x,facial,knitPattern.z<0?-1:neutral,o.color.a);
     return o;
 }

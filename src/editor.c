@@ -713,13 +713,14 @@ static void refine_cloth(Actor *a){
         // copies. The half projection reproduces the leading term of the
         // circular arc's sagitta at the edge midpoint on unmarked surfaces.
         int count=0,n=3,driver=-1;
-        bool fitted=true;
+        bool fitted=true,woven=false;
         float curvature=.5f;
         const Mesh *guide=&s->mesh;
         for(int j=i;j<a->ns;j++){
             Surface *p=a->surfaces+j;
             if(j!=i && (group[j] || !p->hosiery || !same_template(&p->mesh,&s->mesh)))continue;
             group[j]=i+1;
+            woven|=p->knit.enabled;
             count+=p->mesh.ni/3;
             const Displacement *setting=&p->displacement;
             if(!setting->enabled)guide=&p->mesh;
@@ -736,6 +737,9 @@ static void refine_cloth(Actor *a){
         V3 *planes=n>1 && curvature?seam_planes(guide):NULL;
         for(int j=i;j<a->ns;j++)if(group[j]==i+1){
             Surface *p=a->surfaces+j;
+            // A separate yarn pass already supplies its own transmitted
+            // light. Never apply single-layer recovery beneath that pass.
+            p->cap.single_hosiery=p->cap.uts && !woven;
             displace_garment(p,n,planes?curvature:0,&budget);
             if(!planes || !p->patch.nv)continue;
             p->patch.fitted=fitted;
