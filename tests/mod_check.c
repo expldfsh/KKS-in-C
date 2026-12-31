@@ -103,6 +103,8 @@ int main(int argc,char **argv) {
     int matches=0;
     assert(package_for(&db,"unit.test",&matches)==packs+2 && matches==3);
     assert(!package_for(&db,"other",&matches) && matches==0);
+    packs[1].rank=MOD_PENDING;
+    assert(package_for(&db,"unit.test",&matches)==packs+2 && matches==2);
     const char csv[]="\xef\xbb\xbf" "101\r\n0\nx\nID,Name,MainData,MainAB\n7,\"a,b\",test,chara/part.unity3d\n";
     Part part;
     assert(csv_match((Bytes){(void*)csv,sizeof(csv)-1},101,7,&part) && !strcmp(part.name,"test"));

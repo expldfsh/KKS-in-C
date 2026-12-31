@@ -29,7 +29,7 @@ static bool restore(ModIndex *index,const char *path,const char *root){
         Bytes data=take(&b,sizeof(rec));
         if(!data.p)goto done;
         memcpy(&rec,data.p,sizeof(rec));
-        if(!rec.length || rec.length>131072 || rec.rank<0 || rec.rank>3 ||
+        if(!rec.length || rec.length>131072 || rec.rank<(version==0x31534b4b?0:-1) || rec.rank>3 ||
            rec.guid[sizeof(rec.guid)-1] || rec.version[sizeof(rec.version)-1])goto done;
         Package *p=index->items+index->count++;
         p->path=malloc(rec.length+1);
@@ -38,8 +38,8 @@ static bool restore(ModIndex *index,const char *path,const char *root){
         p->rank=rec.rank;p->size=rec.size;p->stamp=rec.stamp;
         strcpy(p->guid,rec.guid);strcpy(p->version,rec.version);
         // Only v1 rejections can change after dropping empty game tags.
-        // Force a metadata miss for them without a full archive rescan.
-        if(version==0x31534b4b && !p->rank && *p->guid)p->size=UINT64_MAX;
+        // Defer those reads until a card actually requests this GUID.
+        if(version==0x31534b4b && !p->rank && *p->guid)p->rank=MOD_PENDING;
     }
     ok=!b.n;
 done:

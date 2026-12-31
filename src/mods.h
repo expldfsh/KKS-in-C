@@ -3,6 +3,7 @@
 #include <miniz.h>
 #include <SDL3/SDL.h>
 
+enum { MOD_PENDING=-1 };
 typedef struct {
     char *path;
     char guid[256],version[64];

@@ -72,6 +72,34 @@ void mod_free(ModIndex *index){
 static int by_path(const void *a,const void *b){
     return strcmp(((const Package*)a)->path,((const Package*)b)->path);
 }
+static bool read_manifest(Package *p,int *parsed){
+    const char *path=p->path;
+    uint64_t size=p->size;
+    // Scanning never maps entire archives. Read only the ZIP directory and manifest.
+    int length=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,path,-1,NULL,0);
+    wchar_t *w=calloc(length,sizeof(wchar_t));
+    if(!w || !length){free(w);return false;}
+    MultiByteToWideChar(CP_UTF8,0,path,-1,w,length);
+    FILE *file=_wfopen(w,L"rb");
+    free(w);
+    if(!file)return true;
+    mz_zip_archive zip={0};
+    if(mz_zip_reader_init_cfile(&zip,file,size,0)){
+        int n=mz_zip_reader_locate_file(&zip,"manifest.xml",NULL,0);
+        mz_zip_archive_file_stat st;
+        if(n>=0 && mz_zip_reader_file_stat(&zip,n,&st) && st.m_uncomp_size<(1u<<20)){
+            char *xml=calloc(st.m_uncomp_size+1,1);
+            if(xml && mz_zip_reader_extract_to_mem(&zip,n,xml,st.m_uncomp_size,0)){
+                mod_manifest(p,xml);
+                if(parsed)(*parsed)++;
+            }
+            free(xml);
+        }
+        mz_zip_reader_end(&zip);
+    }
+    fclose(file);
+    return true;
+}
 typedef struct {ModIndex *dst,*old;SDL_AtomicInt *serial;int expected;} Scan;
 static bool index_file(const char *path,uint64_t size,uint64_t stamp,void *ctx){
     Scan *scan=ctx;
@@ -93,30 +121,7 @@ static bool index_file(const char *path,uint64_t size,uint64_t stamp,void *ctx){
             char *name=p->path;*p=*old;p->path=name;index->reused++;return true;
         }
     }
-    // Scanning never maps entire archives. Read only the ZIP directory and manifest.
-    int length=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,path,-1,NULL,0);
-    wchar_t *w=calloc(length,sizeof(wchar_t));
-    if(!w || !length){free(w);return false;}
-    MultiByteToWideChar(CP_UTF8,0,path,-1,w,length);
-    FILE *file=_wfopen(w,L"rb");
-    free(w);
-    if(!file)return true;
-    mz_zip_archive zip={0};
-    if(mz_zip_reader_init_cfile(&zip,file,size,0)){
-        int n=mz_zip_reader_locate_file(&zip,"manifest.xml",NULL,0);
-        mz_zip_archive_file_stat st;
-        if(n>=0 && mz_zip_reader_file_stat(&zip,n,&st) && st.m_uncomp_size<(1u<<20)){
-            char *xml=calloc(st.m_uncomp_size+1,1);
-            if(xml && mz_zip_reader_extract_to_mem(&zip,n,xml,st.m_uncomp_size,0)){
-                mod_manifest(p,xml);
-                index->parsed++;
-            }
-            free(xml);
-        }
-        mz_zip_reader_end(&zip);
-    }
-    fclose(file);
-    return true;
+    return read_manifest(p,&index->parsed);
 }
 bool mod_scan(ModIndex *index,const char *root,SDL_AtomicInt *serial,int expected){
     ModIndex next={.root=_strdup(root)};
@@ -146,8 +151,16 @@ const Package *package_for(const ModIndex *index,const char *guid,int *matches){
     *matches=0;
     if(!index)return NULL;
     for(int i=0;i<index->count;i++){
-        const Package *p=index->items+i;
+        Package *p=index->items+i;
         if(!p->rank || SDL_strcasecmp(guid,p->guid))continue;
+        if(p->rank==MOD_PENDING){
+            // A matching name alone cannot make an old rejection eligible.
+            // The file path has already been revalidated by index_file.
+            Package current={.path=p->path,.size=p->size,.stamp=p->stamp};
+            if(!p->path || !read_manifest(&current,NULL) || current.rank<=0 ||
+               SDL_strcasecmp(guid,current.guid))continue;
+            *p=current;
+        }
         (*matches)++;
         if(!best || p->rank>best->rank || (p->rank==best->rank &&
             compare_version(p->version,best->version)>0))best=p;
