@@ -97,14 +97,17 @@ static void world_colliders(const Actor *a,Capsule *out){
         out[i]=(Capsule){sub(center,offset),add(center,offset),c.radius*len(column(frame,2)),c.inside};
     }
 }
-static V3 collide(const Capsule *shapes,int count,V3 p,float particle){
+static V3 collide(const Capsule *shapes,int count,V3 p,float particle,V3 start,float length){
     for(int i=0;i<count;i++){
         Capsule c=shapes[i];
         float radius=c.inside?fmaxf(0,c.radius-particle):c.radius+particle;
         V3 d=capsule_delta(p,c.a,c.b);
         float sq=dot(d,d);
-        if(sq>0 && (c.inside?sq>radius*radius:sq<radius*radius))
-            p=add(p,mul(d,radius/sqrtf(sq)-1));
+        if(sq<=0 || (c.inside?sq<=radius*radius:sq>=radius*radius))continue;
+        // A link entirely inside the collider cannot escape. A radial
+        // push there only feeds a spurious impulse into the next tick.
+        if(!c.inside && radius>length+len(capsule_delta(start,c.a,c.b)))continue;
+        p=add(p,mul(d,radius/sqrtf(sq)-1));
     }
     return p;
 }
@@ -117,6 +120,20 @@ static V3 rotate_vector(V4 rotation,V3 vector){
 static V4 conjugate(V4 q){return v4(mul(xyz(q),-1),q.w);}
 static V3 rotation_axis(V4 q,int i){
     return rotate_vector(q,v(i==0,i==1,i==2));
+}
+// The sign of the directional derivative of squared overlap tells us
+// which way to move along the link's arc when two contacts compete.
+static float contact_slope(V3 p,V3 tangent,float particle,const Capsule *shapes,int count){
+    float slope=0;
+    for(int i=0;i<count;i++){
+        Capsule c=shapes[i];
+        float r=c.inside?fmaxf(0,c.radius-particle):c.radius+particle;
+        V3 d=capsule_delta(p,c.a,c.b);
+        float d2=dot(d,d);
+        if(d2<1e-16f || (c.inside?d2<=r*r:d2>=r*r))continue;
+        slope+=dot(d,tangent)*(1-r/sqrtf(d2));
+    }
+    return slope;
 }
 // Length normalization can pull a projected joint back inside a thigh
 // or waist capsule. Intersect the link sphere with the contact sphere at
@@ -158,7 +175,22 @@ static V3 fit_contacts(V3 p,V3 start,V3 plane,float particle,const Capsule *shap
         if(error>=best_error)break;
         best=p;
         best_error=error;
-        if(error<1e-12f)break;
+        if(error<1e-12f || pass==4)break;
+        V3 chord=sub(next,p);
+        if(dot(chord,chord)<1e-14f)break;
+        // Projecting onto one surface can penetrate a second. A sign
+        // change brackets the minimum overlap between both projections.
+        if(contact_slope(next,perpendicular(chord,unit(sub(next,start))),particle,shapes,count)>0){
+            float lo=0,hi=1;
+            for(int k=0;k<12;k++){
+                float t=(lo+hi)*.5f;
+                V3 at=fixed_length(start,sub(p,start),lerp(p,next,t));
+                V3 tangent=perpendicular(chord,unit(sub(at,start)));
+                if(contact_slope(at,tangent,particle,shapes,count)<0)lo=t;
+                else hi=t;
+            }
+            return fixed_length(start,sub(p,start),lerp(p,next,hi));
+        }
         p=next;
     }
     return best;
@@ -167,10 +199,15 @@ static void solve_point(PointState *p,V3 start,V3 link,V4 parent,Spring s,const 
                         int step,const Capsule *shapes,int count){
     bool integrate=root->steps>0;
     V3 velocity=sub(p->at,p->previous);
+    V3 carried=add(p->at,step?ZERO:root->movement);
     predict(p,start,link,step?ZERO:root->movement,root->force,s,integrate);
+    // Don't re-apply an unconstrained radial push to an already solved
+    // particle on redraw. Still project the new link onto its contact arc.
+    V3 correction=sub(p->at,carried);
+    bool displaced=integrate || root->initial || dot(correction,correction)>1e-14f;
     // Stiffness and parent motion are evaluated between simulation ticks
     // too. Enforce their contacts and axis on every presented prediction.
-    if(s.contacts)p->at=collide(shapes,count,p->at,s.radius*root->scale);
+    if(displaced && s.contacts)p->at=collide(shapes,count,p->at,s.radius*root->scale,start,len(link));
     V3 normal=ZERO;
     if(s.axis>=1 && s.axis<=3){
         normal=rotation_axis(parent,s.axis-1);

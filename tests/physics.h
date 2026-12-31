@@ -143,6 +143,29 @@ static void particle_test(void){
     reset_dynamics(&a);
     motion_update(&a,&m,NULL,0);
     assert(len(sub(position(&a,1),v(0,-.1f,0)))<1e-6f);
+    // An offset sphere enclosing the whole link cannot be solved by
+    // repeating a radial displacement on fractional animation frames.
+    a.collider[0].center=v(-.02f,.02f,0);
+    a.collider[0].radius=.15f;
+    reset_dynamics(&a);
+    for(int frame=0;frame<12;frame++){
+        motion_update(&a,&m,NULL,1.f/120);
+        assert(len(sub(position(&a,1),v(0,-.1f,0)))<1e-6f);
+    }
+    // Opposed spheres overlap at the link. Keep the closest compromise
+    // on its arc rather than jumping between the two boundaries.
+    a.colliders=2;
+    a.collider[0]=(Collider){.joint=0,.center={-.03f,-.1f,0},.radius=.06f};
+    a.collider[1]=(Collider){.joint=0,.center={.05f,-.1f,0},.radius=.03f};
+    bones[1].spring.stiffness=1;
+    reset_dynamics(&a);
+    for(int frame=0;frame<24;frame++){
+        a.collider[1].center.x=frame%2?.0499f:.0501f;
+        motion_update(&a,&m,NULL,1.f/120);
+        V3 at=position(&a,1);
+        assert(at.x>.024f && at.x<.026f && fabsf(len(at)-.1f)<1e-6f);
+    }
+    bones[1].spring.stiffness=saved_stiffness;
     reset_dynamics(&a);
     a.colliders=0;
     bones[2].spring.end_length=1;
