@@ -27,17 +27,9 @@ SamplerState lowerSampler:register(s12,space2);
 Texture2D sceneRamp:register(t13,space2);
 SamplerState sceneSampler:register(s13,space2);
 cbuffer Material : register(b0,space3) {
-    float4 color,secondary,trim;
-    float4 camera,layers,texST,maskST,properties,style;
-    float4 channels,normalST,normal2ST,detailST,rampST,shadowTint,irisControl,skinAndView;
-    float4 specular,steps,shade1,shade2,finish;
-    float4 gradient,glintOffset,upperTint,lowerTint;
-    float4 depthOrigin;
-    float4 cap,capMasking,capTint,viewAxis,capST,capMaskST,capNormalST;
-    float4 knitSkin,knitTint,knitLight,knitRim,knitScale,knitPattern;
-    float4 layerFlags; // outer coverage, atlas UV, half, item emission mode
-    float4 rampControl; // native ramp mode, shadow extent, scene depth, line mask
-    float4 capProjection,capShadow; // rotations, bump, ortho / shadow controls, UTS
+#define MATERIAL_VECTOR float4
+#include "material_fields.inc"
+#undef MATERIAL_VECTOR
 };
 float3 linearColor(float3 c){
     return lerp(c/12.92,pow((c+.055)/1.055,2.4),step(.04045,c));

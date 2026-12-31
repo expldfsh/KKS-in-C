@@ -26,6 +26,10 @@ endif()
 install(FILES SOURCES.md DESTINATION .)
 
 function(shader name stage)
+  set(includes "")
+  if(name STREQUAL "toon")
+    set(includes "${CMAKE_SOURCE_DIR}/shaders/material_fields.inc")
+  endif()
   foreach(format dxil spv)
     set(src "${CMAKE_SOURCE_DIR}/shaders/${name}.hlsl")
     set(bin "${CMAKE_BINARY_DIR}/${name}.${format}")
@@ -37,7 +41,7 @@ function(shader name stage)
       COMMAND "${dxc}" ${flags} -E main -T ${stage}_6_0 -Fo "${bin}" "${src}"
       COMMAND "${CMAKE_COMMAND}" "-Dinput=${bin}" "-Doutput=${bin}.h"
         "-Dsymbol=${name}_${format}" -P "${CMAKE_SOURCE_DIR}/cmake/embed.cmake"
-      DEPENDS "${src}" cmake/embed.cmake VERBATIM)
+      DEPENDS "${src}" ${includes} cmake/embed.cmake VERBATIM)
     target_sources(stage PRIVATE "${bin}.h")
   endforeach()
 endfunction()

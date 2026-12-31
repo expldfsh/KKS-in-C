@@ -10,6 +10,13 @@
 #include "bloom.spv.h"
 #include "bloom.dxil.h"
 #include "finish.spv.h"
+
+typedef struct {
+#define MATERIAL_VECTOR V4
+#include "../shaders/material_fields.inc"
+#undef MATERIAL_VECTOR
+} MaterialSettings;
+_Static_assert(sizeof(V4)==16 && offsetof(MaterialSettings,color)==0,"Material cbuffer layout");
 #include "finish.dxil.h"
 
 Camera camera_default(void) {
@@ -516,34 +523,57 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
         if(s->kind==IRIS && strstr(s->name,"_R"))gaze.x=gaze.z;
         const MatCap *cap=&s->cap;
         const Stocking *k=&s->knit;
-        V4 settings[]={v4(s->colors[0],(float)s->kind),v4(s->colors[1],images[0]!=NULL),v4(s->colors[2],images[1]?(s->kind==BODY && (a->partial&1)?2.f:1.f):0),v4(eye,cam.light),
-            {(float)(images[2]!=NULL),s->replace?-1.f:(float)(images[3]!=NULL),(float)s->lens,(float)s->hosiery},s->uv,s->mask_uv,
-            {s->cutoff,s->opacity,s->gloss,s->rim},
-            {(float)s->shader,s->metallic,s->normal_scale,(float)s->edited},
-            {images[MAP_NORMAL]?(float)s->encoding[0]:0,
+        MaterialSettings settings={
+            .color=v4(s->colors[0],(float)s->kind),
+            .secondary=v4(s->colors[1],images[0]!=NULL),
+            .trim=v4(s->colors[2],images[1]?(s->kind==BODY && (a->partial&1)?2.f:1.f):0),
+            .camera=v4(eye,cam.light),
+            .layers={(float)(images[2]!=NULL),s->replace?-1.f:(float)(images[3]!=NULL),(float)s->lens,(float)s->hosiery},
+            .texST=s->uv,
+            .maskST=s->mask_uv,
+            .properties={s->cutoff,s->opacity,s->gloss,s->rim},
+            .style={(float)s->shader,s->metallic,s->normal_scale,(float)s->edited},
+            .channels={images[MAP_NORMAL]?(float)s->encoding[0]:0,
                 images[MAP_NORMAL2]?(weave_moments(s,MAP_NORMAL2)?4.f:(float)s->encoding[1]):0,
                 images[MAP_DETAIL]?(s->shader==SHADER_IBL_ALPHA?1:s->detail_strength):0,images[MAP_RAMP]?1.f+s->shadow_edge:0},
-            s->fx_uv[0],s->fx_uv[1],s->fx_uv[2],s->fx_uv[3],s->shadow,s->kind==IRIS?eye_offset(s->iris,s->uv,gaze):s->iris,v4(a->skin,(float)cam.channel),
-            v4(s->specular,s->specular_power),s->shade,s->shade_color[0],s->shade_color[1],
-            {s->rim_power,s->normal_scale2,split_alpha(s)?(translucent?-1.f:1.f):0,s->emission},s->gradient,s->glint_offset,
-            v4(xyz(s->glint_color[0]),images[MAP_GLINT_UP]?s->glint_color[0].w:0),
-            v4(xyz(s->glint_color[1]),images[MAP_GLINT_DOWN]?s->glint_color[1].w:0),
-            {cam.distance,(float)s->hair_layer,s->parallax,s->occlusion},
-            {images[MAP_CAP]?cap->amount:0,cap->add,cap->zoom,cap->blur},
-            {k->enabled?(images[MAP_CAP_MASK]?1.f:.5f):cap->mask_bias,cap->inverse,cap->normal,cap->uts?cap->base_normal:1},
-            v4(cap->tint,cap->alpha_bias),v4(forward,(float)cap->encoding),
-            s->fx_uv[FX_CAP],s->fx_uv[FX_CAP_MASK],s->fx_uv[FX_CAP_NORMAL],
-            v4(k->skin,k->enabled?1-k->denier:0),v4(k->tint,k->mask),
-            v4(k->light,k->highlight),v4(k->edge,k->rim),
-            {k->scale,k->repeat_x,k->repeat_y,k->exponent},
-            // Unassigned pattern maps default to gray and white, respectively.
-            // The denier mask also defaults to gray. GPU fallback maps are white.
-            {images[MAP_DETAIL]?k->pattern:k->pattern*.5f,k->pattern2,(float)k->enabled,k->rotation},
-            {(float)(s->coverage && images[MAP_UNDER]),(float)s->bra_atlas,(float)(a->partial&1),s->item_emission?(images[MAP_DETAIL]?2.f:1.f):0},
-            {s->dual_ramp?(images[MAP_DETAIL]?2.f:1.f):0,s->shadow_extend,a->light.shadow_depth,
+            .normalST=s->fx_uv[0],
+            .normal2ST=s->fx_uv[1],
+            .detailST=s->fx_uv[2],
+            .rampST=s->fx_uv[3],
+            .shadowTint=s->shadow,
+            .irisControl=s->kind==IRIS?eye_offset(s->iris,s->uv,gaze):s->iris,
+            .skinAndView=v4(a->skin,(float)cam.channel),
+            .specular=v4(s->specular,s->specular_power),
+            .steps=s->shade,
+            .shade1=s->shade_color[0],
+            .shade2=s->shade_color[1],
+            .finish={s->rim_power,s->normal_scale2,split_alpha(s)?(translucent?-1.f:1.f):0,s->emission},
+            .gradient=s->gradient,
+            .glintOffset=s->glint_offset,
+            .upperTint=v4(xyz(s->glint_color[0]),images[MAP_GLINT_UP]?s->glint_color[0].w:0),
+            .lowerTint=v4(xyz(s->glint_color[1]),images[MAP_GLINT_DOWN]?s->glint_color[1].w:0),
+            .depthOrigin={cam.distance,(float)s->hair_layer,s->parallax,s->occlusion},
+            .cap={images[MAP_CAP]?cap->amount:0,cap->add,cap->zoom,cap->blur},
+            .capMasking={k->enabled?(images[MAP_CAP_MASK]?1.f:.5f):cap->mask_bias,cap->inverse,cap->normal,cap->uts?cap->base_normal:1},
+            .capTint=v4(cap->tint,cap->alpha_bias),
+            .viewAxis=v4(forward,(float)cap->encoding),
+            .capST=s->fx_uv[FX_CAP],
+            .capMaskST=s->fx_uv[FX_CAP_MASK],
+            .capNormalST=s->fx_uv[FX_CAP_NORMAL],
+            .knitSkin=v4(k->skin,k->enabled?1-k->denier:0),
+            .knitTint=v4(k->tint,k->mask),
+            .knitLight=v4(k->light,k->highlight),
+            .knitRim=v4(k->edge,k->rim),
+            .knitScale={k->scale,k->repeat_x,k->repeat_y,k->exponent},
+            // Missing yarn patterns default to gray and white. The mask
+            // also defaults to gray. All GPU fallback maps are white.
+            .knitPattern={images[MAP_DETAIL]?k->pattern:k->pattern*.5f,k->pattern2,(float)k->enabled,k->rotation},
+            .layerFlags={(float)(s->coverage && images[MAP_UNDER]),(float)s->bra_atlas,(float)(a->partial&1),s->item_emission?(images[MAP_DETAIL]?2.f:1.f):0},
+            .rampControl={s->dual_ramp?(images[MAP_DETAIL]?2.f:1.f):0,s->shadow_extend,a->light.shadow_depth,
                 (float)(s->dual_ramp && images[MAP_CAP_MASK]!=NULL)},
-            {cap->rotation,cap->normal_rotation,cap->bump,cap->ortho},
-            {cap->shadow_mix,cap->shadow_level,(float)cap->uts,0}};
+            .capProjection={cap->rotation,cap->normal_rotation,cap->bump,cap->ortho},
+            .capShadow={cap->shadow_mix,cap->shadow_level,(float)cap->uts,0},
+        };
         if(prepass){
             // Depth only. Skip every texture lookup and lighting operation.
             SDL_PushGPUFragmentUniformData(cmd,0,&(V4){0,0,0,-1},sizeof(V4));
@@ -551,7 +581,7 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
             SDL_BindGPUGraphicsPipeline(pass,next);
             SDL_BindGPUFragmentSamplers(pass,0,maps,SDL_arraysize(maps));
         }
-        SDL_PushGPUFragmentUniformData(cmd,0,settings,sizeof(settings));
+        SDL_PushGPUFragmentUniformData(cmd,0,&settings,sizeof(settings));
         SDL_DrawGPUIndexedPrimitives(pass,s->mesh.ni,1,order[j].ii,order[j].vi,0);
     }
 }
