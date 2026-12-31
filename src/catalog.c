@@ -1,4 +1,5 @@
 #include "catalog.h"
+#include <math.h>
 #include <SDL3/SDL.h>
 
 int piece_id(Value list,int index) {
@@ -75,6 +76,10 @@ static void read_table(Catalog *c,Bytes src) {
             strcpy(p.ab,p.mask_ab);
             strcpy(p.name,p.mask);
         }
+        if(cat==432){
+            strcpy(p.ab,p.tex_ab);
+            strcpy(p.name,p.texture);
+        }
         if(!safe_path(p.ab) || !p.name[0] || c->count>=65536)continue;
         if(c->count==c->capacity){
             int n=c->capacity?c->capacity*2:256;
@@ -85,8 +90,40 @@ static void read_table(Catalog *c,Bytes src) {
         c->parts[c->count++]=p;
     }
 }
+// SceneInfo starts a new scene from GraphicSystem. Read only its two
+// numeric light settings, without loading an XML runtime or any plug-ins.
+StudioLight studio_light(Bytes settings){
+    StudioLight light={1,.26f};
+    if(!settings.p || !settings.n || settings.n>1024*1024)return light;
+    char *xml=SDL_strndup((const char*)settings.p,settings.n);
+    if(!xml)return light;
+    char *start=strstr(xml,"<Graphic>");
+    char *stop=start?strstr(start,"</Graphic>"):NULL;
+    if(stop){
+        *stop=0;
+        char *p=strstr(start,"<rampId>"),*end;
+        if(p){
+            p+=strlen("<rampId>");
+            long id=strtol(p,&end,10);
+            if(end!=p && !strncmp(end,"</rampId>",9) && id>=0 && id<=65535)light.ramp=(int)id;
+        }
+        p=strstr(start,"<shadowDepth>");
+        if(p){
+            p+=strlen("<shadowDepth>");
+            double d=strtod(p,&end);
+            if(end!=p && !strncmp(end,"</shadowDepth>",14) && isfinite(d) && d>=0 && d<=1)light.shadow_depth=(float)d;
+        }
+    }
+    SDL_free(xml);
+    return light;
+}
 bool catalog_load(Catalog *c,const char *root) {
     *c=(Catalog){0};
+    char *config=NULL;
+    SDL_asprintf(&config,"%s/UserData/config/system.xml",root);
+    Source file=config?source_open(config):(Source){0};
+    c->light=studio_light(file.bytes);
+    source_close(&file);SDL_free(config);
     char *path=NULL;
     SDL_asprintf(&path,"%s/abdata/list/characustom",root);
     if(!path)return false;

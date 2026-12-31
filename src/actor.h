@@ -101,7 +101,8 @@ typedef struct {
 } EyeRig;
 typedef struct {
     EyeRig eyes;
-    Image grade;
+    Image grade,ramp;
+    float shadow_depth;
     Collider collider[MAX_COLLIDERS];
     int colliders;
     Bone *bones;

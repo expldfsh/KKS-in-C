@@ -10,7 +10,10 @@ typedef struct {
     char body_mask[120],body_mask_ab[160],eye_shadow[120];
     char ab[160],name[120],texture[120],mask[120],tex_ab[160],mask_ab[160],parent[80];
 } Part;
+typedef struct {int ramp;float shadow_depth;} StudioLight;
+StudioLight studio_light(Bytes settings);
 typedef struct {
+    StudioLight light;
     Part *parts;
     int count,capacity,files;
     int eye_pattern[256];

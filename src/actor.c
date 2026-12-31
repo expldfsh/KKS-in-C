@@ -19,7 +19,7 @@ void actor_free(Actor *a){
         mesh_free(&a->surfaces[i].mesh);
         for(int j=0;j<MAP_COUNT;j++)release_map(a,surface_map(a->surfaces+i,j));
     }
-    free(a->surfaces);free(a->bones);free(a->grade.pixels);
+    free(a->surfaces);free(a->bones);free(a->grade.pixels);free(a->ramp.pixels);
     *a=(Actor){0};
 }
 
@@ -927,6 +927,20 @@ static bool build_actor(Build *job,Outfit *override){
     fit_crown(a);
     return !cancelled(&ctx);
 }
+static void studio_ramp(const char *root,const Catalog *db,Actor *a){
+    a->shadow_depth=db->light.shadow_depth;
+    const Part *entry=lookup(db,432,db->light.ramp);
+    if(!entry)entry=lookup(db,432,1);
+    Unity u={0};
+    if(!entry || !open_resource(&u,root,entry->ab))return;
+    Object *o=find_object(&u,28,entry->name);
+    if(o){
+        Field tex=fields(&u,o);
+        if(number(field(tex,"m_Width"))<=4096 && number(field(tex,"m_Height"))<=256)
+            texture_read(&a->ramp,&u,o);
+    }
+    unity_close(&u);
+}
 // Scene filter zero is selected from the installation's own table.
 // Missing studio data must not prevent opening a character.
 static void studio_grade(const char *root,Image *out){
@@ -980,7 +994,7 @@ bool assemble_job(Actor *a,const char *root,const Catalog *db,Card *card,int slo
     }
     if(ok)ok=build_actor(&ctx,override);
     free((void*)ctx.body_curve.p);
-    if(ok)studio_grade(root,&a->grade);
+    if(ok){studio_grade(root,&a->grade);studio_ramp(root,db,a);}
     if(cancelled(&ctx)){a->failure=CANCELLED_JOB;ok=false;}
     else if(ok)a->failure=ASSEMBLED;
     free(selected);

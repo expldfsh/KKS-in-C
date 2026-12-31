@@ -114,6 +114,16 @@ static void garment_shape(void){
     assert(!outfit_fit(sliders,plugin,&(Value){0},4,1).active);
     assert(item(sliders,4).number==1);
 }
+static void light_profile(void){
+    const uint8_t xml[]="<rampId>9</rampId><Graphic><rampId>7</rampId><shadowDepth>0</shadowDepth></Graphic>";
+    StudioLight l=studio_light((Bytes){xml,sizeof(xml)-1});
+    assert(l.ramp==7 && !l.shadow_depth);
+    const uint8_t bad[]="<Graphic><rampId>-1</rampId><shadowDepth>0.9bad</shadowDepth></Graphic>";
+    l=studio_light((Bytes){bad,sizeof(bad)-1});
+    assert(l.ramp==1 && l.shadow_depth==.26f);
+    l=studio_light((Bytes){xml,sizeof(xml)-2});
+    assert(l.ramp==1 && l.shadow_depth==.26f);
+}
 static void fabric_controls(void){
     #define FABRIC_ROW(key,value) "\x86\xaa" "ObjectType" "\x01\xa4" "Slot" "\x05\xaf" "CoordinateIndex" \
         "\x04\xac" "MaterialName" "\xa1x\xa8" "Property" key "\xa5" "Value" value
@@ -596,7 +606,7 @@ int main(int argc, char **argv) {
     Vertex vertex={.pos={1,0,0},.weights={0.25f,0.75f},.joints={0,1}};
     Mat skin[2]={identity(),transform((TRS){ZERO,axis(v(0,0,1),PI/2),ONE})};
     assert(len(sub(deform(&vertex,skin),v(.25f,.75f,0)))<1e-5f);
-    data_test();shared_maps();copy_rules();garment_shape();fabric_controls();long_editor_list();hair_slots();component_edits();
+    data_test();shared_maps();copy_rules();garment_shape();light_profile();fabric_controls();long_editor_list();hair_slots();component_edits();
     V3 anchor=v(.2f,.3f,0),crossing=v(.02f,.3f,0);
     V3 safe=limit_swing(anchor,crossing,ZERO,v(0,1,0),.08f);
     assert(fabsf(safe.x-.08f)<1e-5f && safe.y==anchor.y);
