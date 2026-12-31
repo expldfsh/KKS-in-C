@@ -119,6 +119,9 @@ static void select_root(Viewer *v,const char *path,bool save){
         SDL_free(v->waiting);v->waiting=NULL;
     }
 }
+// Both file pickers and drag-and-drop arrive here. Only inspect the envelope
+// on the UI thread. Copy any preview before closing the mapped file, then
+// queue a path so the worker can open its own view of the card.
 static void drop(Viewer *v,const char *path){
     SDL_PathInfo info;
     if(SDL_GetPathInfo(path,&info) && info.type==SDL_PATHTYPE_DIRECTORY){select_root(v,path,true);return;}
@@ -148,6 +151,8 @@ static void drop(Viewer *v,const char *path){
     }
     enqueue(v,path,-1,NULL);
 }
+// Commit point for a card or clothing change. Until render_model succeeds,
+// the old CPU actor and the GPU resources on screen must remain a pair.
 static void swap(Viewer *v){
     Candidate *c=poll_result(&v->loader);
     if(!c)return;
@@ -163,6 +168,8 @@ static void swap(Viewer *v){
         status(v,reason);
         candidate_free(c);refresh_menu(v);return;
     }
+    // A reload of the same card can replace every joint and surface. Retain
+    // the pose choice, but rebind it to the new actor before drawing frame zero.
     bool same=v->active && !strcmp(c->source.card,v->active->source.card) &&
         !strcmp(c->source.root,v->active->source.root);
     if(!same){
@@ -194,6 +201,8 @@ static void swap(Viewer *v){
     hint(v);
     refresh_menu(v);
 }
+// A dialog callback can run off the UI thread. The event owns a copy
+// because the dialog's file list expires when the callback returns.
 static void SDLCALL chosen(void *which,const char *const *files,int filter){
     if(!files || !files[0])return;
     SDL_Event e={.type=SDL_EVENT_USER};

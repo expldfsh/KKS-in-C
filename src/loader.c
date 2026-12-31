@@ -91,6 +91,8 @@ static int SDLCALL load(void *data) {
     load_stands(c->clips,&c->actor,q.root,&l->serial,q.serial);
     c->error=NULL;
 done:
+    // Assembly must have copied every byte needed by the actor and clips.
+    // No borrowed card or catalog view can escape to the rendering thread.
     card_free(&card);card_free(&costume);
     source_close(&file);source_close(&other);
     catalog_free(&db);
@@ -101,6 +103,8 @@ static void start(Loader *l){
     if(!l->pending.card || l->result)return;
     Candidate *c=calloc(1,sizeof(Candidate));
     if(!c){request_free(&l->pending);return;}
+    // Move the paths into the job. The next selection can now replace pending
+    // without changing a path that the worker is using.
     c->source=l->pending;l->pending=(Request){0};
     l->result=c;
     SDL_SetAtomicInt(&l->done,0);
@@ -114,6 +118,9 @@ bool request_wear(Loader *l,const char *root,const char *path,int slot,const cha
     if(!root || !path)return false;
     Request q={SDL_strdup(root),SDL_strdup(path),outfit?SDL_strdup(outfit):NULL,slot,0,wear};
     if(!q.root || !q.card || (outfit && !q.outfit)){request_free(&q);return false;}
+    // Increment only after the new paths are safe. A failed allocation must
+    // leave the previous selection valid. Older jobs may finish out of order
+    // with respect to user input, so poll_result checks the serial again.
     q.serial=SDL_AddAtomicInt(&l->serial,1)+1;
     request_free(&l->pending);
     l->pending=q;

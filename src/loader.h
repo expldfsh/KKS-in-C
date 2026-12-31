@@ -2,6 +2,8 @@
 #include "motion.h"
 #include <SDL3/SDL.h>
 
+// A request owns its path strings. A negative slot means "use the saved
+// outfit". An optional outfit path replaces clothes for this load only.
 typedef struct {
     char *root,*card,*outfit;
     int slot,serial;
@@ -14,6 +16,9 @@ typedef struct {
     const char *error;
 } Candidate;
 
+// The UI thread owns pending and may replace it while one job runs.
+// The worker builds result in isolation. Only poll_result transfers it to
+// the viewer, after joining the worker and checking the request serial.
 typedef struct {
     SDL_Thread *thread,*warming;
     SDL_AtomicInt indexing,stop_index;
