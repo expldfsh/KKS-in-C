@@ -320,6 +320,10 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
             Value name=member(row,"ShaderName");
             if(name.kind==TEXT){
                 ShaderKind shader=shader_kind(name.raw);
+                // A face submesh is composited before the independent
+                // eye passes. It must not occlude their depths.
+                if(s->kind==CLOTH || s->kind==ACCESSORY || s->kind==HAIR)
+                    s->studio_alpha=eq(name.raw,"Shader Forge/main_item_studio_alpha");
                 if(s->kind==CLOTH || s->kind==ACCESSORY){
                     s->displacement.enabled=eq(name.raw,"xukmi/MainItemPlusTess") ||
                         eq(name.raw,"xukmi/MainAlphaPlusTess") || eq(name.raw,"xukmi/MainOpaquePlusTess");

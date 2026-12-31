@@ -432,8 +432,9 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int renderer,int kind,in
             Object *shader=linked_object(ctx->mount,owner,field(source,"m_Shader"),&file);
             if(shader && shader->type->id==48){
                 Bytes name=string(field(field(fields(file,shader),"m_ParsedForm"),"m_Name"));
+                s->studio_alpha=eq(name,"Shader Forge/main_item_studio_alpha");
                 if(eq(name,"Shader Forge/main_alpha") || eq(name,"Koikano/main_clothes_alpha") ||
-                   eq(name,"Shader Forge/main_item_studio_alpha"))s->shader=SHADER_ALPHA;
+                   s->studio_alpha)s->shader=SHADER_ALPHA;
             }
         }
     }

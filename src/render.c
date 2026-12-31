@@ -176,6 +176,11 @@ static bool pipeline(Render *r){
             .dst_alpha_blendfactor=SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
             .alpha_blend_op=SDL_GPU_BLENDOP_ADD};
         r->translucent=SDL_CreateGPUGraphicsPipeline(r->gpu,&info);
+        // main_item_studio_alpha blends the front surface and writes
+        // depth in that same draw, including partially covered texels.
+        info.rasterizer_state.cull_mode=SDL_GPU_CULLMODE_BACK;
+        info.depth_stencil_state.enable_depth_write=true;
+        r->studio_alpha=SDL_CreateGPUGraphicsPipeline(r->gpu,&info);
     }
     if(vs)SDL_ReleaseGPUShader(r->gpu,vs);
     if(ps)SDL_ReleaseGPUShader(r->gpu,ps);
@@ -186,7 +191,7 @@ static bool pipeline(Render *r){
     r->bloom=quad_pipeline(r,&bright,GLOW_PASS);
     r->finish=quad_pipeline(r,color,FINISH_PASS);
     r->edge=quad_pipeline(r,color,EDGE_PASS);
-    return r->pipeline && r->cloth_depth && r->translucent && r->composite && r->finish && r->bloom;
+    return r->pipeline && r->cloth_depth && r->translucent && r->studio_alpha && r->composite && r->finish && r->bloom;
 }
 static SDL_GPUTexture *texture(Render *r,int w,int h,SDL_GPUTextureFormat fmt,SDL_GPUTextureUsageFlags usage){
     SDL_GPUTextureCreateInfo info={.type=SDL_GPU_TEXTURETYPE_2D,.format=fmt,.usage=usage,
@@ -293,6 +298,7 @@ void render_close(Render *r){
     if(r->sampler)SDL_ReleaseGPUSampler(r->gpu,r->sampler);
     if(r->cloth_depth)SDL_ReleaseGPUGraphicsPipeline(r->gpu,r->cloth_depth);
     if(r->translucent)SDL_ReleaseGPUGraphicsPipeline(r->gpu,r->translucent);
+    if(r->studio_alpha)SDL_ReleaseGPUGraphicsPipeline(r->gpu,r->studio_alpha);
     if(r->pipeline)SDL_ReleaseGPUGraphicsPipeline(r->gpu,r->pipeline);
     if(r->window)SDL_ReleaseWindowFromGPUDevice(r->gpu,r->window);
     SDL_DestroyGPUDevice(r->gpu);
@@ -510,7 +516,7 @@ static float draw_depth(const Actor *a,const Mesh *mesh,V3 forward){
     return depth/SDL_max(1,samples);
 }
 static bool split_alpha(const Surface *s){
-    return !s->cap.uts && !s->copy && !s->fabric_decal && !s->lens && !face_line(s->kind) && s->opacity==1 &&
+    return !s->studio_alpha && !s->cap.uts && !s->copy && !s->fabric_decal && !s->lens && !face_line(s->kind) && s->opacity==1 &&
         s->shader==SHADER_ALPHA;
 }
 static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,const Actor *a,Camera cam,bool translucent){
@@ -553,7 +559,8 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
         int i=order[j].surface;
         const Surface *s=a->surfaces+i;
         SDL_GPUTexture **images=m->images+MAP_COUNT*i;
-        SDL_GPUGraphicsPipeline *next=translucent?r->translucent:r->pipeline;
+        SDL_GPUGraphicsPipeline *next=!translucent?r->pipeline:
+            s->studio_alpha && s->shader==SHADER_ALPHA?r->studio_alpha:r->translucent;
         // KKUTSalpha's first pass writes the front surface with ColorMask
         // zero, independently of the alpha limit of the following pass.
         bool prepass=translucent && (s->shader==SHADER_IBL_ALPHA || s->cap.uts);

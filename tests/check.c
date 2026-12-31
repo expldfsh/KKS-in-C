@@ -87,6 +87,13 @@ static void copy_rules(void){
     Bytes shader_data={shader,sizeof(shader)-1};
     e.shaders=unpack(&shader_data);
     assert(editor_apply(&e,&a,&liner,source,4,0) && blended(&liner) && liner.opacity==0);
+    const uint8_t studio[]="\x91\x85\xaa" "ObjectType" "\x01\xa4" "Slot" "\x00\xaf" "CoordinateIndex"
+        "\x04\xac" "MaterialName" "\xa1x\xaa" "ShaderName" "\xd9\x23" "Shader Forge/main_item_studio_alpha";
+    shader_data=(Bytes){studio,sizeof(studio)-1};
+    e.shaders=unpack(&shader_data);
+    Surface veil={.kind=CLOTH,.opacity=1};
+    assert(editor_apply(&e,&a,&veil,source,1,0) && veil.studio_alpha && blended(&veil));
+    assert(editor_apply(&e,&a,&extra,source,4,0) && !extra.studio_alpha);
     e.shaders=(Value){0};
     for(int i=0;i<3;i++){
         Surface painted={.kind=i==0?BODY:i==1?FACE:FACE_SKIN,.opacity=1,.edited=true};
