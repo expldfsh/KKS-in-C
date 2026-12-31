@@ -581,6 +581,13 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
         V3 gaze=a->eye_look;
         if(s->kind==IRIS && strstr(s->name,"_R"))gaze.x=gaze.z;
         const MatCap *cap=&s->cap;
+        // The alternative light direction belongs to the renderer's
+        // transform. Bending the leg must not pivot it with a skin joint.
+        V4 local_light={0};
+        if(cap->uts && cap->light_mix>0 && (unsigned)s->renderer<(unsigned)a->nb){
+            V3 axis=dir(a->bones[s->renderer].world,cap->light_axis);
+            if(len(axis)>1e-7f)local_light=v4(unit(axis),cap->light_mix);
+        }
         const Stocking *k=&s->knit;
         MaterialSettings settings={
             .color=v4(s->colors[0],(float)s->kind),
@@ -633,6 +640,7 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
                 (float)(s->dual_ramp && images[MAP_CAP_MASK]!=NULL)},
             .capProjection={cap->rotation,cap->normal_rotation,cap->bump,cap->ortho},
             .capShadow={cap->shadow_mix,cap->shadow_level,(float)cap->uts,(float)cap->cull},
+            .utsLight=local_light,
             .utsRim=v4(cap->rim_color,cap->rim),
             .utsEdge={cap->rim_power,cap->rim_inside,cap->rim_normal,cap->rim_hard},
             .utsDirection={cap->rim_direction,cap->rim_bias,cap->base_as_first,cap->first_as_second},

@@ -393,6 +393,9 @@ float4 shadePixel(float3 normal,float2 uv,float3 bodyLayer,float3 world,float4 t
     // Directional Chara at the default scene rotation faces down 40
     // degrees in the source rig's world frame.
     float3 key=float3(0,.64278761,.76604444);
+    // UTS mixes two unit directions before half-Lambert shading.
+    // The shorter vector at intermediate blends is intentional.
+    key=lerp(key,utsLight.xyz,utsLight.w);
     bool strand=kind==2 || style.x==1 || depthOrigin.y>0;
     bool paintedStrand=strand && style.w>0;
     float light=dot(n,key);

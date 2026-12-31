@@ -395,7 +395,7 @@ V4 eye_offset(V4 control,V4 uv,V3 gaze){
     return (V4){x*rate.x,-y*rate.y,control.z,0};
 }
 // Takes ownership of m, including hidden or rejected material groups.
-static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value spec,
+static bool append_surface(Build *ctx,Unity *u,Joint *j,int renderer,int kind,int style,Value spec,
                            const Part *part,Mesh m,Field reference,bool secondary,Bytes copy){
     Actor *a=ctx->a;
     if(a->ns>=512 || m.nv+a->nv>2000000 || m.ni+a->ni>12000000){mesh_free(&m);return false;}
@@ -403,7 +403,7 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
     if(!surfaces){mesh_free(&m);return false;}
     a->surfaces=surfaces;
     Surface *s=surfaces+a->ns++;
-    *s=(Surface){.kind=style,.mesh=m,.uv={1,1,0,0},.mask_uv={1,1,0,0},
+    *s=(Surface){.kind=style,.renderer=renderer,.mesh=m,.uv={1,1,0,0},.mask_uv={1,1,0,0},
         .cutoff=style==HAIR?.4f:style==NOSE?.37f:face_line(style)?.42f:.48f,
         .opacity=1,.normal_scale=1,.rim=.07f,.accessory=ctx->accessory,.category=part?part->category:0};
     s->hide_hair=style==ACCESSORY && part && part->hide_hair;
@@ -515,7 +515,7 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int kind,int style,Value
             // m owns separate allocations and stays valid across surface
             // array reallocations. The copy is scoped to this material.
             if(!mesh_part(&extra,&m,0,m.submeshes)){a->ignored++;break;}
-            if(!append_surface(ctx,u,j,kind,style,spec,part,extra,reference,secondary,names[i])){
+            if(!append_surface(ctx,u,j,renderer,kind,style,spec,part,extra,reference,secondary,names[i])){
                 a->ignored++;break;
             }
         }
@@ -749,14 +749,14 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
         if(style==EYELINE && m.submeshes==1 && materials.n==2 && a->ns<511){
             Mesh extra={0};
             bool shadow=mesh_part(&extra,&m,0,1);
-            if(!append_surface(ctx,u,j,kind,style,spec,part,m,element(materials,0),false,(Bytes){0})){
+            if(!append_surface(ctx,u,j,map[i],kind,style,spec,part,m,element(materials,0),false,(Bytes){0})){
                 mesh_free(&extra);break;
             }
-            if(shadow && !append_surface(ctx,u,j,kind,EYESHADE,spec,part,extra,element(materials,1),true,(Bytes){0}))break;
+            if(shadow && !append_surface(ctx,u,j,map[i],kind,EYESHADE,spec,part,extra,element(materials,1),true,(Bytes){0}))break;
             continue;
         }
         if(!split){
-            if(!append_surface(ctx,u,j,kind,style,spec,part,m,element(materials,0),false,(Bytes){0}))break;
+            if(!append_surface(ctx,u,j,map[i],kind,style,spec,part,m,element(materials,0),false,(Bytes){0}))break;
             continue;
         }
         for(int first=0,end;first<materials.n;first=end){
@@ -775,7 +775,7 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
                 Object *mat=linked_object(ctx->mount,u,ref,&owner);
                 draw_style=face_group(object_name(owner,mat),first>0 && !same_reference(ref,element(materials,0)));
             }
-            if(!append_surface(ctx,u,j,kind,draw_style,spec,part,group,ref,first>0,(Bytes){0}))break;
+            if(!append_surface(ctx,u,j,map[i],kind,draw_style,spec,part,group,ref,first>0,(Bytes){0}))break;
         }
         mesh_free(&m);
     }

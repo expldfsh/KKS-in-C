@@ -154,6 +154,10 @@ static bool cap_property(Surface *s,Bytes key,float x){
     MatCap *m=&s->cap;
     if(eq(key,"MatCap"))m->amount=clampf(x,0,1);
     else if(eq(key,"CullMode"))m->cull=(uint8_t)clampf(x+.5f,0,2);
+    else if(eq(key,"Is_BLD"))m->light_mix=clampf(x,0,1);
+    else if(eq(key,"Offset_X_Axis_BLD"))m->light_axis.x=10*clampf(x,-1,1);
+    else if(eq(key,"Offset_Y_Axis_BLD"))m->light_axis.y=10*clampf(x,-1,1);
+    else if(eq(key,"Inverse_Z_Axis_BLD"))m->light_axis.z=1-2*clampf(x,0,1);
     else if(eq(key,"Use_BaseAs1st"))m->base_as_first=clampf(x,0,1);
     else if(eq(key,"Use_1stAs2nd"))m->first_as_second=clampf(x,0,1);
     else if(eq(key,"RimLight"))m->rim=clampf(x,0,1);
@@ -356,6 +360,7 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
         s->cap.tint=ONE;
         // The shader package sets Use_BaseAs1st when swapping a material.
         s->cap.base_as_first=1;
+        s->cap.light_axis=v(-.5f,.9f,-1);
         s->cap.rim_color=ONE;
         s->cap.rim_power=.1f;
         s->shade=(V4){.5f,.001f,0,.001f};

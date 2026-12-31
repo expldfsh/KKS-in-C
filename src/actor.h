@@ -46,7 +46,8 @@ typedef struct {
     float amount,add,zoom,blur,mask_bias,inverse,normal,base_normal,alpha_bias;
     float rotation,normal_rotation,bump,ortho,shadow_mix,shadow_level;
     V3 rim_color;
-    float base_as_first,first_as_second;
+    float base_as_first,first_as_second,light_mix;
+    V3 light_axis;
     float rim,rim_power,rim_inside,rim_normal,rim_hard,rim_direction,rim_bias;
     int encoding;
     V3 tint;
@@ -97,7 +98,7 @@ typedef struct {
     float detail_strength,shadow_edge,shadow_extend,emission,parallax,occlusion;
     bool coverage,bra_atlas,item_emission,dual_ramp;
     bool hosiery,fabric_decal,edited,copy,lens,hidden,clothes_map,replace,hide_hair,hair_layer;
-    int accessory,category,render_queue;
+    int accessory,category,render_queue,renderer;
 } Surface;
 
 static inline bool face_line(int kind){
