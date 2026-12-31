@@ -466,7 +466,9 @@ Shaded main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
         o.color.a=1;
     }else if(finish.z<0 && o.color.a>=.999)discard;
     // Match alpha blending and MSAA coverage of the color attachment.
-    // PS position.w is reciprocal clip W, giving view-space distance.
+    // Reconstruct eye-space depth from the same world and camera vectors
+    // on both backends. SV_Position.w can carry a different reciprocal
+    // convention, which changes both contour width and contact offsets.
     // Store the signed distance from the focal plane. Absolute camera
     // distances lose millimeters in half floats, producing contour rings
     // on smooth faces when the screen-space sample step is smaller.
@@ -474,6 +476,7 @@ Shaded main(float4 position:SV_Position,float3 normal:TEXCOORD0,float2 uv:TEXCOO
     // transparent layers. A bang can shade the collar while the painted
     // lash directly underneath it keeps the shadow specified by its author.
     float neutral=facePaint((int)color.w)?shadowTint.a*saturate(min(shadowTint.r,min(shadowTint.g,shadowTint.b))):0;
-    o.guide=float4(rcp(position.w)-depthOrigin.x,1,neutral,o.color.a);
+    float z=dot(world-camera.xyz,viewAxis.xyz);
+    o.guide=float4(z-depthOrigin.x,1,neutral,o.color.a);
     return o;
 }
