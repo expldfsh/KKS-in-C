@@ -445,7 +445,9 @@ void load_details(Actor *a){
         if(!data.n)continue;
         if(install_layer(a,&s->fx[k],data,true,true)){
             if(k==FX_CAP_NORMAL)s->cap.encoding=normal_encoding(&s->fx[k]);
-            if(k<2)s->encoding[k]=normal_encoding(&s->fx[k]);
+            // Both normal samplers of IBL_Shader_alpha read A/G directly.
+            // The material editor's normal conversion only replaces red.
+            if(k<2)s->encoding[k]=s->shader==SHADER_IBL_ALPHA?2:normal_encoding(&s->fx[k]);
             a->edited++;
         }else a->ignored++;
     }

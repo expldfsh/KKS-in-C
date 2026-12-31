@@ -207,6 +207,16 @@ static void shared_maps(void){
     assert(a.texture_bytes==8 && !memcmp(x->pixels,pixels,8));
     release_map(&a,x);
     assert(!a.texture_bytes);
+    // Identical pixels, different channel layouts selected by the shader.
+    a.surfaces[0].shader=SHADER_IBL_ALPHA;
+    for(int i=0;i<2;i++)for(int k=0;k<2;k++)a.surfaces[i].requested[k]=data;
+    load_details(&a);
+    for(int k=0;k<2;k++){
+        assert(a.surfaces[0].encoding[k]==2 && a.surfaces[1].encoding[k]==1);
+        for(int i=0;i<2;i++)release_map(&a,&a.surfaces[i].fx[k]);
+    }
+    assert(!a.texture_bytes);
+    a.surfaces[0].shader=SHADER_BASE;
     a.texture_limit=8;
     assert(!install_map(&a,x,data,false) && !a.texture_bytes);
     // A coordinate mask follows the mounted top, not the bottom.
