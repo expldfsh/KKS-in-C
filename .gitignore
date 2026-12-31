@@ -1,7 +1,10 @@
+# Local notes, including the original locations used before internal_docs.
 /internal_docs/
 /AGENTS.md
 /START_HERE.md
 /docs/kks/
+
+# Build outputs, viewer preferences, diagnostics and temporary exports.
 /build*/
 /dist/
 /.local/
@@ -10,14 +13,6 @@
 /reports/
 /private/
 /viewer.local.*
-*.zip
-*.zipmod
-*.unity3d
-*.png
-*.jpg
-*.bmp
-*.vmd
-*.dat
 *.obj
 *.pdb
 *.exe
@@ -25,4 +20,33 @@
 *.log
 *.dmp
 /.vs/
+
+# Local assets, archives, captures and derived models.
+*.zip
+*.zipmod
+*.7z
+*.rar
+*.unity3d
+*.unitypackage
+*.assetbundle
+*.assets
+*.resS
+*.resource
+*.png
+*.jpg
+*.jpeg
+*.bmp
+*.webp
+*.gif
+*.dds
+*.tga
+*.mp4
+*.webm
+*.fbx
+*.glb
+*.gltf
+*.vrm
+*.pmx
+*.vmd
+*.dat
 *.kkpose
