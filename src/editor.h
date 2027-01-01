@@ -1,11 +1,11 @@
 #pragma once
 #include "actor.h"
 
-typedef struct {Value images,textures,shaders,copies,colors,floats,renderers,hair,dynamics;bool standalone;} Editor;
+typedef struct {Value images,textures,shaders,copies,colors,floats,renderers,hair,dynamics;} Editor;
 ShaderKind shader_kind(Bytes name);
 void release_map(Actor *a,Image *map);
 bool install_map(Actor *a,Image *dst,Bytes data,bool mask);
-BodyFit outfit_fit(Value sliders,Value plugins,Value *coordinate,int slot,unsigned worn);
+BodyFit outfit_fit(Value sliders,Value plugins,int slot,unsigned worn);
 void clothes_overlays(Actor *a,Value plugins,int outfit);
 void load_details(Actor *a);
 void apply_overlays(Actor *a,Value plugins);
@@ -14,6 +14,7 @@ Editor editor_read(Value plugins,int outfit);
 void *editor_select(Editor *e,int outfit);
 void edit_dynamics(Actor *a,const Prefab *p,const int *map,Value edits,int outfit,int accessory);
 int material_copies(const Editor *e,Bytes material,int type,int slot,int outfit,Bytes *copies,int capacity);
+bool renderer_visible(const Editor *e,Actor *a,const char *name,int type,int slot,bool shadow_only);
 bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,int slot);
 Value map_index(Value m,int index);
 Value embedded(Value value);

@@ -15,7 +15,7 @@ Editor editor_read(Value plugins,int outfit){
     Value editor=member(plugins,"com.deathweasel.bepinex.materialeditor");
     Value hair=member(plugins,"com.deathweasel.bepinex.hairaccessorycustomizer");
     Value fields=item(editor,1);
-    Editor e={.standalone=outfit<0};
+    Editor e={0};
     int version=integer(item(editor,0),-1);
     if(version==0 || version==1){
         e.images=embedded(member(fields,"TextureDictionary"));
@@ -30,13 +30,12 @@ Editor editor_read(Value plugins,int outfit){
     if(integer(item(physics,0),-1)==0)
         e.dynamics=embedded(member(item(physics,1),"AccessoryDynamicBoneData"));
     if(integer(item(hair,0),-1)==0)
-        e.hair=e.standalone?embedded(member(item(hair,1),"CoordinateHairAccessories")):
-            map_index(embedded(member(item(hair,1),"HairAccessories")),outfit);
+        e.hair=map_index(embedded(member(item(hair,1),"HairAccessories")),outfit);
     return e;
 }
 static bool targets_outfit(Value record,int type,int outfit){
     int coord=integer(member(record,"CoordinateIndex"),-1);
-    return outfit<0 || coord==outfit || (coord==0 && (type==4 || type==3));
+    return coord==outfit || (coord==0 && (type==4 || type==3));
 }
 static bool matches(Value record,int type,int slot,int outfit) {
     return integer(member(record,"ObjectType"),-1)==type &&
@@ -87,7 +86,7 @@ int material_copies(const Editor *e,Bytes material,int type,int slot,int outfit,
     int count=0;
     for(size_t i=0;i<list.count && i<4096 && list.raw.n && count<capacity;i++){
         Value row=unpack(&list.raw);
-        if(!matches(row,type,slot,e->standalone?-1:outfit) ||
+        if(!matches(row,type,slot,outfit) ||
            !same(member(row,"MaterialName").raw,material))continue;
         Value copy=member(row,"MaterialCopyName");
         if(copy.kind!=TEXT || !copy.raw.n || same(copy.raw,material))continue;
@@ -104,6 +103,9 @@ static bool pair(Value v,float *x,float *y){
     *x=(float)a.number;*y=(float)b.number;
     return true;
 }
+static bool item_alpha_shader(Bytes name){
+    return eq(name,"xukmi/MainItemAlphaPlus") || eq(name,"xukmi/MainItemAlphaPlusTess");
+}
 ShaderKind shader_kind(Bytes name){
     if(!name.p || !name.n)return SHADER_BASE;
     if(eq(name,"IBL_Shader_alpha"))return SHADER_IBL_ALPHA;
@@ -111,6 +113,7 @@ ShaderKind shader_kind(Bytes name){
     // are not reproduced by selecting their underlying blend family.
     if(eq(name,"Shader Forge/main_alpha") || eq(name,"Shader Forge/main_item_studio_alpha") ||
        eq(name,"xukmi/MainAlphaPlus") || eq(name,"xukmi/MainAlphaPlusTess") ||
+       item_alpha_shader(name) ||
        eq(name,"xukmi/MainItemStudioAlphaPlus") || eq(name,"Koikano/main_clothes_alpha") ||
        eq(name,"KKUTSalpha") || eq(name,"Rinfu/StockingShader"))return SHADER_ALPHA;
     if(eq(name,"Shader Forge/main_item_emission") || eq(name,"Shader Forge/main_opaque") || eq(name,"Shader Forge/main_opaque2") ||
@@ -119,10 +122,10 @@ ShaderKind shader_kind(Bytes name){
     if(eq(name,"Koikano/hair_main_sun") || eq(name,"Koikano/hair_main_sun_front") ||
        eq(name,"Shader Forge/main_hair_front") || eq(name,"Shader Forge/main_hair") ||
        eq(name,"xukmi/HairFrontPlus") || eq(name,"xukmi/HairFrontPlusReflect") ||
-       eq(name,"xukmi/HairPlus"))return SHADER_HAIR;
+       eq(name,"xukmi/HairPlus") || eq(name,"KKUTShair"))return SHADER_HAIR;
     if(eq(name,"Koikano/main_eyew") || eq(name,"xukmi/EyeWPlus"))return SHADER_BASE;
     if(eq(name,"Shader Forge/main_item") || eq(name,"Shader Forge/main_item_studio") ||
-       eq(name,"Shader Forge/main_item_emission") || eq(name,"xukmi/MainItemPlus") ||
+       eq(name,"xukmi/MainItemPlus") ||
        eq(name,"xukmi/MainItemPlusTess") || eq(name,"Koikano/main_clothes_item") ||
        eq(name,"KKUTSitem") || eq(name,"KKUTSclothes") || eq(name,"KKUTS"))return SHADER_BASE;
     return SHADER_OTHER;
@@ -239,7 +242,7 @@ static bool property(Surface *s,Bytes key,Value value){
     else return false;
     return true;
 }
-// A card and a trial outfit can have unrelated images with identical TexIDs.
+// Texture IDs are local to their image dictionaries.
 // The immutable encoded ranges live through assembly. Keep their identities
 // only for equality tests, never dereference them after assembly.
 void release_map(Actor *a,Image *map){
@@ -289,31 +292,44 @@ static bool install_layer(Actor *a,Image *dst,Bytes data,bool mask,bool use_rese
 bool install_map(Actor *a,Image *dst,Bytes data,bool mask){
     return install_layer(a,dst,data,mask,false);
 }
+bool renderer_visible(const Editor *e,Actor *a,const char *name,int type,int slot,bool shadow_only){
+    // A shadow caster can share the entire silhouette of a visible mesh.
+    // Casting off (0) still draws the mesh. ShadowsOnly (3) never does.
+    bool enabled=true;
+    Value list=e->renderers;
+    for(int i=0;list.raw.n && i<4096;i++){
+        Value row=unpack(&list.raw);
+        if(!matches(row,type,slot,a->slot) || !eq(member(row,"RendererName").raw,name))continue;
+        int prop=integer(member(row,"Property"),-1);
+        Value saved=member(row,"Value");
+        int mode=integer(saved,-1);
+        if(saved.kind==TEXT && saved.raw.n==1)mode=saved.raw.p[0]-'0';
+        if(prop==0 && (mode==0 || mode==1))enabled=mode!=0;
+        else if(prop==1 && mode>=0 && mode<=3)shadow_only=mode==3;
+        else continue;
+        a->edited++;
+    }
+    return enabled && !shadow_only;
+}
 bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,int slot){
     bool color_set=false;
     unsigned material_dyes=0;
     bool alpha_plus=false,cloth_alpha=s->shader==SHADER_ALPHA,painted_mask=false;
+    bool texture_item=false;
     s->render_queue=-1;
     if(type==2 && integer(member(map_index(e->hair,slot),"ColorMatch"),0)){
         for(int i=0;i<a->ns-1;i++)if(a->surfaces[i].kind==HAIR){
             memcpy(s->colors,a->surfaces[i].colors,sizeof(s->colors));color_set=true;break;
         }
     }
-    Value list=e->renderers;
-    for(int i=0;list.raw.n && i<4096;i++){
-        Value row=unpack(&list.raw);
-        if(matches(row,type,slot,e->standalone?-1:a->slot) && eq(member(row,"RendererName").raw,s->name) &&
-           integer(member(row,"Property"),-1)==0 && eq(member(row,"Value").raw,"0")){
-            a->edited++;return false;
-        }
-    }
+    Value list;
     if(s->kind==EYESHADE)s->shader=SHADER_ALPHA;
     if(s->kind==CLOTH || s->kind==ACCESSORY || s->kind==HAIR || s->kind==FACE_DETAIL ||
        s->kind==FACE_SKIN || s->kind==IRIS || s->kind==WHITE || face_line(s->kind)){
         list=e->shaders;
         for(int i=0;list.raw.n && i<4096;i++){
             Value row=unpack(&list.raw);
-            if(!matches(row,type,slot,e->standalone?-1:a->slot) || !same(member(row,"MaterialName").raw,material))continue;
+            if(!matches(row,type,slot,a->slot) || !same(member(row,"MaterialName").raw,material))continue;
             int queue=integer(member(row,"RenderQueue"),-1);
             if(queue>=0 && queue<=5000)s->render_queue=queue;
             if(s->kind==IRIS || s->kind==WHITE)continue;
@@ -325,6 +341,8 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
                 if(s->kind==CLOTH || s->kind==ACCESSORY || s->kind==HAIR)
                     s->studio_alpha=eq(name.raw,"Shader Forge/main_item_studio_alpha");
                 if(s->kind==CLOTH || s->kind==ACCESSORY){
+                    s->skin_panel=eq(name.raw,"Shader Forge/main_skin");
+                    if(s->skin_panel)shader=SHADER_BASE;
                     s->displacement.enabled=eq(name.raw,"xukmi/MainItemPlusTess") ||
                         eq(name.raw,"xukmi/MainAlphaPlusTess") || eq(name.raw,"xukmi/MainOpaquePlusTess");
                     s->displacement.maximum=4;
@@ -333,7 +351,11 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
                     s->displacement.uv=(V4){1,1,0,0};
                     s->dual_ramp=eq(name.raw,"Shader Forge/main_opaque");
                     s->item_emission=eq(name.raw,"Shader Forge/main_item_emission");
+                    texture_item=eq(name.raw,"Shader Forge/main_texture");
                     s->cap.uts=eq(name.raw,"KKUTSalpha");
+                    // Two opposed item planes may carry different artwork. Draw
+                    // only their authored front, including fully opaque texels.
+                    s->cap.cull=item_alpha_shader(name.raw)?2:0;
                     alpha_plus=eq(name.raw,"xukmi/MainAlphaPlus") || eq(name.raw,"xukmi/MainAlphaPlusTess");
                     cloth_alpha=eq(name.raw,"Shader Forge/main_alpha") || eq(name.raw,"Koikano/main_clothes_alpha");
                     s->knit.enabled=eq(name.raw,"Rinfu/StockingShader");
@@ -386,7 +408,7 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
     list=e->colors;
     for(int i=0;list.raw.n && i<4096;i++){
         Value row=unpack(&list.raw);
-        if(!matches(row,type,slot,e->standalone?-1:a->slot) || !same(member(row,"MaterialName").raw,material))continue;
+        if(!matches(row,type,slot,a->slot) || !same(member(row,"MaterialName").raw,material))continue;
         Bytes key=member(row,"Property").raw;
         if(s->kind==IRIS && (eq(key,"overcolor1") || eq(key,"overcolor2"))){
             int layer=eq(key,"overcolor2");
@@ -430,13 +452,13 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
     list=e->floats;
     for(int i=0;list.raw.n && i<4096;i++){
         Value row=unpack(&list.raw);
-        if(!matches(row,type,slot,e->standalone?-1:a->slot) || !same(member(row,"MaterialName").raw,material))continue;
+        if(!matches(row,type,slot,a->slot) || !same(member(row,"MaterialName").raw,material))continue;
         if(property(s,member(row,"Property").raw,member(row,"Value"))){a->float_edits++;a->edited++;}
     }
     list=e->textures;
     for(int i=0;list.raw.n && i<4096;i++){
         Value row=unpack(&list.raw);
-        if(!matches(row,type,slot,e->standalone?-1:a->slot) || !same(member(row,"MaterialName").raw,material))continue;
+        if(!matches(row,type,slot,a->slot) || !same(member(row,"MaterialName").raw,material))continue;
         Bytes key=member(row,"Property").raw;
         int id=integer(member(row,"TexID"),-1);
         // On the iris these are independent highlight layers. The same
@@ -507,6 +529,19 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
             if(map==&s->mask)painted_mask=true;
         }
     }
+    // On flat decals, filtering can reduce a thin stroke below the cutout
+    // threshold. Keep fractional coverage when the replacement contains
+    // both a clear background and artwork. Opaque props can store other
+    // data in alpha, so restrict this fallback to these decal materials.
+    if(s->kind==ACCESSORY && (texture_item || (s->item_emission && s->shader==SHADER_OPAQUE)) &&
+       s->mesh.ni==6 && s->edited && s->tex.format==4 && s->tex.pixels){
+        bool empty=false,paint=false;
+        for(size_t i=3;i<s->tex.size;i+=4){
+            if(s->tex.pixels[i])paint=true;
+            else empty=true;
+            if(empty && paint){s->shader=SHADER_ALPHA;break;}
+        }
+    }
     // A prefab can already use this lighting model with no ShaderName
     // override. Require both maps from its own editor record in that case.
     if(s->shader==SHADER_BASE && !s->item_emission && (s->kind==CLOTH || s->kind==ACCESSORY) &&
@@ -536,7 +571,12 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
     if(s->edited && !color_set && (!s->mask.pixels || s->shader==SHADER_IBL_ALPHA) &&
        (s->kind==CLOTH || s->kind==ACCESSORY))
         s->colors[0]=ONE;
-    return true;
+    // The body supplies the base color of replacement skin. An explicit
+    // material tint or a painted main texture takes priority.
+    if(s->skin_panel && !color_set)s->colors[0]=s->edited?ONE:a->skin;
+    // A duplicate pass needs its own artwork and a supported shader to
+    // avoid obscuring the original with an unmodified material clone.
+    return !s->copy || (s->edited && s->shader!=SHADER_OTHER);
 }
 
 // PlusTess displaces the surface along the authored normal. Sample
@@ -822,9 +862,10 @@ void apply_overlays(Actor *a,Value plugins){
     if(!lookup.kind)return;
     for(int i=0;i<a->ns;i++){
         Surface *s=a->surfaces+i;
-        if(s->kind==BODY || s->kind==FACE){
-            layer(a,s,store,lookup,s->kind==BODY?3:4,false);
-            layer(a,s,store,lookup,s->kind==BODY?1:2,true);
+        if(s->kind==BODY || s->kind==FACE || s->skin_panel){
+            bool face=s->kind==FACE;
+            layer(a,s,store,lookup,face?4:3,false);
+            layer(a,s,store,lookup,face?2:1,true);
         }else if(s->kind==IRIS){
             bool right=strstr(s->name,"_R")!=NULL;
             layer(a,s,store,lookup,right?9:7,false);
@@ -839,16 +880,14 @@ void apply_overlays(Actor *a,Value plugins){
 
 // Pushup v0 stores the unclothed values separately from the current
 // sliders. Treat a coordinate as a layer over that base, never as an
-// edit to the card. Entries can be indexed maps or standalone records.
+// edit to the card.
 static Value fit_fields(Value plugins){
     Value v=member(plugins,"com.deathweasel.bepinex.pushup");
     return integer(item(v,0),-1)==0?item(v,1):(Value){0};
 }
 static Value fit_layer(Value fields,bool top,int slot){
-    const char *key=slot<0?(top?"PushupCoordinate_TopData":"PushupCoordinate_BraData"):
-                          (top?"Pushup_TopData":"Pushup_BraData");
-    Value layer=embedded(member(fields,key));
-    if(slot>=0)layer=map_index(layer,slot);
+    const char *key=top?"Pushup_TopData":"Pushup_BraData";
+    Value layer=map_index(embedded(member(fields,key)),slot);
     return integer(member(layer,"EnablePushup"),0)?layer:(Value){0};
 }
 static float fit_value(Value fields,const char *key,float original){
@@ -858,15 +897,13 @@ static float fit_value(Value fields,const char *key,float original){
 static float stronger(Value top,Value bra,const char *key){
     return clampf(fmaxf(fit_value(top,key,0),fit_value(bra,key,0)),0,1);
 }
-BodyFit outfit_fit(Value sliders,Value plugins,Value *coordinate,int slot,unsigned worn){
+BodyFit outfit_fit(Value sliders,Value plugins,int slot,unsigned worn){
     static const char *fields[]={"Size","VerticalPosition","HorizontalAngle","HorizontalPosition",
         "VerticalAngle","Depth","Roundness","AreolaDepth","NippleWidth","NippleDepth"};
     BodyFit fit={0};
     Value card=fit_fields(plugins),base=embedded(member(card,"Pushup_BodyData"));
-    Value active=coordinate?fit_fields(*coordinate):card;
-    if(coordinate)slot=-1;
-    Value top=(worn&1)?fit_layer(active,true,slot):(Value){0};
-    Value bra=(worn&4)?fit_layer(active,false,slot):(Value){0};
+    Value top=(worn&1)?fit_layer(card,true,slot):(Value){0};
+    Value bra=(worn&4)?fit_layer(card,false,slot):(Value){0};
     if(!base.kind && !top.kind && !bra.kind)return fit;
     Value advanced=integer(member(top,"UseAdvanced"),0)?top:
                    integer(member(bra,"UseAdvanced"),0)?bra:(Value){0};
@@ -905,12 +942,13 @@ void clothes_overlays(Actor *a,Value plugins,int outfit){
     int version=integer(item(plugin,0),-1);
     if(version!=1 && version!=2)return;
     Value store=embedded(member(item(plugin,1),"Overlays"));
-    Value row=map_index(store,outfit<0?0:outfit);
-    // Standalone coordinate cards may omit the outer coordinate map.
-    if(outfit<0 && !row.kind)row=store;
+    Value row=map_index(store,outfit);
     if(row.kind!=MAP)return;
     for(int i=0;i<a->ns;i++){
         Surface *s=a->surfaces+i;
+        // These panels replace the underlying skin cut out by BodyMask.
+        // Reapplying a garment print or mask here would cover them twice.
+        if(s->skin_panel)continue;
         // A saved body mask can leave holes when the outer layer failed.
         // Only the top drives body coverage. Half wear switches the
         // active channels in the shader, including for a saved KCOX mask.

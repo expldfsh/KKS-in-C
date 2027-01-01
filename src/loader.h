@@ -3,9 +3,9 @@
 #include <SDL3/SDL.h>
 
 // A request owns its path strings. A negative slot means "use the saved
-// outfit". An optional outfit path replaces clothes for this load only.
+// outfit".
 typedef struct {
-    char *root,*card,*outfit;
+    char *root,*card;
     int slot,serial;
     Wear wear;
 } Request;
@@ -32,8 +32,8 @@ void prepare_index(Loader *l,const char *root);
 void finish_index(Loader *l,bool cancel);
 bool valid_root(const char *root);
 void candidate_free(Candidate *c);
-bool request_wear(Loader *l,const char *root,const char *path,int slot,const char *outfit,Wear wear);
-bool request(Loader *l,const char *root,const char *path,int slot,const char *outfit);
+bool request_wear(Loader *l,const char *root,const char *path,int slot,Wear wear);
+bool request(Loader *l,const char *root,const char *path,int slot);
 Candidate *poll_result(Loader *l);
 void loader_cancel(Loader *l,bool wait);
 bool busy(Loader *l);

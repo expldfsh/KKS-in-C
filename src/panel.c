@@ -51,7 +51,7 @@ static void tiles(HDC dc,const Gallery *g,bool en){
     const char *name=strrchr(g->dir,'\\');
     if(name)MultiByteToWideChar(CP_UTF8,0,name+1,-1,folder,320);
     bool nested=strlen(g->dir)>g->root_length;
-    swprintf(title,512,L"%ls  /  %ls",g->outfit?(en?L"Outfits":L"服装库"):(en?L"Characters":L"角色库"),
+    swprintf(title,512,L"%ls  /  %ls",en?L"Characters":L"角色库",
              nested?folder:g->defaults?(en?L"Default":L"默认"):(en?L"User":L"用户"));
     if(nested)control(dc,38,22,160,en?L"Up":L"上一级");
     caption(dc,205,710,28,32,600,ink,title);
@@ -84,7 +84,7 @@ static void tiles(HDC dc,const Gallery *g,bool en){
         source_close(&s);
         size_t n=wcslen(file);
         if(n>4)file[n-4]=0;
-        caption(dc,x+8,234,y+229,22,500,type==(g->outfit?CLOTHES:CHARACTER)?ink:RGB(169,77,39),file);
+        caption(dc,x+8,234,y+229,22,500,type==CHARACTER?ink:RGB(169,77,39),file);
     }
     control(dc,38,723,182,g->defaults?(en?L"User":L"用户目录"):(en?L"Default":L"默认目录"));
     control(dc,238,723,140,en?L"Refresh":L"刷新");

@@ -42,18 +42,38 @@ static void component_edits(void){
     assert(a.ignored==1 && !bones[0].spring.authored);
 }
 static void hair_slots(void){
-    // Card data is indexed by outfit, standalone data directly by slot.
+    // Hair length belongs to an accessory in a specific saved outfit.
     const uint8_t packed[]="\x81\xd9\x2f" "com.deathweasel.bepinex.hairaccessorycustomizer"
-        "\x92\x00\x82\xaf" "HairAccessories" "\xc4\x11\x81\x03\x81\x05\x81\xaa" "HairLength" "\x01"
-        "\xb9" "CoordinateHairAccessories" "\xc4\x0f\x81\x02\x81\xaa" "HairLength" "\x00";
+        "\x92\x00\x81\xaf" "HairAccessories" "\xc4\x11\x81\x03\x81\x05\x81\xaa" "HairLength" "\x01";
     Bytes data={packed,sizeof(packed)-1};
     Value plugins=unpack(&data);
     assert(plugins.kind==MAP && !data.n);
     assert(!editor_read(plugins,0).hair.kind);
-    Editor card=editor_read(plugins,3),trial=editor_read(plugins,-1);
+    Editor card=editor_read(plugins,3);
     assert(integer(member(map_index(card.hair,5),"HairLength"),-1)==1);
-    assert(integer(member(map_index(trial.hair,2),"HairLength"),-1)==0);
-    assert(!map_index(card.hair,2).kind && !map_index(trial.hair,5).kind);
+    assert(!map_index(card.hair,2).kind);
+}
+static void renderer_visibility(void){
+    // Property 1 controls shadow casting separately from renderer enablement.
+    #define RENDER_EDIT(prop,value) "\x91\x86\xaa" "ObjectType" "\x02\xa4" "Slot" "\x00\xaf" \
+        "CoordinateIndex" "\x04\xac" "RendererName" "\xa5" "proxy" "\xa8" "Property" prop "\xa5" "Value" value
+    const uint8_t shadow[]=RENDER_EDIT("\x01","\xa1" "3");
+    const uint8_t off[]=RENDER_EDIT("\x01","\x00");
+    const uint8_t hide[]=RENDER_EDIT("\x00","\xa1" "0");
+    #undef RENDER_EDIT
+    Actor a={.slot=4};
+    Editor e={0};
+    Bytes b={shadow,sizeof(shadow)-1};
+    e.renderers=unpack(&b);
+    assert(!b.n && renderer_visible(&e,&a,"proxy",2,1,false));
+    assert(!renderer_visible(&e,&a,"proxy",2,0,false));
+    assert(!renderer_visible(&(Editor){0},&a,"proxy",2,0,true));
+    b=(Bytes){off,sizeof(off)-1};
+    e.renderers=unpack(&b);
+    assert(renderer_visible(&e,&a,"proxy",2,0,true));
+    b=(Bytes){hide,sizeof(hide)-1};
+    e.renderers=unpack(&b);
+    assert(!renderer_visible(&e,&a,"proxy",2,0,false));
 }
 static void copy_rules(void){
     // Repeated records appear after merging a coordinate. Drawing the
@@ -87,6 +107,37 @@ static void copy_rules(void){
     Bytes shader_data={shader,sizeof(shader)-1};
     e.shaders=unpack(&shader_data);
     assert(editor_apply(&e,&a,&liner,source,4,0) && blended(&liner) && liner.opacity==0);
+    const uint8_t item_alpha[]="\x91\x85\xaa" "ObjectType" "\x02\xa4" "Slot" "\x00\xaf" "CoordinateIndex"
+        "\x00\xac" "MaterialName" "\xa1x\xaa" "ShaderName" "\xb7" "xukmi/MainItemAlphaPlus";
+    shader_data=(Bytes){item_alpha,sizeof(item_alpha)-1};
+    Editor item_editor={.shaders=unpack(&shader_data)};
+    Surface plane={.kind=ACCESSORY,.opacity=1};
+    assert(editor_apply(&item_editor,&(Actor){0},&plane,source,2,0));
+    assert(blended(&plane) && plane.cap.cull==2);
+    uint8_t pixels[]={0,0,0,0, 32,220,255,255};
+    Surface light={.kind=ACCESSORY,.opacity=1,.item_emission=true,.shader=SHADER_OPAQUE,
+        .edited=true,.mesh={.ni=6},.tex={2,1,4,sizeof(pixels),pixels}};
+    Editor plain={0};
+    assert(editor_apply(&plain,&a,&light,source,2,0) && blended(&light));
+    light.shader=SHADER_OPAQUE;light.mesh.ni=36;
+    assert(editor_apply(&plain,&a,&light,source,2,0) && !blended(&light));
+    light.mesh.ni=6;pixels[3]=255;
+    assert(editor_apply(&plain,&a,&light,source,2,0) && !blended(&light));
+    const uint8_t texture_item[]="\x91\x85\xaa" "ObjectType" "\x02\xa4" "Slot" "\x00\xaf" "CoordinateIndex"
+        "\x00\xac" "MaterialName" "\xa1x\xaa" "ShaderName" "\xb9" "Shader Forge/main_texture";
+    shader_data=(Bytes){texture_item,sizeof(texture_item)-1};
+    item_editor.shaders=unpack(&shader_data);
+    pixels[3]=0;pixels[7]=93;
+    Surface ring={.kind=ACCESSORY,.opacity=1,.edited=true,.mesh={.ni=6},.tex={2,1,4,sizeof(pixels),pixels}};
+    assert(editor_apply(&item_editor,&(Actor){0},&ring,source,2,0) && blended(&ring));
+    ring.mesh.ni=36;
+    assert(editor_apply(&item_editor,&(Actor){0},&ring,source,2,0) && !blended(&ring));
+    Actor wearer={.skin={.79f,.66f,.55f}};
+    Surface insert={.kind=CLOTH,.skin_panel=true,.opacity=1};
+    assert(editor_apply(&plain,&wearer,&insert,source,1,0));
+    assert(insert.kind==CLOTH && insert.colors[0].y==wearer.skin.y);
+    insert.edited=true;
+    assert(editor_apply(&plain,&wearer,&insert,source,1,0) && insert.colors[0].y==1);
     const uint8_t studio[]="\x91\x85\xaa" "ObjectType" "\x01\xa4" "Slot" "\x00\xaf" "CoordinateIndex"
         "\x04\xac" "MaterialName" "\xa1x\xaa" "ShaderName" "\xd9\x23" "Shader Forge/main_item_studio_alpha";
     shader_data=(Bytes){studio,sizeof(studio)-1};
@@ -121,8 +172,6 @@ static void copy_rules(void){
     assert(editor_apply(&e,&a,&iris,source,4,0) && !iris.glint_color[0].w);
     assert(iris.glint_color[1].w==1 && iris.glint_color[1].y==1);
     assert(editor_apply(&e,&a,&skin,source,4,0) && !skin.glint_color[1].w);
-    e.standalone=true;
-    assert(material_copies(&e,source,2,0,1,names,1)==1 && eq(names[0],"y"));
 }
 static void garment_shape(void){
     const uint8_t values[]={0x9e,0,0,0,0,1,0,1,1,0,1,1,1,1,1};
@@ -133,14 +182,13 @@ static void garment_shape(void){
         "\xae" "Pushup_BraData" "\x81\x04\x83\xac" "EnablePushup" "\x01\xab" "UseAdvanced" "\x01\xa4" "Size" "\x02";
     data=(Bytes){ext,sizeof(ext)-1};
     Value plugin=unpack(&data);
-    assert(!outfit_fit(sliders,plugin,NULL,4,0).active);
-    assert(!outfit_fit(sliders,plugin,NULL,3,1).active);
-    BodyFit fit=outfit_fit(sliders,plugin,NULL,4,1);
+    assert(!outfit_fit(sliders,plugin,4,0).active);
+    assert(!outfit_fit(sliders,plugin,3,1).active);
+    BodyFit fit=outfit_fit(sliders,plugin,4,1);
     assert(fit.active && fit.value[0]==1.1f && fit.value[1]==1 && fit.value[5]==0);
     assert(!fit.value[7] && !fit.value[9] && fit.value[8]==1);
-    fit=outfit_fit(sliders,plugin,NULL,4,5);
+    fit=outfit_fit(sliders,plugin,4,5);
     assert(fit.active && fit.value[0]==2 && fit.value[1]==0);
-    assert(!outfit_fit(sliders,plugin,&(Value){0},4,1).active);
     assert(item(sliders,4).number==1);
 }
 static void light_profile(void){
@@ -257,6 +305,8 @@ static void fabric_controls(void){
     data=(Bytes){knit,sizeof(knit)-1};
     e.shaders=unpack(&data);
     Surface pattern={.kind=CLOTH,.opacity=1,.copy=true};
+    assert(!editor_apply(&e,&a,&pattern,name,1,5));
+    pattern.edited=true;
     assert(editor_apply(&e,&a,&pattern,name,1,5) && blended(&pattern));
     assert(pattern.render_queue==2800 && plain.render_queue==-1);
     Surface fitted={.kind=CLOTH,.hosiery=true,.render_queue=-1};
@@ -530,7 +580,7 @@ int main(int argc, char **argv) {
     if(argc==6 && !strcmp(argv[1],"objects"))return inspect_objects(argv[2],atoi(argv[3]),atoi(argv[4]),atoi(argv[5]));
     if(argc==4 && !strcmp(argv[1],"resolve"))return resolve(argv[2],argv[3]);
     if(argc==4 && !strcmp(argv[1],"tree"))return tree(argv[2],argv[3]);
-    if((argc==5 || argc==6) && !strcmp(argv[1],"actor"))return actor_test(argv[2],argv[3],atoi(argv[4]),argc==6?argv[5]:NULL);
+    if(argc>1 && !strcmp(argv[1],"actor"))return argc==5?actor_test(argv[2],argv[3],atoi(argv[4])):2;
     if(argc==5 && !strcmp(argv[1],"pose"))return pose_test(argv[2],argv[3],argv[4]);
     if(argc==5 && !strcmp(argv[1],"session"))return load_test(argv[2],argv[3],atoi(argv[4]));
     if(argc==3 && !strcmp(argv[1],"audit"))return audit(argv[2]);
@@ -840,14 +890,21 @@ int main(int argc, char **argv) {
     Vertex vertex={.pos={1,0,0},.weights={0.25f,0.75f},.joints={0,1}};
     Mat skin[2]={identity(),transform((TRS){ZERO,axis(v(0,0,1),PI/2),ONE})};
     assert(len(sub(deform(&vertex,skin),v(.25f,.75f,0)))<1e-5f);
-    data_test();displacement_test();shared_maps();copy_rules();garment_shape();light_profile();fabric_controls();long_editor_list();hair_slots();component_edits();
+    data_test();displacement_test();shared_maps();renderer_visibility();copy_rules();garment_shape();light_profile();fabric_controls();long_editor_list();hair_slots();component_edits();
     V3 anchor=v(.2f,.3f,0),crossing=v(.02f,.3f,0);
     V3 safe=limit_swing(anchor,crossing,ZERO,v(0,1,0),.08f);
     assert(fabsf(safe.x-.08f)<1e-5f && safe.y==anchor.y);
     assert(len(sub(limit_swing(crossing,crossing,ZERO,v(0,1,0),.08f),crossing))<1e-6f);
     assert(shader_kind((Bytes){(const uint8_t*)"Koikano/hair_main_sun_front",27})==SHADER_HAIR);
     assert(shader_kind((Bytes){(const uint8_t*)"xukmi/HairFrontPlus",19})==SHADER_HAIR);
+    assert(shader_kind((Bytes){(const uint8_t*)"KKUTShair",9})==SHADER_HAIR);
     assert(shader_kind((Bytes){(const uint8_t*)"KKUTSalpha",10})==SHADER_ALPHA);
+    const char *alpha_items[]={"xukmi/MainItemAlphaPlus","xukmi/MainItemAlphaPlusTess"};
+    for(int i=0;i<SDL_arraysize(alpha_items);i++){
+        Bytes name={(const uint8_t*)alpha_items[i],strlen(alpha_items[i])};
+        Surface decal={.kind=ACCESSORY,.opacity=1,.shader=shader_kind(name)};
+        assert(decal.shader==SHADER_ALPHA && blended(&decal));
+    }
     assert(shader_kind((Bytes){(const uint8_t*)"xukmi/MainOpaquePlus",20})==SHADER_OPAQUE);
     const char *ibl="IBL_Shader_alpha";
     Surface sheer={.opacity=1,.shader=shader_kind((Bytes){(const uint8_t*)ibl,strlen(ibl)})};

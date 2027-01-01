@@ -2,7 +2,7 @@
 #include <miniz.h>
 
 const char *card_error(CardType t) {
-    static const char *msg[]={"角色卡","服装卡","图片不含附加数据，请使用原始角色卡 PNG",
+    static const char *msg[]={"角色卡","仅支持角色卡，不支持独立服装卡","图片不含附加数据，请使用原始角色卡 PNG",
         "此旧版 KK 卡的块版本或结构暂不支持","未知类型或版本","卡片结构损坏","无法读取文件"};
     return msg[t];
 }
@@ -97,23 +97,6 @@ CardType card_read(Card *c, Bytes src) {
     *c=(Card){0};
     Bytes b;
     CardType kind=header(src,&c->png,&b);
-    if(kind==CLOTHES){
-        net_string(&b);
-        Bytes body=sized(&b);
-        c->slots=calloc(1,sizeof(Outfit));
-        if(!c->slots || !outfit(c->slots,body))return DAMAGED;
-        if(b.n && eq(net_string(&b),"KKEx")){
-            if(u32(&b)!=3)return UNKNOWN;
-            Bytes extension=sized(&b);
-            c->plugins=unpack(&extension);
-            if(c->plugins.kind!=MAP || !extension.p || extension.n)return DAMAGED;
-            Value resolver=member(c->plugins,"com.bepis.sideloader.universalautoresolver");
-            c->resolver=member(item(resolver,1),"info");
-            c->slots->plugins=c->plugins;c->slots->resolver=c->resolver;
-        }
-        c->count=1;
-        return CLOTHES;
-    }
     c->legacy=kind==LEGACY;
     if(!c->legacy && kind!=CHARACTER)return kind;
     sized(&b);

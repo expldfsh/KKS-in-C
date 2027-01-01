@@ -191,13 +191,18 @@ typedef struct {
     ModIndex index;
     Mounted *mount;
     const char *part_guid;
-    Redirects redirects,trial;
+    Redirects redirects;
     int accessory,clothing,hair,filtered;
-    Editor editor,trial_editor;
-    bool override;
+    Editor editor;
     SDL_AtomicInt *serial;
     int expected;
 } Build;
+static int editor_type(int kind){
+    return kind==ACCESSORY?2:kind==CLOTH?1:kind==HAIR?3:4;
+}
+static int editor_slot(const Build *ctx,int type){
+    return type==2?ctx->accessory:type==1?ctx->clothing:type==3?ctx->hair:0;
+}
 static bool cancelled(Build *ctx){
     return ctx->serial && SDL_GetAtomicInt(ctx->serial)!=ctx->expected;
 }
@@ -437,6 +442,9 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int renderer,int kind,in
             Object *shader=linked_object(ctx->mount,owner,field(source,"m_Shader"),&file);
             if(shader && shader->type->id==48){
                 Bytes name=string(field(field(fields(file,shader),"m_ParsedForm"),"m_Name"));
+                // Some garments supply their own exposed skin mesh. Its
+                // ownership stays with the garment through layer changes.
+                s->skin_panel=eq(name,"Shader Forge/main_skin");
                 s->studio_alpha=eq(name,"Shader Forge/main_item_studio_alpha");
                 if(eq(name,"Shader Forge/main_alpha") || eq(name,"Koikano/main_clothes_alpha") ||
                    s->studio_alpha)s->shader=SHADER_ALPHA;
@@ -487,9 +495,7 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int renderer,int kind,in
     Bytes material_name=s->copy?copy:object_name(owner,mat);
     // The base body material is assigned at runtime in the game.
     if(style==BODY && !material_name.n)material_name=(Bytes){(const uint8_t*)"cf_m_body",9};
-    int type=kind==ACCESSORY?2:kind==CLOTH?1:kind==HAIR?3:4;
-    int slot=type==2?ctx->accessory:type==1?ctx->clothing:type==3?ctx->hair:0;
-    Editor *active_editor=ctx->override && type<=2?&ctx->trial_editor:&ctx->editor;
+    int type=editor_type(kind),slot=editor_slot(ctx,type);
     // Hair meshes can be mounted in accessory slots without any explicit
     // shader edit. Keep the accessory slot, tint and visibility semantics.
     if(style==ACCESSORY && !strncmp(j->name,"cf_hair_",8) && s->mask.pixels)
@@ -510,7 +516,7 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int renderer,int kind,in
         }
     }
     if(mat && (style==HAIR || s->shader==SHADER_HAIR))hair_defaults(s,owner,mat);
-    bool show=editor_apply(active_editor,a,s,material_name,type,slot);
+    bool show=editor_apply(&ctx->editor,a,s,material_name,type,slot);
     if(mat && s->render_queue<0){
         Field queue=field(fields(owner,mat),"m_CustomRenderQueue");
         if(queue.node){
@@ -536,10 +542,6 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int renderer,int kind,in
             s->shader=SHADER_ALPHA;s->fabric_decal=true;
         }
     }
-    // Additional draws require independent artwork. A plain material
-    // clone, an unsupported effect or a failed texture must not obscure
-    // the original surface.
-    if(s->copy && (!s->edited || s->shader==SHADER_OTHER))show=false;
     s->lens=kind==ACCESSORY && SDL_strcasestr(j->name,"glasses_lends");
     bool decal=kind==ACCESSORY && !s->edited && !s->lens &&
         !s->tex.pixels && (m.ni<=12 || !SDL_strcasecmp(s->name,"O_nosetama")) && !white_diffuse(ctx,owner,mat);
@@ -553,7 +555,7 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int renderer,int kind,in
     a->nv+=m.nv;a->ni+=m.ni;
     if(!s->copy && (type<=3 || face_line(style)) && material_name.n){
         Bytes names[8];
-        int count=material_copies(active_editor,material_name,type,slot,a->slot,names,SDL_arraysize(names));
+        int count=material_copies(&ctx->editor,material_name,type,slot,a->slot,names,SDL_arraysize(names));
         for(int i=0;i<count && a->ns<512;i++){
             Mesh extra={0};
             // m owns separate allocations and stays valid across surface
@@ -707,17 +709,16 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
     }
     bool garment=wearable || kind==CLOTH;
     Value hair=kind==ACCESSORY?
-        map_index(ctx->override?ctx->trial_editor.hair:ctx->editor.hair,ctx->accessory):(Value){0};
+        map_index(ctx->editor.hair,ctx->accessory):(Value){0};
     int chain=hair.kind?HAIR:kind;
     if(!map || !join(a,&p,parent,kind==BODY || garment,map,chain))goto done;
     if(kind<0){a->base=a->nb;read_colliders(a,&p,map);goto done;}
     if(kind==HAIR || kind==ACCESSORY || kind==CLOTH){
-        Editor *e=ctx->override && kind!=HAIR?&ctx->trial_editor:&ctx->editor;
         if(kind==HAIR)hair_length(a,&p,map,member(spec,"length"));
         // HairAccessoryCustomizer writes the accessory slot's saved length
         // to the same component as the native hair slider.
         else if(hair.kind==MAP)hair_length(a,&p,map,member(hair,"HairLength"));
-        read_dynamics(a,&p,map,e->dynamics,e->standalone?-1:a->slot,kind==ACCESSORY?ctx->accessory:-1);
+        read_dynamics(a,&p,map,ctx->editor.dynamics,a->slot,kind==ACCESSORY?ctx->accessory:-1);
         if(kind!=CLOTH && integer(member(spec,"noShake"),0)){
             for(int i=0;i<p.count;i++)if(map[i]>=a->base)a->bones[map[i]].dynamic=false;
         }
@@ -747,16 +748,22 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
     if(kind==ACCESSORY && !wearable && !legwear)place_accessory(a,&p,map,item(member(spec,"addMove"),2),part && part->hide_hair);
     if(kind==HAIR)place_part(a->bones+map[0],vector(member(spec,"pos"),ZERO),
         vector(member(spec,"rot"),ZERO),vector(member(spec,"scl"),ONE));
-    int selected=1;
-    if(garment || legwear){
-        for(int i=0;i<p.count;i++){
-            Joint *j=p.j+i;
-            if(j->renderer && j->enabled && j->active && branch_at(&p,i)==2){
-                unsigned bit=1u<<layer;
-                a->has_half|=bit;
-                if(a->wear.half&bit)selected=2;
-                break;
-            }
+    // Resolve visibility once per renderer, before choosing a wear state.
+    // A hidden B group does not provide a usable half-dressed variant.
+    int selected=1,type=editor_type(kind),slot=editor_slot(ctx,type);
+    for(int i=0;i<p.count;i++){
+        Joint *j=p.j+i;
+        if(!j->renderer || !j->enabled || !j->active)continue;
+        bool shadow=number(field(fields(u,j->renderer),"m_CastShadows"))==3;
+        if(!renderer_visible(&ctx->editor,a,j->name,type,slot,shadow)){
+            j->enabled=false;
+            ctx->filtered++;
+            continue;
+        }
+        if((garment || legwear) && branch_at(&p,i)==2){
+            unsigned bit=1u<<layer;
+            a->has_half|=bit;
+            if(a->wear.half&bit)selected=2;
         }
     }
     for(int i=0;i<p.count && a->ns<512;i++){
@@ -851,10 +858,7 @@ done:
 }
 static bool piece(Build *ctx,int cat,int id,int style,int parent,Value spec) {
     if(cancelled(ctx))return false;
-    // A fitting replaces only clothing and accessories. Preserve the original
-    // character's resolver for the head and hair, even if numeric IDs collide.
-    bool trial=ctx->override && (style==CLOTH || style==ACCESSORY);
-    const Reference *ref=redirect(trial?&ctx->trial:&ctx->redirects,cat,id,trial?-1:ctx->a->slot,ctx->accessory);
+    const Reference *ref=redirect(&ctx->redirects,cat,id,ctx->a->slot,ctx->accessory);
     int previous_missing=ctx->a->missing,filtered=ctx->filtered;
     if(ref){
         Mounted m;
@@ -929,11 +933,11 @@ static bool body_and_rig(Build *ctx,Bytes *script){
     if(studio)unity_close(&u);
     return ok && parent>=0;
 }
-static bool build_actor(Build *job,Outfit *override){
+static bool build_actor(Build *job){
     Build ctx=*job;
     Actor *a=ctx.a;
     Card *card=ctx.card;
-    Outfit o=override?*override:card->slots[a->slot];
+    Outfit o=card->slots[a->slot];
     // ChaControl caps only the eye controller's OpenMax. Brows have
     // their own range, even when both are driven by the same blink.
     float eyes=opening(card->status,"eyesOpenMax",.92f);
@@ -971,7 +975,7 @@ static bool build_actor(Build *job,Outfit *override){
         unsigned bit=1u<<i;
         if(!(ALL_LAYERS&bit))continue;
         int id=piece_id(o.clothes,i),cat=clothes_category(i);
-        const Reference *replacement=redirect(override?&ctx.trial:&ctx.redirects,cat,id,override?-1:a->slot,-1);
+        const Reference *replacement=redirect(&ctx.redirects,cat,id,a->slot,-1);
         if(id>0 || replacement)a->configured|=bit;
         if(a->wear.off&bit)continue;
         unsigned outer=a->garments & ~a->partial;
@@ -1014,7 +1018,7 @@ static bool build_actor(Build *job,Outfit *override){
     // Resolve garment-dependent body adjustments after attachment. A requested
     // layer may have been absent, hidden or replaced by its half-dressed variant.
     Value sliders=member(card->body,"shapeValueBody");
-    BodyFit fit=outfit_fit(sliders,card->plugins,override?&override->plugins:NULL,a->slot,a->garments & ~a->partial);
+    BodyFit fit=outfit_fit(sliders,card->plugins,a->slot,a->garments & ~a->partial);
     shape_read(a,job->body_curve,ctx.root,sliders,false,fit);
     if(integer(member(card->body,"typeBone"),0)){
         Unity table;
@@ -1026,7 +1030,7 @@ static bool build_actor(Build *job,Outfit *override){
         }
         if(!applied)a->ignored++;
     }
-    if(a->garments)clothes_overlays(a,override?override->plugins:card->plugins,override?-1:a->slot);
+    if(a->garments)clothes_overlays(a,card->plugins,a->slot);
     apply_overlays(a,card->plugins);
     load_details(a);
     abmx(a,card->plugins);
@@ -1083,11 +1087,11 @@ static void studio_grade(const char *root,Image *out){
     }
     unity_close(&u);
 }
-bool assemble_job(Actor *a,const char *root,const Catalog *db,Card *card,int slot,Outfit *override,
+bool assemble_job(Actor *a,const char *root,const Catalog *db,Card *card,int slot,
                   Wear wear,SDL_AtomicInt *serial,int expected){
     *a=(Actor){.wear=wear,.slot=slot,.slots=card->count,.legacy=card->legacy,.failure=BAD_SLOT};
     if(slot<0 || slot>=card->count || integer(member(card->parameter,"sex"),-1)!=1)return false;
-    Build ctx={.root=root,.db=db,.card=card,.a=a,.accessory=-1,.override=override!=NULL,.serial=serial,.expected=expected};
+    Build ctx={.root=root,.db=db,.card=card,.a=a,.accessory=-1,.serial=serial,.expected=expected};
     // Bound decoded memory per actor. A pending outfit coexists with the
     // active model, upload staging buffers and the GPU copies.
     int ram=SDL_GetSystemRAM();
@@ -1096,23 +1100,19 @@ bool assemble_job(Actor *a,const char *root,const Catalog *db,Card *card,int slo
     void *selected=editor_select(&ctx.editor,slot);
     a->failure=BAD_RESOLVER;
     bool ok=redirects_read(&ctx.redirects,card->resolver);
-    if(ok && override){
-        ok=redirects_read(&ctx.trial,override->resolver);
-        ctx.trial_editor=editor_read(override->plugins,-1);
-    }
-    if(ok && (ctx.redirects.count || ctx.trial.count)){
+    if(ok && ctx.redirects.count){
         a->failure=BAD_INDEX;
         ok=mod_cached(&ctx.index,root,serial,expected);
     }
-    if(ok)ok=build_actor(&ctx,override);
+    if(ok)ok=build_actor(&ctx);
     free((void*)ctx.body_curve.p);
     if(ok){studio_grade(root,&a->grade);studio_ramp(root,db,a);}
     if(cancelled(&ctx)){a->failure=CANCELLED_JOB;ok=false;}
     else if(ok)a->failure=ASSEMBLED;
     free(selected);
-    free(ctx.trial.refs);free(ctx.redirects.refs);mod_free(&ctx.index);
+    free(ctx.redirects.refs);mod_free(&ctx.index);
     return ok;
 }
-bool assemble(Actor *a,const char *root,const Catalog *db,Card *card,int slot,Outfit *override){
-    return assemble_job(a,root,db,card,slot,override,(Wear){0},NULL,0);
+bool assemble(Actor *a,const char *root,const Catalog *db,Card *card,int slot){
+    return assemble_job(a,root,db,card,slot,(Wear){0},NULL,0);
 }

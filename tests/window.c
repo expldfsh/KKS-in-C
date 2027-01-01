@@ -9,7 +9,7 @@
 // Give each process its own settings and recent-selection sidecars.
 static char *test_settings;
 static void remove_test_settings(void){
-    const char *suffix[]={"",".language",".recent",".outfit"};
+    const char *suffix[]={"",".language",".recent"};
     for(int i=0;i<SDL_arraysize(suffix);i++){
         char *path=NULL;
         SDL_asprintf(&path,"%s%s",test_settings,suffix[i]);
@@ -370,28 +370,23 @@ int main(int argc,char **argv){
         return 0;
     }
     click_panel(&v,true,990,45);assert(!v.gallery.dir);
-    if(argc==5 && !strcmp(argv[3],"partial")){
-        push_file(argv[2]);wait_load(&v);
-        assert(v.active && !v.failed_card && v.active->actor.nv>0);
-        int slot=v.active->actor.slot;
-        unsigned original=v.active->actor.garments;
-        assert((original&3)!=3 && !(original&1) && !v.active->actor.body_masks);
+    if(argc==5 && !strcmp(argv[3],"reject")){
         push_file(argv[4]);wait_load(&v);
-        assert(v.active && v.active->source.outfit && (v.active->actor.garments&1));
-        click_ui(&v,SDL_BUTTON_RIGHT,20,20);menu_choose(&v,LOOKS);menu_choose(&v,UNDO);wait_load(&v);
-        assert(v.active && !v.active->source.outfit && v.active->actor.slot==slot);
-        assert(!v.failed_card && v.active->actor.garments==original);
-        puts("partial outfit -> try-on -> restore exact layers OK");
+        assert(!v.active && !v.waiting && !v.preview.n && strstr(v.message,"仅支持角色卡"));
+        push_file(argv[2]);wait_load(&v);
+        assert(v.active && !v.failed_card);
+        Candidate *saved=v.active;
+        int serial=SDL_GetAtomicInt(&v.loader.serial);
+        push_file(argv[4]);wait_load(&v);
+        assert(v.active==saved && !v.failed_card && SDL_GetAtomicInt(&v.loader.serial)==serial);
+        assert(strstr(v.message,"仅支持角色卡"));
+        shortcut.key.key=SDLK_F3;event(&v,&shortcut);
+        assert(!v.gallery.dir);
+        puts("Only character cards accepted, active actor unchanged");
         shutdown_viewer(&v);
         return 0;
     }
     SDL_free(v.settings);v.settings=NULL;SDL_free(v.root);v.root=NULL;
-    if(argc>5){
-        select_root(&v,argv[1],false);
-        push_file(argv[5]);wait_load(&v);
-        assert(!v.active && strstr(v.message,"先打开角色卡"));
-        SDL_free(v.root);v.root=NULL;
-    }
     Uint64 start=SDL_GetTicksNS();
     push_file(argv[2]);wait_load(&v);assert(v.waiting && v.preview.n);
     Uint64 preview=SDL_GetTicksNS();
@@ -418,10 +413,32 @@ int main(int argc,char **argv){
     }
     gesture_test(&v);menu_test(&v);
     benchmark(&v);
-    if(argc==4 && !strcmp(argv[3],"wear")){
-        int actions[]={WEAR_HALF,WEAR_OFF,WEAR_LAYER,WEAR_FULL,WEAR_LAYER+1,WEAR_FULL};
-        int original=v.active->actor.nv;
-        click_ui(&v,SDL_BUTTON_RIGHT,20,20);menu_choose(&v,LOOKS);menu_choose(&v,WEAR_PAGE);
+    if((argc==4 || argc==5) && !strcmp(argv[3],"wear")){
+        click_ui(&v,SDL_BUTTON_RIGHT,20,20);menu_choose(&v,LOOKS);
+        if(argc==5){
+            int slot=atoi(argv[4]);
+            assert(slot>=0 && slot<v.active->actor.slots);
+            menu_choose(&v,SLOT+slot);wait_load(&v);
+            assert(!v.failed_card && v.active->actor.slot==slot && v.menu.page==LOOKS);
+        }
+        // One-piece outfits may have no separate bottom. Exercise layers
+        // that actually loaded and still have controls with everything off.
+        const Actor *initial=&v.active->actor;
+        unsigned loaded=initial->configured & initial->garments;
+        int first=-1,second=-1;
+        for(int i=0;i<LAYER_COUNT;i++)if(loaded&(1u<<i)){
+            if(first<0)first=i;
+            else{second=i;break;}
+        }
+        if(second<0){
+            fputs("The clothing menu test needs two loaded layers.\n",stderr);
+            shutdown_viewer(&v);return 2;
+        }
+        unsigned one=1u<<first,two=1u<<second,half=initial->has_half;
+        unsigned remaining=ALL_LAYERS&~(one|two);
+        int actions[]={WEAR_HALF,WEAR_OFF,WEAR_LAYER+first,WEAR_FULL,WEAR_LAYER+second,WEAR_FULL};
+        int original=initial->nv;
+        menu_choose(&v,WEAR_PAGE);
         for(int i=0;i<6;i++){
             menu_choose(&v,actions[i]);
             Uint64 start=SDL_GetTicks();
@@ -429,28 +446,34 @@ int main(int argc,char **argv){
             assert(v.menu.page==WEAR_PAGE);
             Actor *model=&v.active->actor;
             assert(!v.failed_card && v.motion.current==DEFAULT_POSE);
-            if(!i)assert(model->partial&1);
+            if(!i){
+                assert(model->wear.half==ALL_LAYERS && !model->wear.off);
+                if(half&one)assert(model->partial&one);
+            }
             if(i==1)assert(!model->garments && !model->body_masks);
-            if(i==2)assert(model->garments==1);
-            if(i==4)assert(model->wear.off==2 && !(model->garments&2));
+            if(i==2)assert(model->garments==one && model->wear.off==(ALL_LAYERS&~one));
+            if(i==4){
+                if(half&two)assert(model->wear.half==two && (model->partial&two));
+                else assert(model->wear.off==two && !(model->garments&two));
+            }
             if(i==3 || i==5)assert(model->nv==original && !model->wear.off && !model->wear.half);
         }
         menu_choose(&v,WEAR_OFF);
-        menu_choose(&v,WEAR_LAYER);
-        menu_choose(&v,WEAR_LAYER+1);
-        assert(changing_wear(&v) && v.requested_wear.off==(ALL_LAYERS&~3u));
+        menu_choose(&v,WEAR_LAYER+first);
+        menu_choose(&v,WEAR_LAYER+second);
+        assert(changing_wear(&v) && v.requested_wear.off==remaining);
         wait_load(&v);
         assert(!changing_wear(&v) && v.menu.page==WEAR_PAGE);
-        assert(v.active->actor.wear.off==(ALL_LAYERS&~3u));
+        assert(v.active->actor.wear.off==remaining);
         menu_choose(&v,WEAR_FULL);wait_load(&v);
         assert(v.active->actor.nv==original);
         puts("clothing menu: half / off / individual / full / rapid edits OK");
         shutdown_viewer(&v);return 0;
     }
-    char *last=recent_selection(&v,false,NULL);
+    char *last=preference(&v,"recent",NULL);
     assert(last && !strcmp(last,argv[2]));SDL_free(last);
     SDL_Event key={.type=SDL_EVENT_KEY_DOWN};
-    open_gallery(&v,false,false);
+    open_gallery(&v,false);
     assert(v.gallery.folders && gallery_folder(&v.gallery,0));
     char *parent=SDL_strdup(v.gallery.dir);
     int cells=SDL_min(v.gallery.folders,PAGE_SIZE);
@@ -469,7 +492,7 @@ int main(int argc,char **argv){
     }
     printf("library folders=%d, direct entries and parent verified\n",v.gallery.folders);
     SDL_free(parent);
-    open_gallery(&v,false,true);
+    open_gallery(&v,true);
     assert(v.gallery.found>8 && v.render.panel && v.render.gallery);
     float distance=v.camera.distance;
     SDL_Event wheel={.type=SDL_EVENT_MOUSE_WHEEL};wheel.wheel.y=-1;event(&v,&wheel);
@@ -480,10 +503,7 @@ int main(int argc,char **argv){
     key.key.key=SDLK_F5;event(&v,&key);assert(!v.gallery.found);
     key.key.key=SDLK_ESCAPE;event(&v,&key);
     assert(!v.gallery.dir && !v.render.panel);
-    open_gallery(&v,true,true);
-    assert(v.gallery.found && v.gallery.outfit);
-    printf("library: wheel, search, refresh, outfits=%d\n",v.gallery.found);
-    close_gallery(&v);
+    puts("library: wheel, search, refresh OK");
     Actor *a=&v.active->actor;
     for(int i=0;i<a->ns;i++)if(a->surfaces[i].kind==ACCESSORY){
         int index=a->surfaces[i].accessory;
@@ -519,23 +539,6 @@ int main(int argc,char **argv){
     assert(v.active==saved && v.menu.page==LOOKS);
     back_page(&v);click_ui(&v,SDL_BUTTON_RIGHT,10,10);
     printf("drop -> slot %d -> failed drop retained OK\n",v.active->actor.slot);
-    if(argc>5){
-        int count=saved->actor.ns;
-        push_file(argv[5]);wait_load(&v);
-        assert(v.active && v.active->source.outfit && !strcmp(v.active->source.outfit,argv[5]));
-        assert(v.active->actor.slot==target && !strcmp(v.active->source.card,argv[2]));
-        last=recent_selection(&v,true,NULL);
-        assert(last && !strcmp(last,argv[5]));SDL_free(last);
-        printf("try-on surfaces=%d",v.active->actor.ns);
-        if(argc>6){
-            push_file(argv[6]);wait_load(&v);
-            assert(v.active && v.active->source.outfit && !v.failed_card);
-            assert(!strcmp(v.active->source.outfit,argv[6]) && v.active->actor.slot==target);
-        }
-        dress(&v,target);wait_load(&v);
-        assert(!v.failed_card && !v.active->source.outfit && v.active->actor.ns==count && v.active->actor.slot==target);
-        printf(" restored=%d OK\n",count);
-    }
     int cycles=argc>4?atoi(argv[4]):0;
     if(cycles<0){
         int slots=v.active->actor.slots,accepted=0,rejected=0;

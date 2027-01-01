@@ -6,7 +6,7 @@ static int pose_test(const char *root,const char *path,const char *name){
     Source src=source_open(path);
     Clip clip={0};
     bool ok=catalog_load(&db,root) && card_read(&c,src.bytes)==CHARACTER &&
-        assemble(&a,root,&db,&c,0,NULL) &&
+        assemble(&a,root,&db,&c,0) &&
         clip_load(&clip,&a,root,!strncmp(name,"Stand",5)?"custom/custompose.unity3d":"action/animator/00.unity3d",name);
     printf("clip=%d duration=%.3f loop=%d bindings=%d/%d streamed=%d dense=%d constants=%d\n",
         ok,clip.duration,clip.loop,clip.matched,clip.ntracks,clip.streamed,clip.dense,clip.constants);

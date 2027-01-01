@@ -20,7 +20,7 @@ In [actor.c](../src/actor.c), `piece` asks [resolve.c](../src/resolve.c) whether
 
 | Scope | Key | Lookup |
 | --- | --- | --- |
-| Card | Category, slot and property path | `redirect` distinguishes outfits and accessory slots. A temporary fitting uses the outfit card's clothing references and the character's own head and hair. |
+| Card | Category, slot and property path | `redirect` distinguishes outfits and accessory slots. |
 | Installation | Stock list or mod GUID and list row | [catalog.c](../src/catalog.c) supplies stock entries. `mount_part` locates the zipmod and reads its CSV for the bundle path and prefab name. A mod can refer to a stock bundle by exact path. |
 | Serialized file | File ID and path ID | `linked_object` resolves the file first. File ID zero means the current file. A nonzero ID indexes that file's external table. Look up the path ID in the resulting owner. |
 

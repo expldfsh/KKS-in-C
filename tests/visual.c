@@ -184,7 +184,7 @@ static int open_batch(const char *root,const char *dir,int limit,Render *r){
         total++;legacy+=old;
         Candidate *c=NULL;
         Uint64 start=SDL_GetTicks();
-        if(request(&loader,root,files.paths[i],-1,NULL)){
+        if(request(&loader,root,files.paths[i],-1)){
             while(!(c=poll_result(&loader)) && busy(&loader) && SDL_GetTicks()-start<180000)SDL_Delay(2);
         }
         if(!c){failed++;break;}
@@ -422,7 +422,7 @@ int main(int argc,char **argv){
         SDL_DestroySurface(blank);goto done;
     }
     if(!catalog_load(&db,argv[1]) || card_read(&card,src.bytes)!=CHARACTER ||
-       !assemble_job(&a,argv[1],&db,&card,atoi(argv[3]),NULL,
+       !assemble_job(&a,argv[1],&db,&card,atoi(argv[3]),
                      (Wear){.off=!strcmp(argv[4],"skin-layer")?ALL_LAYERS:0},NULL,0))goto done;
     Surface *probe=NULL;
     if(!strcmp(argv[4],"layers")){

@@ -97,7 +97,7 @@ static int batch(const char *root,const char *dir,int per_group,bool all,FramePr
             max_acc=SDL_max(max_acc,(int)card.slots[slot].accessories.count);
             stats->slots++;total++;
             if(trace){printf("assemble=%d/%d/%d\n",i,group,slot);fflush(stdout);}
-            bool ok=assemble(&a,root,&db,&card,slot,NULL);
+            bool ok=assemble(&a,root,&db,&card,slot);
             if(trace)trace_outfit(i,group,slot,&card,&a,ok);
             if(ok){
                 stats->assembled++;

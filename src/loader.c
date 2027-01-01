@@ -42,7 +42,7 @@ bool valid_root(const char *root){
     return ok;
 }
 static void request_free(Request *q) {
-    SDL_free(q->root);SDL_free(q->card);SDL_free(q->outfit);
+    SDL_free(q->root);SDL_free(q->card);
     *q=(Request){0};
 }
 void candidate_free(Candidate *c) {
@@ -55,30 +55,25 @@ static int SDLCALL load(void *data) {
     Loader *l=data;
     Candidate *c=l->result;
     Request q=c->source;
-    Card card={0},costume={0};
+    Card card={0};
     Catalog db={0};
-    Source file=source_open(q.card),other={0};
+    Source file=source_open(q.card);
     CardType type=card_read(&card,file.bytes);
-    c->error=type==CLOTHES?"请先打开角色卡，再拖入服装卡":card_error(type);
+    c->error=card_error(type);
     if(type!=CHARACTER)goto done;
     if(q.slot<0)c->source.slot=card.initial;
     c->error="暂不支持此骨架";
     if(integer(member(card.parameter,"sex"),-1)!=1)goto done;
-    if(q.outfit){
-        other=source_open(q.outfit);
-        c->error="服装卡格式不支持";
-        if(card_read(&costume,other.bytes)!=CLOTHES)goto done;
-    }
     c->error="无法读取原版资源列表，请重新选择 KKS 文件夹";
     if(q.serial!=SDL_GetAtomicInt(&l->serial) || !catalog_load(&db,q.root))goto done;
     // Stock cards can commit immediately, even during a cold library scan.
-    while((card.resolver.count || costume.resolver.count) && SDL_GetAtomicInt(&l->indexing)){
+    while(card.resolver.count && SDL_GetAtomicInt(&l->indexing)){
         if(q.serial!=SDL_GetAtomicInt(&l->serial))goto done;
         SDL_Delay(8);
     }
     c->error="装扮编号无效";
     if(q.serial!=SDL_GetAtomicInt(&l->serial) ||
-       !assemble_job(&c->actor,q.root,&db,&card,c->source.slot,costume.slots,q.wear,&l->serial,q.serial)){
+       !assemble_job(&c->actor,q.root,&db,&card,c->source.slot,q.wear,&l->serial,q.serial)){
         switch(c->actor.failure){
         case BAD_RESOLVER:c->error="卡片的资源引用无法解析";break;
         case BAD_INDEX:c->error="无法读取 Mod 索引";break;
@@ -93,8 +88,8 @@ static int SDLCALL load(void *data) {
 done:
     // Assembly must have copied every byte needed by the actor and clips.
     // No borrowed card or catalog view can escape to the rendering thread.
-    card_free(&card);card_free(&costume);
-    source_close(&file);source_close(&other);
+    card_free(&card);
+    source_close(&file);
     catalog_free(&db);
     SDL_SetAtomicInt(&l->done,1);
     return 0;
@@ -111,13 +106,13 @@ static void start(Loader *l){
     l->thread=SDL_CreateThread(load,"card",l);
     if(!l->thread){c->error="无法创建加载线程";SDL_SetAtomicInt(&l->done,1);}
 }
-bool request(Loader *l,const char *root,const char *path,int slot,const char *outfit){
-    return request_wear(l,root,path,slot,outfit,(Wear){0});
+bool request(Loader *l,const char *root,const char *path,int slot){
+    return request_wear(l,root,path,slot,(Wear){0});
 }
-bool request_wear(Loader *l,const char *root,const char *path,int slot,const char *outfit,Wear wear){
+bool request_wear(Loader *l,const char *root,const char *path,int slot,Wear wear){
     if(!root || !path)return false;
-    Request q={SDL_strdup(root),SDL_strdup(path),outfit?SDL_strdup(outfit):NULL,slot,0,wear};
-    if(!q.root || !q.card || (outfit && !q.outfit)){request_free(&q);return false;}
+    Request q={SDL_strdup(root),SDL_strdup(path),slot,0,wear};
+    if(!q.root || !q.card){request_free(&q);return false;}
     // Increment only after the new paths are safe. A failed allocation must
     // leave the previous selection valid. Older jobs may finish out of order
     // with respect to user input, so poll_result checks the serial again.

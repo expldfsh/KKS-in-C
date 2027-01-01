@@ -57,8 +57,8 @@ void gallery_prioritize(Gallery *g,const char *recent){
     }
     SDL_free(key);
 }
-static bool scan(Gallery *g,const char *dir,bool outfit,bool defaults,const char *recent,size_t root,const char *filter){
-    Gallery next={.outfit=outfit,.defaults=defaults,.dir=SDL_strdup(dir)};
+static bool scan(Gallery *g,const char *dir,bool defaults,const char *recent,size_t root,const char *filter){
+    Gallery next={.defaults=defaults,.dir=SDL_strdup(dir)};
     next.root_length=root;
     if(!next.dir || (!list_level(dir,".png",collect,root?folder:NULL,&next) && !next.limited))goto fail;
     if(next.count){
@@ -77,16 +77,16 @@ fail:
 // Only the offline benchmark enumerates descendants. User navigation
 // must resolve each level from the immediately preceding directory list.
 bool gallery_batch(Gallery *g,const char *dir){
-    return scan(g,dir,false,false,NULL,0,"");
+    return scan(g,dir,false,NULL,0,"");
 }
-bool gallery_scan(Gallery *g,const char *dir,bool outfit,bool defaults,const char *recent){
-    return *dir && scan(g,dir,outfit,defaults,recent,strlen(dir),"");
+bool gallery_scan(Gallery *g,const char *dir,bool defaults,const char *recent){
+    return *dir && scan(g,dir,defaults,recent,strlen(dir),"");
 }
 bool gallery_folder(const Gallery *g,int cell){
     return gallery_path(g,cell) && g->matches[g->page*PAGE_SIZE+cell]<g->folders;
 }
 bool gallery_enter(Gallery *g,int cell){
-    return gallery_folder(g,cell) && scan(g,gallery_path(g,cell),g->outfit,g->defaults,NULL,g->root_length,"");
+    return gallery_folder(g,cell) && scan(g,gallery_path(g,cell),g->defaults,NULL,g->root_length,"");
 }
 bool gallery_up(Gallery *g){
     if(!g->dir || strlen(g->dir)<=g->root_length)return false;
@@ -95,7 +95,7 @@ bool gallery_up(Gallery *g){
     bool ok=false;
     if(child && sep && (size_t)(sep-parent)>=g->root_length){
         *sep=0;
-        if((ok=scan(g,parent,g->outfit,g->defaults,NULL,g->root_length,""))){
+        if((ok=scan(g,parent,g->defaults,NULL,g->root_length,""))){
             for(int i=0;i<g->folders;i++)if(!strcmp(g->paths[i],child))g->page=i/PAGE_SIZE;
         }
     }
@@ -104,7 +104,7 @@ bool gallery_up(Gallery *g){
 }
 bool gallery_refresh(Gallery *g){
     int page=g->page;
-    if(!g->dir || !scan(g,g->dir,g->outfit,g->defaults,NULL,g->root_length,g->filter))return false;
+    if(!g->dir || !scan(g,g->dir,g->defaults,NULL,g->root_length,g->filter))return false;
     gallery_page(g,page);return true;
 }
 void gallery_page(Gallery *g,int delta){

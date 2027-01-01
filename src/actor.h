@@ -99,7 +99,7 @@ typedef struct {
     Bytes requested[FX_COUNT];
     int encoding[2];
     float detail_strength,shadow_edge,shadow_extend,emission,parallax,occlusion;
-    bool coverage,bra_atlas,item_emission,dual_ramp,studio_alpha;
+    bool skin_panel,coverage,bra_atlas,item_emission,dual_ramp,studio_alpha;
     bool hosiery,fabric_decal,edited,copy,lens,hidden,clothes_map,replace,hide_hair,hair_layer;
     int accessory,category,render_queue,renderer;
 } Surface;
@@ -200,6 +200,6 @@ void abmx(Actor *a,Value plugins);
 void customize_pose(Actor *a);
 void world_pose(Actor *a);
 void actor_free(Actor *a);
-bool assemble_job(Actor *a,const char *root,const Catalog *db,Card *card,int slot,Outfit *override,
+bool assemble_job(Actor *a,const char *root,const Catalog *db,Card *card,int slot,
                   Wear wear,SDL_AtomicInt *serial,int expected);
-bool assemble(Actor *a,const char *root,const Catalog *db,Card *card,int slot,Outfit *override);
+bool assemble(Actor *a,const char *root,const Catalog *db,Card *card,int slot);
