@@ -197,6 +197,12 @@ typedef struct {
     SDL_AtomicInt *serial;
     int expected;
 } Build;
+static int editor_type(int kind){
+    return kind==ACCESSORY?2:kind==CLOTH?1:kind==HAIR?3:4;
+}
+static int editor_slot(const Build *ctx,int type){
+    return type==2?ctx->accessory:type==1?ctx->clothing:type==3?ctx->hair:0;
+}
 static bool cancelled(Build *ctx){
     return ctx->serial && SDL_GetAtomicInt(ctx->serial)!=ctx->expected;
 }
@@ -412,7 +418,6 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int renderer,int kind,in
     *s=(Surface){.kind=style,.renderer=renderer,.mesh=m,.uv={1,1,0,0},.mask_uv={1,1,0,0},
         .cutoff=style==HAIR?.4f:style==NOSE?.37f:face_line(style)?.42f:.48f,
         .opacity=1,.normal_scale=1,.rim=.07f,.accessory=ctx->accessory,.category=part?part->category:0};
-    s->shadow_only=number(field(fields(u,j->renderer),"m_CastShadows"))==3;
     s->hide_hair=style==ACCESSORY && part && part->hide_hair;
     s->detail_strength=1;s->shadow_edge=.5f;s->shadow_extend=1;
     s->line_width=1;
@@ -490,8 +495,7 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int renderer,int kind,in
     Bytes material_name=s->copy?copy:object_name(owner,mat);
     // The base body material is assigned at runtime in the game.
     if(style==BODY && !material_name.n)material_name=(Bytes){(const uint8_t*)"cf_m_body",9};
-    int type=kind==ACCESSORY?2:kind==CLOTH?1:kind==HAIR?3:4;
-    int slot=type==2?ctx->accessory:type==1?ctx->clothing:type==3?ctx->hair:0;
+    int type=editor_type(kind),slot=editor_slot(ctx,type);
     // Hair meshes can be mounted in accessory slots without any explicit
     // shader edit. Keep the accessory slot, tint and visibility semantics.
     if(style==ACCESSORY && !strncmp(j->name,"cf_hair_",8) && s->mask.pixels)
@@ -538,10 +542,6 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int renderer,int kind,in
             s->shader=SHADER_ALPHA;s->fabric_decal=true;
         }
     }
-    // Additional draws require independent artwork. A plain material
-    // clone, an unsupported effect or a failed texture must not obscure
-    // the original surface.
-    if(s->copy && (!s->edited || s->shader==SHADER_OTHER))show=false;
     s->lens=kind==ACCESSORY && SDL_strcasestr(j->name,"glasses_lends");
     bool decal=kind==ACCESSORY && !s->edited && !s->lens &&
         !s->tex.pixels && (m.ni<=12 || !SDL_strcasecmp(s->name,"O_nosetama")) && !white_diffuse(ctx,owner,mat);
@@ -748,16 +748,22 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
     if(kind==ACCESSORY && !wearable && !legwear)place_accessory(a,&p,map,item(member(spec,"addMove"),2),part && part->hide_hair);
     if(kind==HAIR)place_part(a->bones+map[0],vector(member(spec,"pos"),ZERO),
         vector(member(spec,"rot"),ZERO),vector(member(spec,"scl"),ONE));
-    int selected=1;
-    if(garment || legwear){
-        for(int i=0;i<p.count;i++){
-            Joint *j=p.j+i;
-            if(j->renderer && j->enabled && j->active && branch_at(&p,i)==2){
-                unsigned bit=1u<<layer;
-                a->has_half|=bit;
-                if(a->wear.half&bit)selected=2;
-                break;
-            }
+    // Resolve visibility once per renderer, before choosing a wear state.
+    // A hidden B group does not provide a usable half-dressed variant.
+    int selected=1,type=editor_type(kind),slot=editor_slot(ctx,type);
+    for(int i=0;i<p.count;i++){
+        Joint *j=p.j+i;
+        if(!j->renderer || !j->enabled || !j->active)continue;
+        bool shadow=number(field(fields(u,j->renderer),"m_CastShadows"))==3;
+        if(!renderer_visible(&ctx->editor,a,j->name,type,slot,shadow)){
+            j->enabled=false;
+            ctx->filtered++;
+            continue;
+        }
+        if((garment || legwear) && branch_at(&p,i)==2){
+            unsigned bit=1u<<layer;
+            a->has_half|=bit;
+            if(a->wear.half&bit)selected=2;
         }
     }
     for(int i=0;i<p.count && a->ns<512;i++){

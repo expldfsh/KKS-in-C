@@ -63,18 +63,17 @@ static void renderer_visibility(void){
     #undef RENDER_EDIT
     Actor a={.slot=4};
     Editor e={0};
-    Surface s={.kind=ACCESSORY,.name="proxy"};
     Bytes b={shadow,sizeof(shadow)-1};
     e.renderers=unpack(&b);
-    assert(!b.n && editor_apply(&e,&a,&s,(Bytes){0},2,1));
-    assert(!editor_apply(&e,&a,&s,(Bytes){0},2,0) && s.shadow_only);
-    assert(!editor_apply(&(Editor){0},&a,&s,(Bytes){0},2,0));
+    assert(!b.n && renderer_visible(&e,&a,"proxy",2,1,false));
+    assert(!renderer_visible(&e,&a,"proxy",2,0,false));
+    assert(!renderer_visible(&(Editor){0},&a,"proxy",2,0,true));
     b=(Bytes){off,sizeof(off)-1};
     e.renderers=unpack(&b);
-    assert(editor_apply(&e,&a,&s,(Bytes){0},2,0) && !s.shadow_only);
+    assert(renderer_visible(&e,&a,"proxy",2,0,true));
     b=(Bytes){hide,sizeof(hide)-1};
     e.renderers=unpack(&b);
-    assert(!editor_apply(&e,&a,&s,(Bytes){0},2,0));
+    assert(!renderer_visible(&e,&a,"proxy",2,0,false));
 }
 static void copy_rules(void){
     // Repeated records appear after merging a coordinate. Drawing the
@@ -306,6 +305,8 @@ static void fabric_controls(void){
     data=(Bytes){knit,sizeof(knit)-1};
     e.shaders=unpack(&data);
     Surface pattern={.kind=CLOTH,.opacity=1,.copy=true};
+    assert(!editor_apply(&e,&a,&pattern,name,1,5));
+    pattern.edited=true;
     assert(editor_apply(&e,&a,&pattern,name,1,5) && blended(&pattern));
     assert(pattern.render_queue==2800 && plain.render_queue==-1);
     Surface fitted={.kind=CLOTH,.hosiery=true,.render_queue=-1};

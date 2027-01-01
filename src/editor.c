@@ -292,6 +292,25 @@ static bool install_layer(Actor *a,Image *dst,Bytes data,bool mask,bool use_rese
 bool install_map(Actor *a,Image *dst,Bytes data,bool mask){
     return install_layer(a,dst,data,mask,false);
 }
+bool renderer_visible(const Editor *e,Actor *a,const char *name,int type,int slot,bool shadow_only){
+    // A shadow caster can share the entire silhouette of a visible mesh.
+    // Casting off (0) still draws the mesh. ShadowsOnly (3) never does.
+    bool enabled=true;
+    Value list=e->renderers;
+    for(int i=0;list.raw.n && i<4096;i++){
+        Value row=unpack(&list.raw);
+        if(!matches(row,type,slot,a->slot) || !eq(member(row,"RendererName").raw,name))continue;
+        int prop=integer(member(row,"Property"),-1);
+        Value saved=member(row,"Value");
+        int mode=integer(saved,-1);
+        if(saved.kind==TEXT && saved.raw.n==1)mode=saved.raw.p[0]-'0';
+        if(prop==0 && (mode==0 || mode==1))enabled=mode!=0;
+        else if(prop==1 && mode>=0 && mode<=3)shadow_only=mode==3;
+        else continue;
+        a->edited++;
+    }
+    return enabled && !shadow_only;
+}
 bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,int slot){
     bool color_set=false;
     unsigned material_dyes=0;
@@ -303,23 +322,7 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
             memcpy(s->colors,a->surfaces[i].colors,sizeof(s->colors));color_set=true;break;
         }
     }
-    // A shadow caster can share the entire silhouette of a visible mesh.
-    // Casting off (0) still draws the mesh. ShadowsOnly (3) never does.
-    bool enabled=true;
-    Value list=e->renderers;
-    for(int i=0;list.raw.n && i<4096;i++){
-        Value row=unpack(&list.raw);
-        if(!matches(row,type,slot,a->slot) || !eq(member(row,"RendererName").raw,s->name))continue;
-        int prop=integer(member(row,"Property"),-1);
-        Value saved=member(row,"Value");
-        int mode=integer(saved,-1);
-        if(saved.kind==TEXT && saved.raw.n==1)mode=saved.raw.p[0]-'0';
-        if(prop==0 && (mode==0 || mode==1))enabled=mode!=0;
-        else if(prop==1 && mode>=0 && mode<=3)s->shadow_only=mode==3;
-        else continue;
-        a->edited++;
-    }
-    if(!enabled || s->shadow_only)return false;
+    Value list;
     if(s->kind==EYESHADE)s->shader=SHADER_ALPHA;
     if(s->kind==CLOTH || s->kind==ACCESSORY || s->kind==HAIR || s->kind==FACE_DETAIL ||
        s->kind==FACE_SKIN || s->kind==IRIS || s->kind==WHITE || face_line(s->kind)){
@@ -571,7 +574,9 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
     // The body supplies the base color of replacement skin. An explicit
     // material tint or a painted main texture takes priority.
     if(s->skin_panel && !color_set)s->colors[0]=s->edited?ONE:a->skin;
-    return true;
+    // A duplicate pass needs its own artwork and a supported shader to
+    // avoid obscuring the original with an unmodified material clone.
+    return !s->copy || (s->edited && s->shader!=SHADER_OTHER);
 }
 
 // PlusTess displaces the surface along the authored normal. Sample
