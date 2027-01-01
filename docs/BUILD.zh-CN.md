@@ -87,6 +87,7 @@ foreach ($driver in 'vulkan', 'direct3d12') {
 | 同一批装扮能否在 CPU 上组装？ | `kks-check batch <root> <cards> 2 all` |
 | 从角色库打开时是否显示卡中保存的装扮？ | `kks-visual batch <root> <cards> 10 open` 和 [compare-open.ps1](../tests/compare-open.ps1) |
 | 穿着状态与动态骨链能否工作？ | 在 `kks-check wear`、`physics` 或 `motion-trace` 后接 `<root> <card> <slot>` |
+| 菜单能否连续切换衣物？ | 对至少有两件衣物成功加载的装扮运行 `kks-window <root> <card> wear [slot]`。省略槽位编号时使用卡内保存的装扮。 |
 | 拖动时是否暂停光标反馈？ | 对有动态头发或衣摆的卡运行 `kks-window <root> <card> hover` |
 | 哪个材质通道改变了画面？ | `kks-visual <root> <card> <slot> channels Stand_05_00` |
 | 是否涉及织物或叠层衣物？ | 对支持的装扮将 `edges` 换成 `fabric` 或 `layers`，叠层检查需要匹配的材质层。 |

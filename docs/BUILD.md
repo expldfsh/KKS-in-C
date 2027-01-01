@@ -87,6 +87,7 @@ The example selects up to two eligible cards per outfit-count group, visits ever
 | Do the same slots assemble without GPU drawing? | `kks-check batch <root> <cards> 2 all` |
 | Does the library open the saved outfit? | `kks-visual batch <root> <cards> 10 open` and [compare-open.ps1](../tests/compare-open.ps1) |
 | Do clothing states and spring chains work? | `kks-check wear`, `physics` or `motion-trace`, followed by `<root> <card> <slot>` |
+| Can the menu switch clothing layers rapidly? | `kks-window <root> <card> wear [slot]` on an outfit with at least two loaded layers. Omit the slot to use the saved selection. |
 | Does hover stop while dragging? | `kks-window <root> <card> hover` on a card with dynamic hair or cloth |
 | Which material channel changes the image? | `kks-visual <root> <card> <slot> channels Stand_05_00` |
 | Is a fabric or overlapping garment involved? | Replace `edges` with `fabric` or `layers` on a compatible outfit. The layer check needs suitable surfaces. |
