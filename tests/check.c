@@ -848,6 +848,12 @@ int main(int argc, char **argv) {
     assert(shader_kind((Bytes){(const uint8_t*)"Koikano/hair_main_sun_front",27})==SHADER_HAIR);
     assert(shader_kind((Bytes){(const uint8_t*)"xukmi/HairFrontPlus",19})==SHADER_HAIR);
     assert(shader_kind((Bytes){(const uint8_t*)"KKUTSalpha",10})==SHADER_ALPHA);
+    const char *alpha_items[]={"xukmi/MainItemAlphaPlus","xukmi/MainItemAlphaPlusTess"};
+    for(int i=0;i<SDL_arraysize(alpha_items);i++){
+        Bytes name={(const uint8_t*)alpha_items[i],strlen(alpha_items[i])};
+        Surface decal={.kind=ACCESSORY,.opacity=1,.shader=shader_kind(name)};
+        assert(decal.shader==SHADER_ALPHA && blended(&decal));
+    }
     assert(shader_kind((Bytes){(const uint8_t*)"xukmi/MainOpaquePlus",20})==SHADER_OPAQUE);
     const char *ibl="IBL_Shader_alpha";
     Surface sheer={.opacity=1,.shader=shader_kind((Bytes){(const uint8_t*)ibl,strlen(ibl)})};
