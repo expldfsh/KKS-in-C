@@ -896,6 +896,7 @@ int main(int argc, char **argv) {
     assert(len(sub(limit_swing(crossing,crossing,ZERO,v(0,1,0),.08f),crossing))<1e-6f);
     assert(shader_kind((Bytes){(const uint8_t*)"Koikano/hair_main_sun_front",27})==SHADER_HAIR);
     assert(shader_kind((Bytes){(const uint8_t*)"xukmi/HairFrontPlus",19})==SHADER_HAIR);
+    assert(shader_kind((Bytes){(const uint8_t*)"KKUTShair",9})==SHADER_HAIR);
     assert(shader_kind((Bytes){(const uint8_t*)"KKUTSalpha",10})==SHADER_ALPHA);
     const char *alpha_items[]={"xukmi/MainItemAlphaPlus","xukmi/MainItemAlphaPlusTess"};
     for(int i=0;i<SDL_arraysize(alpha_items);i++){

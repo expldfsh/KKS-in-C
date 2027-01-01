@@ -122,7 +122,7 @@ ShaderKind shader_kind(Bytes name){
     if(eq(name,"Koikano/hair_main_sun") || eq(name,"Koikano/hair_main_sun_front") ||
        eq(name,"Shader Forge/main_hair_front") || eq(name,"Shader Forge/main_hair") ||
        eq(name,"xukmi/HairFrontPlus") || eq(name,"xukmi/HairFrontPlusReflect") ||
-       eq(name,"xukmi/HairPlus"))return SHADER_HAIR;
+       eq(name,"xukmi/HairPlus") || eq(name,"KKUTShair"))return SHADER_HAIR;
     if(eq(name,"Koikano/main_eyew") || eq(name,"xukmi/EyeWPlus"))return SHADER_BASE;
     if(eq(name,"Shader Forge/main_item") || eq(name,"Shader Forge/main_item_studio") ||
        eq(name,"xukmi/MainItemPlus") ||
