@@ -94,6 +94,15 @@ static void copy_rules(void){
     Surface plane={.kind=ACCESSORY,.opacity=1};
     assert(editor_apply(&item_editor,&(Actor){0},&plane,source,2,0));
     assert(blended(&plane) && plane.cap.cull==2);
+    uint8_t pixels[]={0,0,0,0, 32,220,255,255};
+    Surface light={.kind=ACCESSORY,.opacity=1,.item_emission=true,.shader=SHADER_OPAQUE,
+        .edited=true,.mesh={.ni=6},.tex={2,1,4,sizeof(pixels),pixels}};
+    Editor plain={0};
+    assert(editor_apply(&plain,&a,&light,source,2,0) && blended(&light));
+    light.shader=SHADER_OPAQUE;light.mesh.ni=36;
+    assert(editor_apply(&plain,&a,&light,source,2,0) && !blended(&light));
+    light.mesh.ni=6;pixels[3]=255;
+    assert(editor_apply(&plain,&a,&light,source,2,0) && !blended(&light));
     const uint8_t studio[]="\x91\x85\xaa" "ObjectType" "\x01\xa4" "Slot" "\x00\xaf" "CoordinateIndex"
         "\x04\xac" "MaterialName" "\xa1x\xaa" "ShaderName" "\xd9\x23" "Shader Forge/main_item_studio_alpha";
     shader_data=(Bytes){studio,sizeof(studio)-1};

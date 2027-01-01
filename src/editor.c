@@ -126,7 +126,7 @@ ShaderKind shader_kind(Bytes name){
        eq(name,"xukmi/HairPlus"))return SHADER_HAIR;
     if(eq(name,"Koikano/main_eyew") || eq(name,"xukmi/EyeWPlus"))return SHADER_BASE;
     if(eq(name,"Shader Forge/main_item") || eq(name,"Shader Forge/main_item_studio") ||
-       eq(name,"Shader Forge/main_item_emission") || eq(name,"xukmi/MainItemPlus") ||
+       eq(name,"xukmi/MainItemPlus") ||
        eq(name,"xukmi/MainItemPlusTess") || eq(name,"Koikano/main_clothes_item") ||
        eq(name,"KKUTSitem") || eq(name,"KKUTSclothes") || eq(name,"KKUTS"))return SHADER_BASE;
     return SHADER_OTHER;
@@ -512,6 +512,19 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
             a->edited++;
             if(map==&s->tex)s->edited=true;
             if(map==&s->mask)painted_mask=true;
+        }
+    }
+    // A luminous decal is often painted on a two-triangle accessory.
+    // The material itself is opaque. Only opt in when an RGBA replacement
+    // contains both an empty background and visible artwork. Solid props
+    // may use the alpha channel for unrelated data.
+    if(s->kind==ACCESSORY && s->item_emission && s->shader==SHADER_OPAQUE &&
+       s->mesh.ni==6 && s->edited && s->tex.format==4 && s->tex.pixels){
+        bool empty=false,paint=false;
+        for(size_t i=3;i<s->tex.size;i+=4){
+            if(s->tex.pixels[i])paint=true;
+            else empty=true;
+            if(empty && paint){s->shader=SHADER_ALPHA;break;}
         }
     }
     // A prefab can already use this lighting model with no ShaderName
