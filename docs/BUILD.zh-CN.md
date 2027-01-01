@@ -57,7 +57,7 @@ $card = Read-Host 'Character PNG'
 .\build\kks-visual.exe $root $card 0 edges rest
 ```
 
-`inspect` 检查卡片结构。`actor` 组装指定装扮，末尾还可以追加独立服装 PNG 的路径。`pose` 测试本地姿势片段。`edges rest` 从相邻角度检查 T 字姿势。每项检查覆盖不同的失败原因，解析成功还需要继续验证画面。
+`inspect` 检查卡片结构。`actor` 按从 0 开始的槽位编号组装角色卡内的指定装扮。`pose` 测试本地姿势片段。`edges rest` 从相邻角度检查 T 字姿势。每项检查覆盖不同的失败原因，解析成功还需要继续验证画面。
 
 ## 同批样本对比两个后端
 

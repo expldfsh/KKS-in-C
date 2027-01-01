@@ -57,7 +57,7 @@ $card = Read-Host 'Character PNG'
 .\build\kks-visual.exe $root $card 0 edges rest
 ```
 
-`inspect` checks the card structure. `actor` assembles a slot and accepts an optional outfit PNG as its last argument. `pose` exercises a local pose clip. `edges rest` checks the T-pose from nearby angles. These checks cover different failure modes, so a successful parse alone says little about the final image.
+`inspect` checks the card structure. `actor` assembles one of the character card’s saved outfits by zero-based slot number. `pose` exercises a local pose clip. `edges rest` checks the T-pose from nearby angles. These checks cover different failure modes, so a successful parse alone says little about the final image.
 
 ## Compare backends on the same sample
 

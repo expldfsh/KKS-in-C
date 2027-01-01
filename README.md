@@ -49,7 +49,7 @@ You'll need Windows x64, a Vulkan or Direct3D 12 driver and a local KKS installa
 
 ## What you can explore
 
-- **Outfits and accessories.** Switch saved looks, toggle individual layers or drop an outfit card for a temporary fitting. The original cards stay untouched.
+- **Outfits and accessories.** Switch between outfits saved in the character card and toggle individual garments or accessories. The original card stays untouched.
 - **Pose and motion.** Start in the T-pose, select a local standing preset, change eye expressions or move the pointer across dynamic hair and cloth.
 - **Materials and light.** Inspect the result from any angle with adjustable field of view, brightness and background color. See missing parts and material overrides in **Part details**.
 
