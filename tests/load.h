@@ -15,7 +15,7 @@ static int wear_test(const char *root,const char *path,int slot){
     int body_vertices=-1,full_vertices=0;
     unsigned full=0;
     for(int i=0;i<5;i++){
-        assert(request_wear(&loader,root,path,slot,NULL,modes[i]));
+        assert(request_wear(&loader,root,path,slot,modes[i]));
         Candidate *c=finish_load(&loader);
         assert(c && !c->error && c->source.slot==slot);
         Actor *a=&c->actor;
@@ -40,7 +40,7 @@ static int wear_test(const char *root,const char *path,int slot){
 static int load_test(const char *root,const char *path,int cycles){
     Loader l={0};
     assert(valid_root(root) && !valid_root("missing"));
-    assert(request(&l,root,path,-1,NULL));
+    assert(request(&l,root,path,-1));
     Candidate *active=finish_load(&l);
     assert(active && !active->error);
     int total=0;
@@ -81,18 +81,18 @@ static int load_test(const char *root,const char *path,int cycles){
     play(&active->actor,&motion,active->clips,0);
     assert(len(sub(initial,position(&active->actor,motion.limbs[0].end)))<.0001f);
     for(int n=0;n<cycles;n++){
-        assert(request(&l,root,path,1,NULL));
-        assert(request(&l,root,path,2,NULL));
-        assert(request(&l,root,path,n%3,NULL));
+        assert(request(&l,root,path,1));
+        assert(request(&l,root,path,2));
+        assert(request(&l,root,path,n%3));
         Candidate *next=finish_load(&l);
         assert(next && !next->error && next->actor.slot==n%3);
         candidate_free(active);active=next;
     }
-    request(&l,root,path,9999,NULL);
+    request(&l,root,path,9999);
     Candidate *bad=finish_load(&l);
     assert(bad && bad->error && active->actor.ns);
     candidate_free(bad);
-    request(&l,root,path,0,NULL);
+    request(&l,root,path,0);
     loader_cancel(&l,true);
     assert(!busy(&l));
     candidate_free(active);
