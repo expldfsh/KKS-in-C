@@ -124,6 +124,15 @@ static void copy_rules(void){
     assert(editor_apply(&plain,&a,&light,source,2,0) && !blended(&light));
     light.mesh.ni=6;pixels[3]=255;
     assert(editor_apply(&plain,&a,&light,source,2,0) && !blended(&light));
+    const uint8_t texture_item[]="\x91\x85\xaa" "ObjectType" "\x02\xa4" "Slot" "\x00\xaf" "CoordinateIndex"
+        "\x00\xac" "MaterialName" "\xa1x\xaa" "ShaderName" "\xb9" "Shader Forge/main_texture";
+    shader_data=(Bytes){texture_item,sizeof(texture_item)-1};
+    item_editor.shaders=unpack(&shader_data);
+    pixels[3]=0;pixels[7]=93;
+    Surface ring={.kind=ACCESSORY,.opacity=1,.edited=true,.mesh={.ni=6},.tex={2,1,4,sizeof(pixels),pixels}};
+    assert(editor_apply(&item_editor,&(Actor){0},&ring,source,2,0) && blended(&ring));
+    ring.mesh.ni=36;
+    assert(editor_apply(&item_editor,&(Actor){0},&ring,source,2,0) && !blended(&ring));
     Actor wearer={.skin={.79f,.66f,.55f}};
     Surface insert={.kind=CLOTH,.skin_panel=true,.opacity=1};
     assert(editor_apply(&plain,&wearer,&insert,source,1,0));

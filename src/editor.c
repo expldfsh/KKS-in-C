@@ -296,6 +296,7 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
     bool color_set=false;
     unsigned material_dyes=0;
     bool alpha_plus=false,cloth_alpha=s->shader==SHADER_ALPHA,painted_mask=false;
+    bool texture_item=false;
     s->render_queue=-1;
     if(type==2 && integer(member(map_index(e->hair,slot),"ColorMatch"),0)){
         for(int i=0;i<a->ns-1;i++)if(a->surfaces[i].kind==HAIR){
@@ -347,6 +348,7 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
                     s->displacement.uv=(V4){1,1,0,0};
                     s->dual_ramp=eq(name.raw,"Shader Forge/main_opaque");
                     s->item_emission=eq(name.raw,"Shader Forge/main_item_emission");
+                    texture_item=eq(name.raw,"Shader Forge/main_texture");
                     s->cap.uts=eq(name.raw,"KKUTSalpha");
                     // Two opposed item planes may carry different artwork. Draw
                     // only their authored front, including fully opaque texels.
@@ -524,11 +526,11 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
             if(map==&s->mask)painted_mask=true;
         }
     }
-    // A luminous decal is often painted on a two-triangle accessory.
-    // The material itself is opaque. Only opt in when an RGBA replacement
-    // contains both an empty background and visible artwork. Solid props
-    // may use the alpha channel for unrelated data.
-    if(s->kind==ACCESSORY && s->item_emission && s->shader==SHADER_OPAQUE &&
+    // On flat decals, filtering can reduce a thin stroke below the cutout
+    // threshold. Keep fractional coverage when the replacement contains
+    // both a clear background and artwork. Opaque props can store other
+    // data in alpha, so restrict this fallback to these decal materials.
+    if(s->kind==ACCESSORY && (texture_item || (s->item_emission && s->shader==SHADER_OPAQUE)) &&
        s->mesh.ni==6 && s->edited && s->tex.format==4 && s->tex.pixels){
         bool empty=false,paint=false;
         for(size_t i=3;i<s->tex.size;i+=4){
