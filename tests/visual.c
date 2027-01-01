@@ -422,7 +422,7 @@ int main(int argc,char **argv){
         SDL_DestroySurface(blank);goto done;
     }
     if(!catalog_load(&db,argv[1]) || card_read(&card,src.bytes)!=CHARACTER ||
-       !assemble_job(&a,argv[1],&db,&card,atoi(argv[3]),NULL,
+       !assemble_job(&a,argv[1],&db,&card,atoi(argv[3]),
                      (Wear){.off=!strcmp(argv[4],"skin-layer")?ALL_LAYERS:0},NULL,0))goto done;
     Surface *probe=NULL;
     if(!strcmp(argv[4],"layers")){

@@ -552,7 +552,7 @@ int main(int argc, char **argv) {
     if(argc==6 && !strcmp(argv[1],"objects"))return inspect_objects(argv[2],atoi(argv[3]),atoi(argv[4]),atoi(argv[5]));
     if(argc==4 && !strcmp(argv[1],"resolve"))return resolve(argv[2],argv[3]);
     if(argc==4 && !strcmp(argv[1],"tree"))return tree(argv[2],argv[3]);
-    if((argc==5 || argc==6) && !strcmp(argv[1],"actor"))return actor_test(argv[2],argv[3],atoi(argv[4]),argc==6?argv[5]:NULL);
+    if(argc>1 && !strcmp(argv[1],"actor"))return argc==5?actor_test(argv[2],argv[3],atoi(argv[4])):2;
     if(argc==5 && !strcmp(argv[1],"pose"))return pose_test(argv[2],argv[3],argv[4]);
     if(argc==5 && !strcmp(argv[1],"session"))return load_test(argv[2],argv[3],atoi(argv[4]));
     if(argc==3 && !strcmp(argv[1],"audit"))return audit(argv[2]);
