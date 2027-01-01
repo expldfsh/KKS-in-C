@@ -412,6 +412,7 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int renderer,int kind,in
     *s=(Surface){.kind=style,.renderer=renderer,.mesh=m,.uv={1,1,0,0},.mask_uv={1,1,0,0},
         .cutoff=style==HAIR?.4f:style==NOSE?.37f:face_line(style)?.42f:.48f,
         .opacity=1,.normal_scale=1,.rim=.07f,.accessory=ctx->accessory,.category=part?part->category:0};
+    s->shadow_only=number(field(fields(u,j->renderer),"m_CastShadows"))==3;
     s->hide_hair=style==ACCESSORY && part && part->hide_hair;
     s->detail_strength=1;s->shadow_edge=.5f;s->shadow_extend=1;
     s->line_width=1;

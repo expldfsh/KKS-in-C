@@ -302,14 +302,23 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
             memcpy(s->colors,a->surfaces[i].colors,sizeof(s->colors));color_set=true;break;
         }
     }
+    // A shadow caster can share the entire silhouette of a visible mesh.
+    // Casting off (0) still draws the mesh. ShadowsOnly (3) never does.
+    bool enabled=true;
     Value list=e->renderers;
     for(int i=0;list.raw.n && i<4096;i++){
         Value row=unpack(&list.raw);
-        if(matches(row,type,slot,a->slot) && eq(member(row,"RendererName").raw,s->name) &&
-           integer(member(row,"Property"),-1)==0 && eq(member(row,"Value").raw,"0")){
-            a->edited++;return false;
-        }
+        if(!matches(row,type,slot,a->slot) || !eq(member(row,"RendererName").raw,s->name))continue;
+        int prop=integer(member(row,"Property"),-1);
+        Value saved=member(row,"Value");
+        int mode=integer(saved,-1);
+        if(saved.kind==TEXT && saved.raw.n==1)mode=saved.raw.p[0]-'0';
+        if(prop==0 && (mode==0 || mode==1))enabled=mode!=0;
+        else if(prop==1 && mode>=0 && mode<=3)s->shadow_only=mode==3;
+        else continue;
+        a->edited++;
     }
+    if(!enabled || s->shadow_only)return false;
     if(s->kind==EYESHADE)s->shader=SHADER_ALPHA;
     if(s->kind==CLOTH || s->kind==ACCESSORY || s->kind==HAIR || s->kind==FACE_DETAIL ||
        s->kind==FACE_SKIN || s->kind==IRIS || s->kind==WHITE || face_line(s->kind)){

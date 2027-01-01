@@ -53,6 +53,29 @@ static void hair_slots(void){
     assert(integer(member(map_index(card.hair,5),"HairLength"),-1)==1);
     assert(!map_index(card.hair,2).kind);
 }
+static void renderer_visibility(void){
+    // Property 1 controls shadow casting separately from renderer enablement.
+    #define RENDER_EDIT(prop,value) "\x91\x86\xaa" "ObjectType" "\x02\xa4" "Slot" "\x00\xaf" \
+        "CoordinateIndex" "\x04\xac" "RendererName" "\xa5" "proxy" "\xa8" "Property" prop "\xa5" "Value" value
+    const uint8_t shadow[]=RENDER_EDIT("\x01","\xa1" "3");
+    const uint8_t off[]=RENDER_EDIT("\x01","\x00");
+    const uint8_t hide[]=RENDER_EDIT("\x00","\xa1" "0");
+    #undef RENDER_EDIT
+    Actor a={.slot=4};
+    Editor e={0};
+    Surface s={.kind=ACCESSORY,.name="proxy"};
+    Bytes b={shadow,sizeof(shadow)-1};
+    e.renderers=unpack(&b);
+    assert(!b.n && editor_apply(&e,&a,&s,(Bytes){0},2,1));
+    assert(!editor_apply(&e,&a,&s,(Bytes){0},2,0) && s.shadow_only);
+    assert(!editor_apply(&(Editor){0},&a,&s,(Bytes){0},2,0));
+    b=(Bytes){off,sizeof(off)-1};
+    e.renderers=unpack(&b);
+    assert(editor_apply(&e,&a,&s,(Bytes){0},2,0) && !s.shadow_only);
+    b=(Bytes){hide,sizeof(hide)-1};
+    e.renderers=unpack(&b);
+    assert(!editor_apply(&e,&a,&s,(Bytes){0},2,0));
+}
 static void copy_rules(void){
     // Repeated records appear after merging a coordinate. Drawing the
     // duplicate pass twice makes the painted transparent layer darker.
@@ -857,7 +880,7 @@ int main(int argc, char **argv) {
     Vertex vertex={.pos={1,0,0},.weights={0.25f,0.75f},.joints={0,1}};
     Mat skin[2]={identity(),transform((TRS){ZERO,axis(v(0,0,1),PI/2),ONE})};
     assert(len(sub(deform(&vertex,skin),v(.25f,.75f,0)))<1e-5f);
-    data_test();displacement_test();shared_maps();copy_rules();garment_shape();light_profile();fabric_controls();long_editor_list();hair_slots();component_edits();
+    data_test();displacement_test();shared_maps();renderer_visibility();copy_rules();garment_shape();light_profile();fabric_controls();long_editor_list();hair_slots();component_edits();
     V3 anchor=v(.2f,.3f,0),crossing=v(.02f,.3f,0);
     V3 safe=limit_swing(anchor,crossing,ZERO,v(0,1,0),.08f);
     assert(fabsf(safe.x-.08f)<1e-5f && safe.y==anchor.y);
