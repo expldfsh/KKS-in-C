@@ -87,6 +87,13 @@ static void copy_rules(void){
     Bytes shader_data={shader,sizeof(shader)-1};
     e.shaders=unpack(&shader_data);
     assert(editor_apply(&e,&a,&liner,source,4,0) && blended(&liner) && liner.opacity==0);
+    const uint8_t item_alpha[]="\x91\x85\xaa" "ObjectType" "\x02\xa4" "Slot" "\x00\xaf" "CoordinateIndex"
+        "\x00\xac" "MaterialName" "\xa1x\xaa" "ShaderName" "\xb7" "xukmi/MainItemAlphaPlus";
+    shader_data=(Bytes){item_alpha,sizeof(item_alpha)-1};
+    Editor item_editor={.shaders=unpack(&shader_data)};
+    Surface plane={.kind=ACCESSORY,.opacity=1};
+    assert(editor_apply(&item_editor,&(Actor){0},&plane,source,2,0));
+    assert(blended(&plane) && plane.cap.cull==2);
     const uint8_t studio[]="\x91\x85\xaa" "ObjectType" "\x01\xa4" "Slot" "\x00\xaf" "CoordinateIndex"
         "\x04\xac" "MaterialName" "\xa1x\xaa" "ShaderName" "\xd9\x23" "Shader Forge/main_item_studio_alpha";
     shader_data=(Bytes){studio,sizeof(studio)-1};

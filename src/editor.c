@@ -104,6 +104,9 @@ static bool pair(Value v,float *x,float *y){
     *x=(float)a.number;*y=(float)b.number;
     return true;
 }
+static bool item_alpha_shader(Bytes name){
+    return eq(name,"xukmi/MainItemAlphaPlus") || eq(name,"xukmi/MainItemAlphaPlusTess");
+}
 ShaderKind shader_kind(Bytes name){
     if(!name.p || !name.n)return SHADER_BASE;
     if(eq(name,"IBL_Shader_alpha"))return SHADER_IBL_ALPHA;
@@ -111,7 +114,7 @@ ShaderKind shader_kind(Bytes name){
     // are not reproduced by selecting their underlying blend family.
     if(eq(name,"Shader Forge/main_alpha") || eq(name,"Shader Forge/main_item_studio_alpha") ||
        eq(name,"xukmi/MainAlphaPlus") || eq(name,"xukmi/MainAlphaPlusTess") ||
-       eq(name,"xukmi/MainItemAlphaPlus") || eq(name,"xukmi/MainItemAlphaPlusTess") ||
+       item_alpha_shader(name) ||
        eq(name,"xukmi/MainItemStudioAlphaPlus") || eq(name,"Koikano/main_clothes_alpha") ||
        eq(name,"KKUTSalpha") || eq(name,"Rinfu/StockingShader"))return SHADER_ALPHA;
     if(eq(name,"Shader Forge/main_item_emission") || eq(name,"Shader Forge/main_opaque") || eq(name,"Shader Forge/main_opaque2") ||
@@ -335,6 +338,9 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
                     s->dual_ramp=eq(name.raw,"Shader Forge/main_opaque");
                     s->item_emission=eq(name.raw,"Shader Forge/main_item_emission");
                     s->cap.uts=eq(name.raw,"KKUTSalpha");
+                    // Two opposed item planes may carry different artwork. Draw
+                    // only their authored front, including fully opaque texels.
+                    s->cap.cull=item_alpha_shader(name.raw)?2:0;
                     alpha_plus=eq(name.raw,"xukmi/MainAlphaPlus") || eq(name.raw,"xukmi/MainAlphaPlusTess");
                     cloth_alpha=eq(name.raw,"Shader Forge/main_alpha") || eq(name.raw,"Koikano/main_clothes_alpha");
                     s->knit.enabled=eq(name.raw,"Rinfu/StockingShader");

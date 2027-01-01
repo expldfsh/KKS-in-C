@@ -612,9 +612,9 @@ Shaded main(float4 position:SV_Position,centroid float3 normal:TEXCOORD0,centroi
         o.color=o.guide=0;
         return o;
     }
-    // The replacement package requests two-sided fabric by default.
-    // An explicit CullMode only applies to the color pass.
-    if(capShadow.z>0 && capShadow.w==(front?1:2))discard;
+    // Apply material culling in both halves of the split alpha pass.
+    // Zero leaves ordinary two-sided cloth and accessories unchanged.
+    if(capShadow.w==(front?1:2))discard;
     bool eyePaint=(color.w>=4 && color.w<=7) || color.w==10;
     if((knitPattern.z>0 || style.x==3 || eyePaint) && !front)discard;
     if(layers.w>0 && front)discard;
