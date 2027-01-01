@@ -619,9 +619,11 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
         }
         const Stocking *k=&s->knit;
         MaterialSettings settings={
-            .color=v4(s->colors[0],(float)s->kind),
+            // Use body shading on exposed panels without inheriting the
+            // full body's coverage mask, depth bias or UV1 detail channels.
+            .color=v4(s->colors[0],(float)(s->skin_panel?BODY:s->kind)),
             .secondary=v4(s->colors[1],images[0]!=NULL),
-            .trim=v4(s->colors[2],images[1]?(s->kind==BODY && (a->partial&1)?2.f:1.f):0),
+            .trim=v4(s->colors[2],images[1] && !s->skin_panel?(s->kind==BODY && (a->partial&1)?2.f:1.f):0),
             .camera=v4(eye,cam.light),
             .layers={overlay_mode(s,MAP_UNDER,images[MAP_UNDER]),
                      s->replace?-1.f:overlay_mode(s,MAP_OVER,images[MAP_OVER]),(float)s->lens,0},

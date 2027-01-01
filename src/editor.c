@@ -329,6 +329,8 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
                 if(s->kind==CLOTH || s->kind==ACCESSORY || s->kind==HAIR)
                     s->studio_alpha=eq(name.raw,"Shader Forge/main_item_studio_alpha");
                 if(s->kind==CLOTH || s->kind==ACCESSORY){
+                    s->skin_panel=eq(name.raw,"Shader Forge/main_skin");
+                    if(s->skin_panel)shader=SHADER_BASE;
                     s->displacement.enabled=eq(name.raw,"xukmi/MainItemPlusTess") ||
                         eq(name.raw,"xukmi/MainAlphaPlusTess") || eq(name.raw,"xukmi/MainOpaquePlusTess");
                     s->displacement.maximum=4;
@@ -556,6 +558,9 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
     if(s->edited && !color_set && (!s->mask.pixels || s->shader==SHADER_IBL_ALPHA) &&
        (s->kind==CLOTH || s->kind==ACCESSORY))
         s->colors[0]=ONE;
+    // The body supplies the base color of replacement skin. An explicit
+    // material tint or a painted main texture takes priority.
+    if(s->skin_panel && !color_set)s->colors[0]=s->edited?ONE:a->skin;
     return true;
 }
 
@@ -842,9 +847,10 @@ void apply_overlays(Actor *a,Value plugins){
     if(!lookup.kind)return;
     for(int i=0;i<a->ns;i++){
         Surface *s=a->surfaces+i;
-        if(s->kind==BODY || s->kind==FACE){
-            layer(a,s,store,lookup,s->kind==BODY?3:4,false);
-            layer(a,s,store,lookup,s->kind==BODY?1:2,true);
+        if(s->kind==BODY || s->kind==FACE || s->skin_panel){
+            bool face=s->kind==FACE;
+            layer(a,s,store,lookup,face?4:3,false);
+            layer(a,s,store,lookup,face?2:1,true);
         }else if(s->kind==IRIS){
             bool right=strstr(s->name,"_R")!=NULL;
             layer(a,s,store,lookup,right?9:7,false);
@@ -931,6 +937,9 @@ void clothes_overlays(Actor *a,Value plugins,int outfit){
     if(row.kind!=MAP)return;
     for(int i=0;i<a->ns;i++){
         Surface *s=a->surfaces+i;
+        // These panels replace the underlying skin cut out by BodyMask.
+        // Reapplying a garment print or mask here would cover them twice.
+        if(s->skin_panel)continue;
         // A saved body mask can leave holes when the outer layer failed.
         // Only the top drives body coverage. Half wear switches the
         // active channels in the shader, including for a saved KCOX mask.

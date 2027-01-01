@@ -103,6 +103,12 @@ static void copy_rules(void){
     assert(editor_apply(&plain,&a,&light,source,2,0) && !blended(&light));
     light.mesh.ni=6;pixels[3]=255;
     assert(editor_apply(&plain,&a,&light,source,2,0) && !blended(&light));
+    Actor wearer={.skin={.79f,.66f,.55f}};
+    Surface insert={.kind=CLOTH,.skin_panel=true,.opacity=1};
+    assert(editor_apply(&plain,&wearer,&insert,source,1,0));
+    assert(insert.kind==CLOTH && insert.colors[0].y==wearer.skin.y);
+    insert.edited=true;
+    assert(editor_apply(&plain,&wearer,&insert,source,1,0) && insert.colors[0].y==1);
     const uint8_t studio[]="\x91\x85\xaa" "ObjectType" "\x01\xa4" "Slot" "\x00\xaf" "CoordinateIndex"
         "\x04\xac" "MaterialName" "\xa1x\xaa" "ShaderName" "\xd9\x23" "Shader Forge/main_item_studio_alpha";
     shader_data=(Bytes){studio,sizeof(studio)-1};
