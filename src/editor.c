@@ -878,13 +878,16 @@ static void refine_cloth(Actor *a){
 
 // Queue secondary maps until after the skin, clothing and face have their
 // base layers. These borrowed ranges never survive assembly.
-static int normal_encoding(const Image *map){
+static int normal_encoding(const Image *map,bool clothing){
     if(!map->pixels || map->format!=4)return 1;
     int count=map->w*map->h,step=SDL_max(1,count/1024);
     int replicated=0,alpha=0,samples=0,green=0;
     for(int i=0;i<count;i+=step){
         const uint8_t *p=map->pixels+i*4;
-        samples++;replicated+=abs(p[0]-p[1])<=2 && abs(p[1]-p[2])<=2;
+        // Exported A/G normals can have red replaced by white. Reading
+        // that constant as X tilts the entire panel into the shadow ramp.
+        bool duplicate=abs(p[0]-p[1])<=2 || (clothing && p[0]==255);
+        samples++;replicated+=duplicate && abs(p[1]-p[2])<=2;
         alpha+=p[3]<250;green+=p[1];
     }
     if(alpha*2<samples || replicated*5<samples*4)return 1;
@@ -905,10 +908,11 @@ void load_details(Actor *a){
         if(k==FX_CAP_NORMAL && s->cap.normal<=0)continue;
         if(!data.n)continue;
         if(install_layer(a,&s->fx[k],data,true,true)){
-            if(k==FX_CAP_NORMAL)s->cap.encoding=normal_encoding(&s->fx[k]);
+            if(k==FX_CAP_NORMAL)s->cap.encoding=normal_encoding(&s->fx[k],false);
             // Both IBL_Shader_alpha and the stocking shader read A/G directly.
             // The material editor's normal conversion only replaces red.
-            if(k<2)s->encoding[k]=(s->shader==SHADER_IBL_ALPHA || s->knit.enabled)?2:normal_encoding(&s->fx[k]);
+            if(k<2)s->encoding[k]=(s->shader==SHADER_IBL_ALPHA || s->knit.enabled)?2:
+                normal_encoding(&s->fx[k],s->native_cloth);
             a->edited++;
         }else a->ignored++;
     }

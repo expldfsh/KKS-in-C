@@ -556,6 +556,19 @@ static void shared_maps(void){
     }
     assert(!a.texture_bytes);
     a.surfaces[0].shader=SHADER_BASE;
+    // A packed, gamma-encoded cloth normal may have white in R.
+    // The other material shares the bytes but keeps its normal layout.
+    const uint8_t ag[]={255,187,187,127,255,188,187,129};
+    size_t size=0;
+    void *normal_png=tdefl_write_image_to_png_file_in_memory(ag,2,1,4,&size);
+    assert(normal_png);
+    a.surfaces[0].native_cloth=true;
+    for(int i=0;i<2;i++)a.surfaces[i].requested[FX_NORMAL]=(Bytes){normal_png,size};
+    load_details(&a);
+    assert(a.surfaces[0].encoding[0]==3 && a.surfaces[1].encoding[0]==1);
+    for(int i=0;i<2;i++)release_map(&a,&a.surfaces[i].fx[FX_NORMAL]);
+    a.surfaces[0].native_cloth=false;
+    mz_free(normal_png);
     a.texture_limit=8;
     assert(!install_map(&a,x,data,false) && !a.texture_bytes);
     // A coordinate mask follows the mounted top, not the bottom.
