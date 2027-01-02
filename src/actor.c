@@ -521,6 +521,18 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int renderer,int kind,in
     }
     if(mat && (style==HAIR || s->shader==SHADER_HAIR))hair_defaults(s,owner,mat);
     bool show=editor_apply(&ctx->editor,a,s,material_name,type,slot);
+    // A small garment may use an entire body mesh. Its prefab alpha
+    // mask, independent of the dye map, selects the visible islands.
+    size_t limit=a->texture_limit*7/8;
+    if(show && mat && style==CLOTH && !s->skin_panel && !s->under.pixels &&
+       !s->knit.enabled && !s->cap.uts && s->shader!=SHADER_IBL_ALPHA && a->texture_bytes<limit){
+        Image mask={0};
+        linked_map(ctx,u,owner,mat,&mask,"_AlphaMask");
+        if(mask.size<=limit-a->texture_bytes){
+            s->under=mask;
+            a->texture_bytes+=mask.size;
+        }else free(mask.pixels);
+    }
     if(mat && s->render_queue<0){
         Field queue=field(fields(owner,mat),"m_CustomRenderQueue");
         if(queue.node){
@@ -682,7 +694,10 @@ static void bind_coverage(Actor *a,Image *img,bool bra){
     for(int i=0;i<a->ns;i++){
         Surface *s=a->surfaces+i;
         if(s->kind!=CLOTH || (bra?s->category!=107:s->category!=200 && s->category!=210))continue;
-        if(s->under.pixels)continue;
+        // Keep explicit material edits. A bound outer layer replaces
+        // only the prefab's default mask.
+        if(s->under.ref)continue;
+        release_map(a,&s->under);
         s->under=*img;s->coverage=true;
         img->ref->users++;
     }
