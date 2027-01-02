@@ -480,7 +480,7 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int renderer,int kind,in
                 s->skin_panel=eq(name,"Shader Forge/main_skin");
                 if(style==CLOTH && !copy.n && cloth_shader(name))cloth=field(source,"m_SavedProperties");
                 s->studio_alpha=eq(name,"Shader Forge/main_item_studio_alpha");
-                if(eq(name,"Shader Forge/main_alpha") || eq(name,"Koikano/main_clothes_alpha") ||
+                if((cloth_shader(name) && shader_kind(name)==SHADER_ALPHA) ||
                    s->studio_alpha)s->shader=SHADER_ALPHA;
             }
         }

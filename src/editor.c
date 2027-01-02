@@ -118,6 +118,7 @@ ShaderKind shader_kind(Bytes name){
        eq(name,"xukmi/MainAlphaPlus") || eq(name,"xukmi/MainAlphaPlusTess") ||
        item_alpha_shader(name) ||
        eq(name,"xukmi/MainItemStudioAlphaPlus") || eq(name,"Koikano/main_clothes_alpha") ||
+       eq(name,"Koikano/low_clothes_alpha") || eq(name,"KKUSSalpha") ||
        eq(name,"KKUTSalpha") || eq(name,"Rinfu/StockingShader"))return SHADER_ALPHA;
     if(eq(name,"Shader Forge/main_item_emission") || eq(name,"Shader Forge/main_opaque") || eq(name,"Shader Forge/main_opaque2") ||
        eq(name,"xukmi/MainOpaquePlus") || eq(name,"xukmi/MainOpaquePlusTess") ||
@@ -193,7 +194,7 @@ static bool cap_property(Surface *s,Bytes key,float x){
     else return false;
     return true;
 }
-static bool property(Surface *s,Bytes key,Value value){
+static bool property_number(Value value,float *out){
     float x;
     if(value.kind==NUMBER)x=(float)value.number;
     else{
@@ -203,6 +204,12 @@ static bool property(Surface *s,Bytes key,Value value){
         if(end==buf || *end)return false;
     }
     if(!isfinite(x))return false;
+    *out=x;
+    return true;
+}
+static bool property(Surface *s,Bytes key,Value value){
+    float x;
+    if(!property_number(value,&x))return false;
     if(s->displacement.enabled){
         if(eq(key,"TessMax")){s->displacement.maximum=clampf(x,1,5);return true;}
         if(eq(key,"TessMin")){s->displacement.minimum=clampf(x,1,5);return true;}
@@ -320,7 +327,8 @@ bool renderer_visible(const Editor *e,Actor *a,const char *name,int type,int slo
 }
 bool cloth_shader(Bytes name){
     return eq(name,"Shader Forge/main_opaque") || eq(name,"Shader Forge/main_alpha") ||
-        eq(name,"Koikano/main_clothes_opaque") || eq(name,"Koikano/main_clothes_alpha");
+        eq(name,"Koikano/main_clothes_opaque") || eq(name,"Koikano/main_clothes_alpha") ||
+        eq(name,"Koikano/low_clothes_alpha");
 }
 // Only import properties consumed by this shader family. Unity saves
 // inactive fields too, including Standard's gloss and emission defaults.
@@ -356,6 +364,7 @@ bool editor_material(const Editor *e,Actor *a,Surface *s,Bytes material,int type
     unsigned material_dyes=0;
     bool alpha_plus=false,cloth_alpha=s->shader==SHADER_ALPHA,painted_mask=false;
     bool texture_item=false;
+    bool fabric_item=false,fabric_alpha=false;
     s->render_queue=-1;
     if(type==2 && integer(member(map_index(e->hair,slot),"ColorMatch"),0)){
         for(int i=0;i<a->ns-1;i++)if(a->surfaces[i].kind==HAIR){
@@ -381,7 +390,9 @@ bool editor_material(const Editor *e,Actor *a,Surface *s,Bytes material,int type
                 if(s->kind==CLOTH || s->kind==ACCESSORY || s->kind==HAIR)
                     s->studio_alpha=eq(name.raw,"Shader Forge/main_item_studio_alpha");
                 if(s->kind==CLOTH || s->kind==ACCESSORY){
-                    if(!cloth_shader(name.raw) && !eq(name.raw,"KKUSSitem") && !eq(name.raw,"KKUSS"))
+                    fabric_item=eq(name.raw,"KKUSSitem") || eq(name.raw,"KKUSS");
+                    fabric_alpha=eq(name.raw,"KKUSSalpha");
+                    if(!cloth_shader(name.raw) && !fabric_item && !fabric_alpha)
                         cloth=(Field){0};
                     s->skin_panel=eq(name.raw,"Shader Forge/main_skin");
                     if(s->skin_panel)shader=SHADER_BASE;
@@ -399,7 +410,7 @@ bool editor_material(const Editor *e,Actor *a,Surface *s,Bytes material,int type
                     // only their authored front, including fully opaque texels.
                     s->cap.cull=item_alpha_shader(name.raw)?2:0;
                     alpha_plus=eq(name.raw,"xukmi/MainAlphaPlus") || eq(name.raw,"xukmi/MainAlphaPlusTess");
-                    cloth_alpha=eq(name.raw,"Shader Forge/main_alpha") || eq(name.raw,"Koikano/main_clothes_alpha");
+                    cloth_alpha=fabric_alpha || (cloth_shader(name.raw) && shader==SHADER_ALPHA);
                     s->knit.enabled=eq(name.raw,"Rinfu/StockingShader");
                 }
                 if(!face_line(s->kind) || shader==SHADER_ALPHA || shader==SHADER_BASE)
@@ -420,6 +431,9 @@ bool editor_material(const Editor *e,Actor *a,Surface *s,Bytes material,int type
     }
     if(s->dual_ramp){s->shadow_edge=0;s->detail_strength=0;}
     if(cloth.node)cloth_defaults(s,cloth);
+    // The swap resets the previous garment's shadow tint. The item
+    // variants expose a scalar, the alpha variant a color.
+    if(fabric_item || fabric_alpha)s->shadow=(V4){.85f,.85f,.85f,1};
     if(s->knit.enabled){
         s->hosiery=true;
         s->knit=(Stocking){.enabled=true,.pattern=1,.scale=4,.repeat_x=1,.repeat_y=1,
@@ -471,7 +485,7 @@ bool editor_material(const Editor *e,Actor *a,Surface *s,Bytes material,int type
         }
         if(s->shader==SHADER_IBL_ALPHA && eq(key,"rimcolor")){
             s->colors[1]=vector(member(row,"Value"),ONE);a->edited++;
-        }else if(eq(key,"ShadowColor") || eq(key,"shadowcolor")){
+        }else if(!fabric_item && (eq(key,"ShadowColor") || eq(key,"shadowcolor"))){
             s->shadow=v4(vector(member(row,"Value"),ONE),1);a->edited++;
         }else if(eq(key,"1st_ShadeColor") || eq(key,"2nd_ShadeColor")){
             s->shade_color[key.p[0]=='2']=v4(vector(member(row,"Value"),ONE),1);a->edited++;
@@ -499,7 +513,14 @@ bool editor_material(const Editor *e,Actor *a,Surface *s,Bytes material,int type
     for(int i=0;list.raw.n && i<4096;i++){
         Value row=unpack(&list.raw);
         if(!matches(e,row,type,slot,a->slot) || !same(member(row,"MaterialName").raw,material))continue;
-        if(property(s,member(row,"Property").raw,member(row,"Value"))){a->float_edits++;a->edited++;}
+        Bytes key=member(row,"Property").raw;
+        Value value=member(row,"Value");
+        if(fabric_item && eq(key,"ShadowPower")){
+            float power;
+            if(!property_number(value,&power))continue;
+            s->shadow=v4(mul(ONE,clampf(power,0,1)),1);
+        }else if(!property(s,key,value))continue;
+        a->float_edits++;a->edited++;
     }
     list=e->textures;
     for(int i=0;list.raw.n && i<4096;i++){
