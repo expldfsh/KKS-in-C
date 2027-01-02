@@ -1018,7 +1018,7 @@ static bool build_actor(Build *job){
     // Resolve garment-dependent body adjustments after attachment. A requested
     // layer may have been absent, hidden or replaced by its half-dressed variant.
     Value sliders=member(card->body,"shapeValueBody");
-    BodyFit fit=outfit_fit(sliders,card->plugins,a->slot,a->garments & ~a->partial);
+    BodyFit fit=outfit_fit(sliders,card->plugins,NULL,a->slot,a->garments & ~a->partial);
     shape_read(a,job->body_curve,ctx.root,sliders,false,fit);
     if(integer(member(card->body,"typeBone"),0)){
         Unity table;

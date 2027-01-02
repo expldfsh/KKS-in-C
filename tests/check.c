@@ -42,16 +42,18 @@ static void component_edits(void){
     assert(a.ignored==1 && !bones[0].spring.authored);
 }
 static void hair_slots(void){
-    // Hair length belongs to an accessory in a specific saved outfit.
+    // Card data is indexed by outfit, standalone data directly by slot.
     const uint8_t packed[]="\x81\xd9\x2f" "com.deathweasel.bepinex.hairaccessorycustomizer"
-        "\x92\x00\x81\xaf" "HairAccessories" "\xc4\x11\x81\x03\x81\x05\x81\xaa" "HairLength" "\x01";
+        "\x92\x00\x82\xaf" "HairAccessories" "\xc4\x11\x81\x03\x81\x05\x81\xaa" "HairLength" "\x01"
+        "\xb9" "CoordinateHairAccessories" "\xc4\x0f\x81\x02\x81\xaa" "HairLength" "\x00";
     Bytes data={packed,sizeof(packed)-1};
     Value plugins=unpack(&data);
     assert(plugins.kind==MAP && !data.n);
     assert(!editor_read(plugins,0).hair.kind);
-    Editor card=editor_read(plugins,3);
+    Editor card=editor_read(plugins,3),trial=editor_read(plugins,-1);
     assert(integer(member(map_index(card.hair,5),"HairLength"),-1)==1);
-    assert(!map_index(card.hair,2).kind);
+    assert(integer(member(map_index(trial.hair,2),"HairLength"),-1)==0);
+    assert(!map_index(card.hair,2).kind && !map_index(trial.hair,5).kind);
 }
 static void renderer_visibility(void){
     // Property 1 controls shadow casting separately from renderer enablement.
@@ -74,6 +76,11 @@ static void renderer_visibility(void){
     b=(Bytes){hide,sizeof(hide)-1};
     e.renderers=unpack(&b);
     assert(!renderer_visible(&e,&a,"proxy",2,0,false));
+    a.slot=0;
+    assert(renderer_visible(&e,&a,"proxy",2,0,false));
+    e.standalone=true;
+    assert(!renderer_visible(&e,&a,"proxy",2,0,false));
+    assert(renderer_visible(&e,&a,"proxy",2,1,false));
 }
 static void copy_rules(void){
     // Repeated records appear after merging a coordinate. Drawing the
@@ -172,6 +179,8 @@ static void copy_rules(void){
     assert(editor_apply(&e,&a,&iris,source,4,0) && !iris.glint_color[0].w);
     assert(iris.glint_color[1].w==1 && iris.glint_color[1].y==1);
     assert(editor_apply(&e,&a,&skin,source,4,0) && !skin.glint_color[1].w);
+    e.standalone=true;
+    assert(material_copies(&e,source,2,0,1,names,1)==1 && eq(names[0],"y"));
 }
 static void garment_shape(void){
     const uint8_t values[]={0x9e,0,0,0,0,1,0,1,1,0,1,1,1,1,1};
@@ -182,13 +191,14 @@ static void garment_shape(void){
         "\xae" "Pushup_BraData" "\x81\x04\x83\xac" "EnablePushup" "\x01\xab" "UseAdvanced" "\x01\xa4" "Size" "\x02";
     data=(Bytes){ext,sizeof(ext)-1};
     Value plugin=unpack(&data);
-    assert(!outfit_fit(sliders,plugin,4,0).active);
-    assert(!outfit_fit(sliders,plugin,3,1).active);
-    BodyFit fit=outfit_fit(sliders,plugin,4,1);
+    assert(!outfit_fit(sliders,plugin,NULL,4,0).active);
+    assert(!outfit_fit(sliders,plugin,NULL,3,1).active);
+    BodyFit fit=outfit_fit(sliders,plugin,NULL,4,1);
     assert(fit.active && fit.value[0]==1.1f && fit.value[1]==1 && fit.value[5]==0);
     assert(!fit.value[7] && !fit.value[9] && fit.value[8]==1);
-    fit=outfit_fit(sliders,plugin,4,5);
+    fit=outfit_fit(sliders,plugin,NULL,4,5);
     assert(fit.active && fit.value[0]==2 && fit.value[1]==0);
+    assert(!outfit_fit(sliders,plugin,&(Value){0},4,1).active);
     assert(item(sliders,4).number==1);
 }
 static void light_profile(void){

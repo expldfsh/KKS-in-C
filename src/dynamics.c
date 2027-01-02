@@ -94,7 +94,7 @@ void edit_dynamics(Actor *a,const Prefab *p,const int *map,Value edits,int outfi
     for(int i=0;i<4096 && edits.raw.n;i++){
         Value row=unpack(&edits.raw);
         if(integer(member(row,"Slot"),-1)!=accessory ||
-           integer(member(row,"CoordinateIndex"),-1)!=outfit)continue;
+           (outfit>=0 && integer(member(row,"CoordinateIndex"),-1)!=outfit))continue;
         Bytes name=member(row,"BoneName").raw;
         bool matched=false;
         for(int root=0;root<p->count;root++){

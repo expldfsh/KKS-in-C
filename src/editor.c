@@ -15,7 +15,7 @@ Editor editor_read(Value plugins,int outfit){
     Value editor=member(plugins,"com.deathweasel.bepinex.materialeditor");
     Value hair=member(plugins,"com.deathweasel.bepinex.hairaccessorycustomizer");
     Value fields=item(editor,1);
-    Editor e={0};
+    Editor e={.standalone=outfit<0};
     int version=integer(item(editor,0),-1);
     if(version==0 || version==1){
         e.images=embedded(member(fields,"TextureDictionary"));
@@ -30,16 +30,19 @@ Editor editor_read(Value plugins,int outfit){
     if(integer(item(physics,0),-1)==0)
         e.dynamics=embedded(member(item(physics,1),"AccessoryDynamicBoneData"));
     if(integer(item(hair,0),-1)==0)
-        e.hair=map_index(embedded(member(item(hair,1),"HairAccessories")),outfit);
+        e.hair=e.standalone?embedded(member(item(hair,1),"CoordinateHairAccessories")):
+            map_index(embedded(member(item(hair,1),"HairAccessories")),outfit);
     return e;
 }
 static bool targets_outfit(Value record,int type,int outfit){
     int coord=integer(member(record,"CoordinateIndex"),-1);
     return coord==outfit || (coord==0 && (type==4 || type==3));
 }
-static bool matches(Value record,int type,int slot,int outfit) {
+// A standalone file contains just one outfit. Its rows may still carry
+// the saved coordinate index of the character that exported it.
+static bool matches(const Editor *e,Value record,int type,int slot,int outfit) {
     return integer(member(record,"ObjectType"),-1)==type &&
-           integer(member(record,"Slot"),-1)==slot && targets_outfit(record,type,outfit);
+           integer(member(record,"Slot"),-1)==slot && (e->standalone || targets_outfit(record,type,outfit));
 }
 // The row budget belongs to one outfit. A busy card can store thousands
 // of properties for other outfits before the current one's first row.
@@ -86,7 +89,7 @@ int material_copies(const Editor *e,Bytes material,int type,int slot,int outfit,
     int count=0;
     for(size_t i=0;i<list.count && i<4096 && list.raw.n && count<capacity;i++){
         Value row=unpack(&list.raw);
-        if(!matches(row,type,slot,outfit) ||
+        if(!matches(e,row,type,slot,outfit) ||
            !same(member(row,"MaterialName").raw,material))continue;
         Value copy=member(row,"MaterialCopyName");
         if(copy.kind!=TEXT || !copy.raw.n || same(copy.raw,material))continue;
@@ -242,7 +245,7 @@ static bool property(Surface *s,Bytes key,Value value){
     else return false;
     return true;
 }
-// Texture IDs are local to their image dictionaries.
+// A card and a trial outfit can have unrelated images with identical TexIDs.
 // The immutable encoded ranges live through assembly. Keep their identities
 // only for equality tests, never dereference them after assembly.
 void release_map(Actor *a,Image *map){
@@ -299,7 +302,7 @@ bool renderer_visible(const Editor *e,Actor *a,const char *name,int type,int slo
     Value list=e->renderers;
     for(int i=0;list.raw.n && i<4096;i++){
         Value row=unpack(&list.raw);
-        if(!matches(row,type,slot,a->slot) || !eq(member(row,"RendererName").raw,name))continue;
+        if(!matches(e,row,type,slot,a->slot) || !eq(member(row,"RendererName").raw,name))continue;
         int prop=integer(member(row,"Property"),-1);
         Value saved=member(row,"Value");
         int mode=integer(saved,-1);
@@ -329,7 +332,7 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
         list=e->shaders;
         for(int i=0;list.raw.n && i<4096;i++){
             Value row=unpack(&list.raw);
-            if(!matches(row,type,slot,a->slot) || !same(member(row,"MaterialName").raw,material))continue;
+            if(!matches(e,row,type,slot,a->slot) || !same(member(row,"MaterialName").raw,material))continue;
             int queue=integer(member(row,"RenderQueue"),-1);
             if(queue>=0 && queue<=5000)s->render_queue=queue;
             if(s->kind==IRIS || s->kind==WHITE)continue;
@@ -408,7 +411,7 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
     list=e->colors;
     for(int i=0;list.raw.n && i<4096;i++){
         Value row=unpack(&list.raw);
-        if(!matches(row,type,slot,a->slot) || !same(member(row,"MaterialName").raw,material))continue;
+        if(!matches(e,row,type,slot,a->slot) || !same(member(row,"MaterialName").raw,material))continue;
         Bytes key=member(row,"Property").raw;
         if(s->kind==IRIS && (eq(key,"overcolor1") || eq(key,"overcolor2"))){
             int layer=eq(key,"overcolor2");
@@ -452,13 +455,13 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
     list=e->floats;
     for(int i=0;list.raw.n && i<4096;i++){
         Value row=unpack(&list.raw);
-        if(!matches(row,type,slot,a->slot) || !same(member(row,"MaterialName").raw,material))continue;
+        if(!matches(e,row,type,slot,a->slot) || !same(member(row,"MaterialName").raw,material))continue;
         if(property(s,member(row,"Property").raw,member(row,"Value"))){a->float_edits++;a->edited++;}
     }
     list=e->textures;
     for(int i=0;list.raw.n && i<4096;i++){
         Value row=unpack(&list.raw);
-        if(!matches(row,type,slot,a->slot) || !same(member(row,"MaterialName").raw,material))continue;
+        if(!matches(e,row,type,slot,a->slot) || !same(member(row,"MaterialName").raw,material))continue;
         Bytes key=member(row,"Property").raw;
         int id=integer(member(row,"TexID"),-1);
         // On the iris these are independent highlight layers. The same
@@ -880,14 +883,16 @@ void apply_overlays(Actor *a,Value plugins){
 
 // Pushup v0 stores the unclothed values separately from the current
 // sliders. Treat a coordinate as a layer over that base, never as an
-// edit to the card.
+// edit to the card. Entries can be indexed maps or standalone records.
 static Value fit_fields(Value plugins){
     Value v=member(plugins,"com.deathweasel.bepinex.pushup");
     return integer(item(v,0),-1)==0?item(v,1):(Value){0};
 }
 static Value fit_layer(Value fields,bool top,int slot){
-    const char *key=top?"Pushup_TopData":"Pushup_BraData";
-    Value layer=map_index(embedded(member(fields,key)),slot);
+    const char *key=slot<0?(top?"PushupCoordinate_TopData":"PushupCoordinate_BraData"):
+                          (top?"Pushup_TopData":"Pushup_BraData");
+    Value layer=embedded(member(fields,key));
+    if(slot>=0)layer=map_index(layer,slot);
     return integer(member(layer,"EnablePushup"),0)?layer:(Value){0};
 }
 static float fit_value(Value fields,const char *key,float original){
@@ -897,13 +902,15 @@ static float fit_value(Value fields,const char *key,float original){
 static float stronger(Value top,Value bra,const char *key){
     return clampf(fmaxf(fit_value(top,key,0),fit_value(bra,key,0)),0,1);
 }
-BodyFit outfit_fit(Value sliders,Value plugins,int slot,unsigned worn){
+BodyFit outfit_fit(Value sliders,Value plugins,const Value *coordinate,int slot,unsigned worn){
     static const char *fields[]={"Size","VerticalPosition","HorizontalAngle","HorizontalPosition",
         "VerticalAngle","Depth","Roundness","AreolaDepth","NippleWidth","NippleDepth"};
     BodyFit fit={0};
     Value card=fit_fields(plugins),base=embedded(member(card,"Pushup_BodyData"));
-    Value top=(worn&1)?fit_layer(card,true,slot):(Value){0};
-    Value bra=(worn&4)?fit_layer(card,false,slot):(Value){0};
+    Value active=coordinate?fit_fields(*coordinate):card;
+    if(coordinate)slot=-1;
+    Value top=(worn&1)?fit_layer(active,true,slot):(Value){0};
+    Value bra=(worn&4)?fit_layer(active,false,slot):(Value){0};
     if(!base.kind && !top.kind && !bra.kind)return fit;
     Value advanced=integer(member(top,"UseAdvanced"),0)?top:
                    integer(member(bra,"UseAdvanced"),0)?bra:(Value){0};
@@ -942,7 +949,9 @@ void clothes_overlays(Actor *a,Value plugins,int outfit){
     int version=integer(item(plugin,0),-1);
     if(version!=1 && version!=2)return;
     Value store=embedded(member(item(plugin,1),"Overlays"));
-    Value row=map_index(store,outfit);
+    Value row=map_index(store,outfit<0?0:outfit);
+    // Standalone coordinate cards may omit the outer coordinate map.
+    if(outfit<0 && !row.kind)row=store;
     if(row.kind!=MAP)return;
     for(int i=0;i<a->ns;i++){
         Surface *s=a->surfaces+i;
