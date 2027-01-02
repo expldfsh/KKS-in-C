@@ -238,11 +238,21 @@ static void fabric_controls(void){
     assert(editor_apply(&light,&a,&bottom,name,1,5) && bottom.rim==1 && bottom.rim_power==0);
     Surface swapped={.kind=CLOTH,.shader=SHADER_IBL_ALPHA,.edited=true,.mask={.pixels=(uint8_t*)"x"}};
     assert(editor_apply(&e,&a,&swapped,name,1,5) && len(sub(swapped.colors[0],ONE))==0);
+    Surface atlas={.kind=CLOTH,.tex=swapped.mask,.colors={{1,0,0}}};
+    Surface masked=atlas,solid=atlas,prop=atlas;
+    masked.mask=atlas.tex;
+    solid.tex=(Image){0};
+    prop.kind=ACCESSORY;
+    assert(editor_apply(&e,&a,&atlas,name,1,5) && len(sub(atlas.colors[0],ONE))==0);
+    assert(editor_apply(&e,&a,&masked,name,1,5) && masked.colors[0].y==0);
+    assert(editor_apply(&e,&a,&solid,name,1,5) && solid.colors[0].y==0);
+    assert(editor_apply(&e,&a,&prop,name,2,5) && prop.colors[0].y==0);
     const uint8_t tint[]="\x91\x86\xaa" "ObjectType" "\x01\xa4" "Slot" "\x05\xaf" "CoordinateIndex"
         "\x04\xac" "MaterialName" "\xa1x\xa8" "Property" "\xa5" "Color" "\xa5" "Value" "\x94\x00\x01\x00\x01";
     data=(Bytes){tint,sizeof(tint)-1};
     e.colors=unpack(&data);
     assert(editor_apply(&e,&a,&swapped,name,1,5) && len(sub(swapped.colors[0],v(0,1,0)))==0);
+    assert(editor_apply(&e,&a,&atlas,name,1,5) && len(sub(atlas.colors[0],v(0,1,0)))==0);
     Surface uniform={.kind=CLOTH,.edited=true,.mask=swapped.mask};
     assert(editor_apply(&e,&a,&uniform,name,1,5));
     assert(len(sub(uniform.colors[0],v(0,1,0)))==0);

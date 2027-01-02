@@ -568,11 +568,15 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
     if(s->edited && s->kind==CLOTH && (s->cap.uts || (generated && !painted_mask))){
         for(int k=0;k<3;k++)if(!(material_dyes&(1u<<k)))s->colors[k]=ONE;
     }
-    // Clothing dyes feed CustomTextureCreate. Replacing its result does
-    // not tint that result again. IBL has no color-mask input even when
-    // the source garment retains the old dye mask after a shader swap.
-    if(s->edited && !color_set && (!s->mask.pixels || s->shader==SHADER_IBL_ALPHA) &&
-       (s->kind==CLOTH || s->kind==ACCESSORY))
+    // A prefab can ship a finished main map without a dye mask. The
+    // coordinate still stores colors, sometimes from a different outfit.
+    // Only an explicit material tint belongs on that artwork. A missing
+    // main map still needs the solid fallback color.
+    bool painted=s->kind==CLOTH && generated && s->tex.pixels && !s->mask.pixels;
+    // IBL replacements have no dye input even if the old mask survives.
+    bool replacement=s->edited && (s->kind==CLOTH || s->kind==ACCESSORY) &&
+        (!s->mask.pixels || s->shader==SHADER_IBL_ALPHA);
+    if(!color_set && (painted || replacement))
         s->colors[0]=ONE;
     // The body supplies the base color of replacement skin. An explicit
     // material tint or a painted main texture takes priority.
