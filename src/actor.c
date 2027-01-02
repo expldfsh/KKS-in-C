@@ -185,7 +185,7 @@ typedef struct {
     const Catalog *db;
     Bytes body_curve;
     Image bra_mask,inner_mask;
-    bool allow_bra,no_bra;
+    bool torso_top,allow_bra,no_bra;
     Card *card;
     Actor *a;
     ModIndex index;
@@ -634,6 +634,7 @@ static void place_accessory(Actor *a,const Prefab *p,const int *map,Value move,b
     bool fallback=pivots[0]<0 && pivots[1]<0;
     if(fallback && !fixed)pivots[0]=0;
     for(int j=0;j<2;j++)if(pivots[j]>=0){
+        if(map[pivots[j]]<a->base)continue;
         Bone *pivot=a->bones+map[pivots[j]];
         // Native N_move values are assignments. HideHair accessories use
         // identity pivots, even if a prior item left saved offsets here.
@@ -733,6 +734,7 @@ static void bind_coverage(Actor *a,Image *img,bool bra){
     }
     release_map(a,img);
 }
+static bool head_socket(const Actor *a,int parent);
 static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value spec,const Part *part) {
     Prefab p;
     ctx->map_count=0;
@@ -740,6 +742,7 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
     if(!prefab_read(&p,u,name))return 0;
     int *map=calloc(p.count,sizeof(int));
     int before=a->ns;
+    Value hair_edits=ctx->editor.hair;
     // A garment in an accessory slot still carries a complete body skin.
     // Preserve the slot's material edits and visibility, but never parent a
     // second skeleton (sometimes exported at 100x scale) under its socket.
@@ -748,7 +751,12 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
     // A converted legwear prefab retains its skinned clothing renderers
     // but has an accessory category and independent material slot.
     bool legwear=false;
-    if(kind==ACCESSORY && !wearable && body_armature(&p)>=0){
+    bool body_rig=kind==ACCESSORY && body_armature(&p)>=0;
+    // A reused slot can carry a hair edit from a previous accessory.
+    // Treating a skinned belt as hair would create a second skeleton
+    // under the waist socket and apply the waist transform twice.
+    if(body_rig && !head_socket(a,parent))ctx->editor.hair=(Value){0};
+    if(body_rig && !wearable){
         for(int j=0;j<p.count;j++)if(p.j[j].renderer && !strncmp(p.j[j].name,"o_panst_",8)){
             layer=clothing_layer(110);
             legwear=true;
@@ -899,6 +907,9 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
         }
         if(cat==201 || cat==211)
             layer_mask(ctx,u,part,&ctx->inner_mask,part->inner_mask,part->inner_mask_ab);
+        // A modular uniform can consist solely of a collar and a bow.
+        // Only a successfully assembled torso piece implies coverage.
+        ctx->torso_top|=cat==105 || cat==200 || cat==210;
         ctx->no_bra|=part->not_bra;
         ctx->allow_bra|=part->bra_flag || ctx->bra_mask.pixels!=NULL;
     }
@@ -907,6 +918,7 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
     if(legwear && a->ns>before)a->garments|=1u<<layer;
     if(selected==2 && a->ns>before)a->partial|=1u<<layer;
 done:
+    ctx->editor.hair=hair_edits;
     free(map);prefab_free(&p);
     return kind<0?a->base:a->ns-before;
 }
@@ -1135,7 +1147,7 @@ static bool build_actor(Build *job,const Card *trial,Redirects trial_refs){
         if(id>0 || replacement)a->configured|=bit;
         if(a->wear.off&bit)continue;
         unsigned outer=a->garments & ~a->partial;
-        if(i==2 && (outer&1) && (ctx.no_bra || !ctx.allow_bra))continue;
+        if(i==2 && (outer&1) && (ctx.no_bra || (ctx.torso_top && !ctx.allow_bra)))continue;
         if(i==3 && (outer&2))continue;
         ctx.clothing=i;
         int before=a->ns;
