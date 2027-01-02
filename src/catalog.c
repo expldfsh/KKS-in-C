@@ -77,7 +77,7 @@ static void read_table(Catalog *c,Bytes src) {
             strcpy(p.ab,p.mask_ab);
             strcpy(p.name,p.mask);
         }
-        if(cat==432){
+        if(cat==430 || cat==432){
             strcpy(p.ab,p.tex_ab);
             strcpy(p.name,p.texture);
         }

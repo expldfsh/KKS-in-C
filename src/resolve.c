@@ -27,7 +27,8 @@ const Reference *redirect(const Redirects *r,int cat,int id,int outfit,int acces
         if(accessory>=0)snprintf(prefix,sizeof(prefix),"accessory%d.",accessory);
         else strcpy(prefix,"ChaFileClothes.");
     }else if(accessory>=0)snprintf(prefix,sizeof(prefix),"outfit%d.accessory%d.",outfit,accessory);
-    else if((cat>=105 && cat<=119) || (cat>=200 && cat<=212))snprintf(prefix,sizeof(prefix),"outfit%d.",outfit);
+    else if((cat>=105 && cat<=119) || (cat>=200 && cat<=212) || cat==430)
+        snprintf(prefix,sizeof(prefix),"outfit%d.",outfit);
     for(int i=0;i<r->count;i++){
         const Reference *p=r->refs+i;
         if(p->cat!=cat || (p->slot!=id && p->local!=id))continue;
@@ -98,7 +99,10 @@ ListResult csv_lookup(Bytes csv,int cat,int id,Part *out) {
         result=LIST_INVALID;
         Part p={.category=cat,.id=id};
         const char *ab=cell(keys,data,n,"MainAB"),*name=cell(keys,data,n,"MainData");
-        if(cat==423){
+        if(cat==430){
+            ab=cell(keys,data,n,"MainTexAB");
+            name=cell(keys,data,n,"MainTex");
+        }else if(cat==423){
             name=cell(keys,data,n,"NipTex");
         }else if(cat==409){
             ab=cell(keys,data,n,"ColorMaskAB");
