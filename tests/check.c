@@ -17,6 +17,9 @@
 #include "batch.h"
 #include "garment.h"
 #include "editor.h"
+static bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,int slot){
+    return editor_material(e,a,s,material,type,slot,(Field){0});
+}
 
 static void component_edits(void){
     const uint8_t packed[]="\x91\x84\xa4" "Slot" "\x02\xaf" "CoordinateIndex" "\x01"
@@ -219,6 +222,9 @@ static void fabric_controls(void){
         FABRIC_ROW("\xa9" "Occlusion","\xa4" "0.25");
     const uint8_t rim[]="\x92" FABRIC_ROW("\xa4" "rimV","\x01")
         FABRIC_ROW("\xa8" "rimpower","\x00");
+    const uint8_t cloth_values[]="\x93" FABRIC_ROW("\xac" "DetailBLineG","\x01")
+        FABRIC_ROW("\xad" "SpeclarHeight","\xa3" "0.8")
+        FABRIC_ROW("\xb1" "notusetexspecular","\x01");
     #undef FABRIC_ROW
     Bytes data={values,sizeof(values)-1},name={(const uint8_t*)"x",1};
     Editor e={.floats=unpack(&data)};
@@ -236,6 +242,23 @@ static void fabric_controls(void){
     Bytes edge={rim,sizeof(rim)-1};
     Editor light={.floats=unpack(&edge)};
     assert(editor_apply(&light,&a,&bottom,name,1,5) && bottom.rim==1 && bottom.rim_power==0);
+    assert(cloth_shader((Bytes){(const uint8_t*)"Shader Forge/main_opaque",24}));
+    assert(!cloth_shader((Bytes){(const uint8_t*)"Shader Forge/main_skin",22}));
+    Node empty={0};
+    Field saved={.node=&empty};
+    Bytes options={cloth_values,sizeof(cloth_values)-1};
+    Editor config={.floats=unpack(&options)};
+    Surface jacket={.kind=CLOTH,.shader=SHADER_ALPHA,.opacity=1};
+    assert(editor_material(&config,&a,&jacket,name,1,5,saved));
+    assert(jacket.native_cloth && jacket.dual_ramp && blended(&jacket));
+    assert(jacket.spec_alpha==1 && jacket.detail_line==1 && jacket.spec_height==.8f && jacket.spec_clear==1);
+    const uint8_t switch_shader[]="\x91\x85\xaa" "ObjectType" "\x01\xa4" "Slot" "\x05\xaf" "CoordinateIndex"
+        "\x04\xac" "MaterialName" "\xa1x\xaa" "ShaderName" "\xb0" "IBL_Shader_alpha";
+    options=(Bytes){switch_shader,sizeof(switch_shader)-1};
+    config.shaders=unpack(&options);
+    Surface replaced={.kind=CLOTH,.opacity=1};
+    assert(editor_material(&config,&a,&replaced,name,1,5,saved));
+    assert(!replaced.native_cloth && !replaced.dual_ramp && replaced.shader==SHADER_IBL_ALPHA);
     Surface swapped={.kind=CLOTH,.shader=SHADER_IBL_ALPHA,.edited=true,.mask={.pixels=(uint8_t*)"x"}};
     assert(editor_apply(&e,&a,&swapped,name,1,5) && len(sub(swapped.colors[0],ONE))==0);
     Surface atlas={.kind=CLOTH,.tex=swapped.mask,.colors={{1,0,0}}};

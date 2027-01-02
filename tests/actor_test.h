@@ -41,6 +41,13 @@ static int actor_test(const char *root,const char *path,int slot,const char *tri
         }
         printf("part=%d kind=%d mesh=%d/%d bindings=%d weighted=%d tangents=%d shader=%d edited=%d color=%.3f/%.3f/%.3f alpha=%.3f gloss=%.3f metallic=%.3f rim=%.3f\n",
             i,s.kind,m.nv,m.ni/3,m.nb,weighted,tangents,s.shader,s.edited,s.colors[0].x,s.colors[0].y,s.colors[0].z,s.opacity,s.gloss,s.metallic,s.rim);
+        if(s.native_cloth){
+            assert(s.kind==CLOTH && s.dual_ramp && !s.knit.enabled && !s.cap.uts);
+            printf("cloth=%d spec=%.3f/%.3f/%.3f selector=%.3f/%.3f shadow=%.3f/%.3f maps=%d/%d/%d/%d\n",
+                i,s.specular_power,s.spec_alpha,s.spec_height,s.detail_strength,s.detail_line,
+                s.shadow_extend,s.shadow_edge,!!s.fx[FX_NORMAL].pixels,!!s.fx[FX_DETAIL].pixels,
+                !!s.fx[FX_CAP_MASK].pixels,!!s.fx[FX_RAMP].pixels);
+        }
         for(int k=0;k<3;k++)if(s.prints[k].id){
             DyePattern p=s.prints[k];
             printf("print=%d/%d id=%d repeat=%.3f/%.3f strength=%.3f\n",i,k,p.id,p.uv.x,p.uv.y,p.ink.w);

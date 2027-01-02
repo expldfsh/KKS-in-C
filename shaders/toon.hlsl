@@ -278,15 +278,20 @@ float3 strandTone(float3 albedo,float nl,float nv,float detail){
 }
 // main_opaque uses the scene ramp for diffuse light and AnotherRamp
 // for the half vector. The line/detail selector is not an emissive mask.
-float3 clothTone(float3 albedo,float light,float nh,float2 uv,float2 detail){
-    float2 lines=0;
-    if(rampControl.w>0)lines=capMask.Sample(capMaskSampler,uv*capMaskST.xy+capMaskST.zw).rg;
+float3 clothTone(float3 albedo,float light,float nh,float2 lines,float2 detail){
     float select=lerp(lines.r,detail.r,saturate(channels.z));
     float diffuse=sceneLight(light);
     float sheen=channels.w>0?rampMap.SampleLevel(sceneSampler,abs(nh)*rampST.xy+rampST.zw,0).r:1;
     float lit=lerp(diffuse,sheen,select)*(1-1.2*rampControl.y*max(lines.g,detail.g));
     float3 shadow=ambientShadow(albedo*(shadowTint.a>0?shadowTint.rgb:1));
     shadow*=1-min(select,channels.w>0?channels.w-1:0);
+    if(clothControl.x>0){
+        // Scene shadow depth can be zero. The material's baked creases
+        // and their tint still belong to the garment under flat lighting.
+        float3 crease=lerp(1,shadowTint.rgb,shadowTint.a);
+        float3 direct=lerp(shadow*crease,1,saturate(lit));
+        return direct*lerp(1,crease,max(detail.g,lines.g)*(1-rampControl.y));
+    }
     return lerp(shadow,1,lit);
 }
 float2 irisUV(float2 uv,float2 offset){
@@ -462,7 +467,7 @@ float4 shadePixel(float3 normal,float2 uv,float3 bodyLayer,float3 world,float4 t
         }else{
             // The native opaque pass still cuts out MainTex alpha at .5.
             // Unrelated opaque shaders may use alpha for other data.
-            if(rampControl.x>0)clip(t.a-.5);
+            if(rampControl.x>0 && !blendAlpha)clip(t.a-.5);
             else if(!blendAlpha && !opaque)clip(t.a-properties.x);
             if(layerFlags.w>0){
                 float3 dye=lerp(lerp(lerp(1,color.rgb,m.r),secondary.rgb,m.g),trim.rgb,m.b);
@@ -539,7 +544,10 @@ float4 shadePixel(float3 normal,float2 uv,float3 bodyLayer,float3 world,float4 t
         if(!channels.w && !shade1.a && !shade2.a)tone=1;
         tone*=lerp(shadowTint.rgb,1,facePaint(kind)?sceneLight(light):shade);
     }
-    if(rampControl.x>0)tone=clothTone(albedo,light,dot(n,normalize(key+eye)),uv,detail.rg);
+    float2 lines=0;
+    float nh=dot(n,normalize(key+eye));
+    if(rampControl.w>0)lines=capMask.Sample(capMaskSampler,uv*capMaskST.xy+capMaskST.zw).rg;
+    if(rampControl.x>0)tone=clothTone(albedo,light,nh,lines,detail.rg);
     // Detail red selects highlights. In skin atlases it marks the bridge of
     // the nose and cheek glints, not a dye or a dark decal.
     float glint=strand || layerFlags.w>0 || rampControl.x>0?0:saturate(detail.r*channels.z);
@@ -588,6 +596,21 @@ float4 shadePixel(float3 normal,float2 uv,float3 bodyLayer,float3 world,float4 t
     float spec=properties.z*pow(saturate(dot(n,normalize(eye+key))),32)*.22;
     spec+=glint*(skin?.105:.22)*smoothstep(-.15,.45,light)*(.35+.65*facing);
     spec+=specular.w*pow(saturate(dot(n,normalize(eye+key))),24)*.18;
+    if(clothControl.x>0){
+        // On generated clothes the red channel is a relief mask. Offset
+        // its highlight in tangent space without shifting the printed dye.
+        float relief=detail.r;
+        float3 axis,bitangent;
+        if(rampControl.x==2 && clothControl.w<1 && tangentFrame(normalize(normal),tangent,world,uv,axis,bitangent)){
+            float2 offset=float2(dot(eye,axis),dot(eye,bitangent))*(clothControl.w-1)*.8;
+            relief=detailMap.Sample(detailSampler,(uv+offset)*detailST.xy+detailST.zw).r;
+        }
+        float power=specular.w;
+        float highlight=power*clothControl.z*pow(saturate(nh),max(1,256*power));
+        spec=highlight*(1-detail.r)+(1-clothLight.x)*min(power,relief*relief);
+        float edge=min(.6,pow(1-facing,1+9*finish.x))*properties.w;
+        rim=specular.rgb*edge*(1-detail.g)*saturate(1-detail.b/.36);
+    }
     float3 lit=albedo*tone;
     if(capShadow.z>0){
         // Map reuse is continuous and happens before tint. Missing shade
@@ -608,6 +631,12 @@ float4 shadePixel(float3 normal,float2 uv,float3 bodyLayer,float3 world,float4 t
     }
     // Both UTS blend branches preserve the rim outside the multiply.
     lit=capShadow.z>0?saturate(lit+rim):lit+rim;
+    // Seam coverage is distinct from the selector for the second ramp.
+    // Keep the ink in the garment's hue, including on pale fabrics.
+    if(clothControl.x>0){
+        float seam=lerp(lines.g,detail.b,clothControl.y);
+        lit=lerp(.5*albedo,lit,pow(clothControl.x,seam));
+    }
     lit*=camera.w;
     // main_item_emission gates both stages by the saved power.
     // R selects the lit area and G excludes it, including neutral decals.

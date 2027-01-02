@@ -222,6 +222,9 @@ static bool property(Surface *s,Bytes key,Value value){
     else if(eq(key,"EmissionPower"))s->emission=clampf(x,0,4);
     else if(eq(key,"Metallic"))s->metallic=clampf(x,0,1);
     else if(eq(key,"DetailRLineR"))s->detail_strength=clampf(x,0,2);
+    else if(s->native_cloth && eq(key,"DetailBLineG"))s->detail_line=clampf(x,0,1);
+    else if(s->native_cloth && eq(key,"SpeclarHeight"))s->spec_height=clampf(x,0,1);
+    else if(s->native_cloth && eq(key,"notusetexspecular"))s->spec_clear=clampf(x,0,1);
     else if(eq(key,"ShadowExtend"))s->shadow_extend=clampf(x,0,1);
     else if(eq(key,"ShadowExtendAnother"))s->shadow_edge=clampf(x,0,1);
     else if(s->shader==SHADER_IBL_ALPHA && eq(key,"Parallax"))s->parallax=clampf(x,0,.01f);
@@ -233,8 +236,8 @@ static bool property(Surface *s,Bytes key,Value value){
     else if(eq(key,"2nd_ShadeColor_Step"))s->shade.z=clampf(x,0,1);
     else if(eq(key,"2nd_ShadeColor_Feather"))s->shade.w=clampf(x,.001f,1);
     else if(eq(key,"SpecularPower"))s->specular_power=clampf(x,0,1);
-    else if(s->shader==SHADER_IBL_ALPHA && eq(key,"rimV"))s->rim=clampf(x,0,1);
-    else if(s->shader==SHADER_IBL_ALPHA && eq(key,"rimpower"))s->rim_power=clampf(x,0,1);
+    else if((s->shader==SHADER_IBL_ALPHA || s->native_cloth) && eq(key,"rimV"))s->rim=clampf(x,0,1);
+    else if((s->shader==SHADER_IBL_ALPHA || s->native_cloth) && eq(key,"rimpower"))s->rim_power=clampf(x,0,1);
     else if(eq(key,"rimpower"))s->rim_power=clampf(x,.25f,16);
     else if(eq(key,"rimV"))s->rim=clampf(x*.07f,0,.24f);
     else if(eq(key,"Cutoff"))s->cutoff=clampf(x,0,1);
@@ -315,7 +318,40 @@ bool renderer_visible(const Editor *e,Actor *a,const char *name,int type,int slo
     }
     return enabled && !shadow_only;
 }
-bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,int slot){
+bool cloth_shader(Bytes name){
+    return eq(name,"Shader Forge/main_opaque") || eq(name,"Shader Forge/main_alpha") ||
+        eq(name,"Koikano/main_clothes_opaque") || eq(name,"Koikano/main_clothes_alpha");
+}
+// Only import properties consumed by this shader family. Unity saves
+// inactive fields too, including Standard's gloss and emission defaults.
+static void cloth_defaults(Surface *s,Field saved){
+    s->native_cloth=true;
+    s->shadow_edge=s->detail_strength=0;
+    s->rim=0;s->rim_power=1;s->spec_alpha=s->spec_height=1;
+    Array values=array(field(saved,"m_Floats"));
+    while(values.n){
+        Field pair=next_field(&values);
+        Bytes key=string(field(pair,"first"));
+        if(!eq(key,"_DetailRLineR") && !eq(key,"_DetailBLineG") && !eq(key,"_ShadowExtend") &&
+           !eq(key,"_ShadowExtendAnother") && !eq(key,"_SpecularPower") && !eq(key,"_SpeclarHeight") &&
+           !eq(key,"_notusetexspecular") && !eq(key,"_rimV") && !eq(key,"_rimpower"))continue;
+        float x=real(field(pair,"second"));
+        if(isfinite(x))property(s,slice(key,1,key.n-1),(Value){.kind=NUMBER,.number=x});
+    }
+    Array colors=array(field(saved,"m_Colors"));
+    while(colors.n){
+        Field pair=next_field(&colors);
+        Bytes key=string(field(pair,"first"));
+        V4 tint;
+        if(!load_raw(field(pair,"second"),&tint,sizeof(tint)) || !(len(xyz(tint))<16))continue;
+        if(eq(key,"_ShadowColor") && isfinite(tint.w))s->shadow=v4(xyz(tint),clampf(tint.w,0,1));
+        if(eq(key,"_SpecularColor")){
+            s->specular=xyz(tint);
+            if(isfinite(tint.w))s->spec_alpha=clampf(tint.w,0,1);
+        }
+    }
+}
+bool editor_material(const Editor *e,Actor *a,Surface *s,Bytes material,int type,int slot,Field cloth){
     bool color_set=false;
     unsigned material_dyes=0;
     bool alpha_plus=false,cloth_alpha=s->shader==SHADER_ALPHA,painted_mask=false;
@@ -345,6 +381,8 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
                 if(s->kind==CLOTH || s->kind==ACCESSORY || s->kind==HAIR)
                     s->studio_alpha=eq(name.raw,"Shader Forge/main_item_studio_alpha");
                 if(s->kind==CLOTH || s->kind==ACCESSORY){
+                    if(!cloth_shader(name.raw) && !eq(name.raw,"KKUSSitem") && !eq(name.raw,"KKUSS"))
+                        cloth=(Field){0};
                     s->skin_panel=eq(name.raw,"Shader Forge/main_skin");
                     if(s->skin_panel)shader=SHADER_BASE;
                     s->displacement.enabled=eq(name.raw,"xukmi/MainItemPlusTess") ||
@@ -381,6 +419,7 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
         s->rim=0;s->rim_power=1;s->colors[1]=ONE;
     }
     if(s->dual_ramp){s->shadow_edge=0;s->detail_strength=0;}
+    if(cloth.node)cloth_defaults(s,cloth);
     if(s->knit.enabled){
         s->hosiery=true;
         s->knit=(Stocking){.enabled=true,.pattern=1,.scale=4,.repeat_x=1,.repeat_y=1,
@@ -442,6 +481,9 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
             s->cap.tint=vector(member(row,"Value"),ONE);a->edited++;
         }else if(eq(key,"SpecularColor")){
             s->specular=vector(member(row,"Value"),ONE);a->edited++;
+            Value alpha=item(member(row,"Value"),3);
+            if(s->native_cloth && alpha.kind==NUMBER && isfinite(alpha.number))
+                s->spec_alpha=clampf((float)alpha.number,0,1);
         }else if(channel>=0){
             if(channel==0){
                 color_set=true;
@@ -493,7 +535,7 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
         int extra=eq(key,"NormalMap")?0:(eq(key,"NormalMap2") || eq(key,"NormalMapDetail"))?1:eq(key,"DetailMask")?2:eq(key,"AnotherRamp")?3:-1;
         // The item shader has an animation mask in place of MatCap.
         if(s->item_emission && eq(key,"AnimationMask"))extra=FX_CAP_MASK;
-        if((s->dual_ramp || s->shader==SHADER_BASE) && eq(key,"LineMask"))extra=FX_CAP_MASK;
+        if((s->dual_ramp || s->native_cloth || s->shader==SHADER_BASE) && eq(key,"LineMask"))extra=FX_CAP_MASK;
         if(s->cap.uts){
             if(eq(key,"1st_ShadeMap"))extra=FX_SHADE1;
             if(eq(key,"2nd_ShadeMap"))extra=FX_SHADE2;
@@ -566,6 +608,7 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
     // An outfit's CustomTextureCreate inputs are already baked into a
     // replacement main map. Keep explicit material dyes and custom masks.
     bool generated=s->shader==SHADER_BASE || cloth_alpha;
+    if(s->native_cloth)s->dual_ramp=true;
     if(s->edited && s->kind==CLOTH && (s->cap.uts || (generated && !painted_mask))){
         for(int k=0;k<3;k++)if(!(material_dyes&(1u<<k)))s->colors[k]=ONE;
     }

@@ -108,6 +108,10 @@ typedef struct {
     Bytes requested[FX_COUNT];
     int encoding[2];
     float detail_strength,shadow_edge,shadow_extend,emission,parallax,occlusion;
+    // The generated clothing shaders have independent trim, reflection
+    // and crease selectors. Other shaders reuse the same texture slots.
+    bool native_cloth;
+    float detail_line,spec_alpha,spec_height,spec_clear;
     bool skin_panel,coverage,bra_atlas,item_emission,dual_ramp,studio_alpha;
     bool hosiery,fabric_decal,edited,copy,lens,hidden,clothes_map,replace,hide_hair,hair_layer;
     int accessory,category,render_queue,renderer;

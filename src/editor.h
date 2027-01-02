@@ -15,6 +15,7 @@ void *editor_select(Editor *e,int outfit);
 void edit_dynamics(Actor *a,const Prefab *p,const int *map,Value edits,int outfit,int accessory);
 int material_copies(const Editor *e,Bytes material,int type,int slot,int outfit,Bytes *copies,int capacity);
 bool renderer_visible(const Editor *e,Actor *a,const char *name,int type,int slot,bool shadow_only);
-bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,int slot);
+bool cloth_shader(Bytes name);
+bool editor_material(const Editor *e,Actor *a,Surface *s,Bytes material,int type,int slot,Field cloth);
 Value map_index(Value m,int index);
 Value embedded(Value value);

@@ -193,6 +193,10 @@ typedef struct {
     const char *part_guid;
     Redirects redirects;
     int accessory,clothing,hair,filtered;
+    // Object identities are valid for one mounted prefab only. A jacket
+    // can use the same normal atlas across several skinned renderers.
+    struct {Object *texture;int surface,slot;} maps[32];
+    int map_count;
     Editor editor;
     SDL_AtomicInt *serial;
     int expected;
@@ -366,20 +370,44 @@ static void hair_defaults(Surface *s,Unity *owner,Object *mat){
             s->shadow_extend=clampf(real(field(pair,"second")),0,1);
     }
 }
-static void inherited_maps(Build *ctx,Unity *u,Surface *s,Unity *owner,Object *mat,bool ibl){
+static void inherited_maps(Build *ctx,Unity *u,Surface *s,Unity *owner,Object *mat){
     // Shader changes preserve saved texture bindings. A card may replace
     // only the weave while keeping a garment's original surface normal.
-    static const char *keys[]={"_NormalMap","_NormalMap2","_DetailMask","_AnotherRamp"};
-    size_t limit=ctx->a->texture_limit*7/8;
-    for(int i=ibl?FX_NORMAL:FX_DETAIL;i<=(ibl?FX_DETAIL:FX_RAMP);i++){
-        if(s->requested[i].n || ctx->a->texture_bytes>=limit)continue;
-        Image map={0};
-        linked_map(ctx,u,owner,mat,&map,keys[i]);
-        if(!map.pixels)continue;
-        if(map.size>limit-ctx->a->texture_bytes){free(map.pixels);continue;}
+    static const char *keys[]={[FX_NORMAL]="_NormalMap",[FX_NORMAL2]="_NormalMap2",
+        [FX_DETAIL]="_DetailMask",[FX_RAMP]="_AnotherRamp",[FX_CAP_MASK]="_LineMask"};
+    Actor *a=ctx->a;
+    size_t limit=a->texture_limit*7/8;
+    bool ibl=s->shader==SHADER_IBL_ALPHA;
+    for(int i=0;i<=FX_CAP_MASK;i++){
+        if(!keys[i] || s->requested[i].n)continue;
+        if(ibl && i>FX_DETAIL)continue;
+        if(s->native_cloth && i==FX_NORMAL2)continue;
+        if(!ibl && !s->native_cloth && i!=FX_DETAIL && i!=FX_RAMP)continue;
+        Unity *file=NULL;
+        Object *obj=linked_object(ctx->mount,owner,material_map(owner,mat,keys[i]),&file);
+        if(!obj)continue;
         if(i==FX_NORMAL || i==FX_NORMAL2)s->encoding[i]=2;
+        for(int j=0;j<ctx->map_count;j++){
+            if(ctx->maps[j].texture!=obj || ctx->maps[j].slot!=i)continue;
+            s->fx[i]=a->surfaces[ctx->maps[j].surface].fx[i];
+            s->fx[i].ref->users++;
+            a->reused++;
+            break;
+        }
+        if(s->fx[i].pixels || a->texture_bytes>=limit)continue;
+        Image map={0};
+        if(!texture_read(&map,file,obj))continue;
+        if(map.size>limit-a->texture_bytes){free(map.pixels);continue;}
+        if(file!=u)a->cross_maps++;
+        if(ctx->map_count<SDL_arraysize(ctx->maps) && (map.ref=calloc(1,sizeof(ImageRef)))){
+            *map.ref=(ImageRef){.w=map.w,.h=map.h,.users=1};
+            int at=ctx->map_count++;
+            ctx->maps[at].texture=obj;
+            ctx->maps[at].surface=a->ns-1;
+            ctx->maps[at].slot=i;
+        }
         s->fx[i]=map;
-        ctx->a->texture_bytes+=map.size;
+        a->texture_bytes+=map.size;
     }
 }
 // Teeth and tongue get their own material tints, independent of skin.
@@ -431,6 +459,7 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int renderer,int kind,in
     strcpy(s->name,j->name);
     Unity *owner;
     Object *mat=linked_object(ctx->mount,u,reference,&owner);
+    Field cloth={0};
     if(mat && (kind==CLOTH || kind==ACCESSORY || kind==HAIR || style==FACE || style==BODY)){
         Field source=fields(owner,mat);
         Array values=array(field(field(source,"m_SavedProperties"),"m_Floats"));
@@ -449,6 +478,7 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int renderer,int kind,in
                 // Some garments supply their own exposed skin mesh. Its
                 // ownership stays with the garment through layer changes.
                 s->skin_panel=eq(name,"Shader Forge/main_skin");
+                if(style==CLOTH && !copy.n && cloth_shader(name))cloth=field(source,"m_SavedProperties");
                 s->studio_alpha=eq(name,"Shader Forge/main_item_studio_alpha");
                 if(eq(name,"Shader Forge/main_alpha") || eq(name,"Koikano/main_clothes_alpha") ||
                    s->studio_alpha)s->shader=SHADER_ALPHA;
@@ -520,7 +550,7 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int renderer,int kind,in
         }
     }
     if(mat && (style==HAIR || s->shader==SHADER_HAIR))hair_defaults(s,owner,mat);
-    bool show=editor_apply(&ctx->editor,a,s,material_name,type,slot);
+    bool show=editor_material(&ctx->editor,a,s,material_name,type,slot,s->mask.pixels?cloth:(Field){0});
     // A small garment may use an entire body mesh. Its prefab alpha
     // mask, independent of the dye map, selects the visible islands.
     size_t limit=a->texture_limit*7/8;
@@ -540,8 +570,6 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int renderer,int kind,in
             if(value>=0 && value<=5000)s->render_queue=value;
         }
     }
-    if(mat && show && (s->shader==SHADER_IBL_ALPHA || style==HAIR || s->shader==SHADER_HAIR))
-        inherited_maps(ctx,u,s,owner,mat,s->shader==SHADER_IBL_ALPHA);
     // Body-fitted accessory decals can use an opaque displacement shader
     // on a copy of a complete stocking mesh. Without tessellation, only
     // the painted islands belong on top of the base garment.
@@ -568,6 +596,8 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int renderer,int kind,in
         if(decal && show && s->opacity>0)missing(a,part?part->category:0,part?part->id:0,ctx->part_guid,"缺失贴花纹理");
         return true;
     }
+    if(mat && (s->native_cloth || s->shader==SHADER_IBL_ALPHA || style==HAIR || s->shader==SHADER_HAIR))
+        inherited_maps(ctx,u,s,owner,mat);
     a->nv+=m.nv;a->ni+=m.ni;
     if(!s->copy && (type<=3 || face_line(style)) && material_name.n){
         Bytes names[8];
@@ -705,6 +735,7 @@ static void bind_coverage(Actor *a,Image *img,bool bra){
 }
 static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value spec,const Part *part) {
     Prefab p;
+    ctx->map_count=0;
     Actor *a=ctx->a;
     if(!prefab_read(&p,u,name))return 0;
     int *map=calloc(p.count,sizeof(int));
@@ -837,6 +868,10 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
             // Extra material slots are additional passes on the last
             // submesh. Never merge one into the preceding index range.
             while(end<m.submeshes && same_reference(ref,element(materials,end)))end++;
+            // A null primary binding can still use the catalog atlas. A
+            // null slot beyond the final submesh has no pass of its own.
+            if(kind==CLOTH && first>=m.submeshes && ref.bytes.n==12 &&
+               !number(ref) && !pointer(ref))continue;
             int begin=SDL_min(first,m.submeshes-1),stop=SDL_min(end,m.submeshes);
             if(m.ends && m.ends[stop-1]==(begin?m.ends[begin-1]:0))continue;
             Mesh group;
