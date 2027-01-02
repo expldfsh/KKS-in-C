@@ -153,7 +153,7 @@ static void gesture_test(Viewer *v){
     assert(!v->pan && !v->menu.page);
     move.motion.x=413;move.motion.y=94;event(v,&move);
     assert(v->pan && !v->menu.page);
-    V3 wanted=sub(saved.target,camera_plane(saved,33,-26,saved.distance,(float)v->h));
+    V3 wanted=sub(saved.target,camera_plane(saved,33,-26,saved.distance,v->w,v->h));
     assert(len(sub(wanted,v->camera.target))<.00001f);
     e.type=SDL_EVENT_MOUSE_BUTTON_UP;event(v,&e);
     assert(!v->right_down && !v->menu.page && len(sub(saved.target,v->camera.target))<.00001f);
@@ -169,13 +169,54 @@ static void gesture_test(Viewer *v){
     assert(!v->pan && !v->orbit && len(sub(v->camera.target,saved.target))<1e-6f);
     puts("right drag pan, click slop, release-only travel and focus loss OK");
 }
+// Measure the rendered silhouette in window coordinates. The menu has its
+// own composite pass and must stay the same size while the scene stretches.
+static SDL_Point scene_size(Viewer *v,int w,int h){
+    assert(SDL_SetWindowSize(v->window,w,h) && SDL_SyncWindow(v->window));
+    assert(frame(v,0) && v->w==w && v->h==h && v->menu.page==CAMERA);
+    assert(fabsf(v->render.overlay_rect.w*w-(MENU_W+3))<.01f);
+    Camera cam=v->camera;cam.transparent=true;
+    Uint8 *pixels=malloc(w*h*4);
+    assert(pixels && render_frame(&v->render,&v->active->actor,cam,pixels,w,h));
+    int left=w,right=-1,top=h,bottom=-1;
+    for(int y=0;y<h;y++)for(int x=0;x<w;x++)if(pixels[4*(y*w+x)+3]>=128){
+        left=SDL_min(left,x);right=SDL_max(right,x);
+        top=SDL_min(top,y);bottom=SDL_max(bottom,y);
+    }
+    free(pixels);
+    assert(right>left && bottom>top);
+    return (SDL_Point){right-left+1,bottom-top+1};
+}
+static void stretch_test(Viewer *v){
+    int w=v->w,h=v->h;
+    assert(v->camera.stretch_aspect==0);
+    SDL_Point base=scene_size(v,480,480);
+    menu_choose(v,STRETCH_VIEW);
+    assert(v->camera.stretch_aspect==1);
+    SDL_Point tall=scene_size(v,480,720);
+    SDL_Point wide=scene_size(v,720,480);
+    assert(abs(tall.x-base.x)<=3 && fabsf(tall.y-1.5f*base.y)<=3);
+    assert(abs(wide.y-base.y)<=3 && fabsf(wide.x-1.5f*base.x)<=3);
+    menu_choose(v,STRETCH_VIEW);
+    SDL_Point normal=scene_size(v,720,480);
+    assert(abs(normal.x-base.x)<=3 && abs(normal.y-base.y)<=3);
+    menu_choose(v,STRETCH_VIEW);
+    menu_choose(v,RESET_CAMERA);
+    assert(v->camera.stretch_aspect==1.5f);
+    menu_choose(v,STRETCH_VIEW);
+    assert(SDL_SetWindowSize(v->window,w,h) && SDL_SyncWindow(v->window) && frame(v,0));
+    printf("resize: base=%dx%d tall=%dx%d wide=%dx%d restored=%dx%d\n",
+           base.x,base.y,tall.x,tall.y,wide.x,wide.y,normal.x,normal.y);
+}
 static void camera_test(Viewer *v){
     menu_choose(v,CAMERA);
     Menu *m=&v->menu;
     Camera saved=v->camera;
     assert(v->camera.background==0x36393fu);
-    for(int i=2;i<=3;i++){
+    stretch_test(v);
+    for(int i=0;i<m->count;i++){
         MenuEntry *r=m->rows+i;
+        if(!r->value)continue;
         SDL_Event e={.type=SDL_EVENT_MOUSE_BUTTON_DOWN};
         e.button.button=SDL_BUTTON_LEFT;e.button.x=m->x+92;e.button.y=m->y+MENU_TOP+i*MENU_ROW+18;
         event(v,&e);

@@ -231,7 +231,7 @@ static void pan_to(Viewer *v,float x,float y){
     v->pan=true;
     Camera *c=&v->camera;
     if(v->active && !v->gallery.dir && v->h>0)
-        c->target=sub(v->press_target,camera_plane(*c,dx,dy,c->distance,(float)v->h));
+        c->target=sub(v->press_target,camera_plane(*c,dx,dy,c->distance,v->w,v->h));
 }
 static void close_gallery(Viewer *v){
     SDL_StopTextInput(v->window);
@@ -338,7 +338,7 @@ static bool gallery_event(Viewer *v,SDL_Event *e){
     return true;
 }
 enum { FOLDER=1,OPEN_CARD,BLINK,PHYSICS,RESET_CAMERA,
-    KEEP,REPORT,RETRY,QUIT_APP,CARDS,FAILED,RELOAD,
+    KEEP,STRETCH_VIEW,REPORT,RETRY,QUIT_APP,CARDS,FAILED,RELOAD,
     RESET_LIGHT,LANGUAGE,WEAR_FULL,WEAR_HALF,WEAR_OFF,WEAR_LAYER,EYE_MODE=WEAR_LAYER+LAYER_COUNT,
     CLIP=EYE_MODE+EYES_COUNT,SLOT=CLIP+STAND_COUNT+1,FAILED_SLOT=SLOT+1100,ITEM=FAILED_SLOT+1100 };
 enum { HOME=-20,LOOKS,WEAR_PAGE,PROPS,MOTIONS,STANDS,EYE_POSES,CAMERA,BACKGROUND,OTHER_SLOTS };
@@ -464,6 +464,7 @@ static void show_page(Viewer *v,int page){
         PAGE(HOME,"镜头与灯光","Camera & light");
         ROW(RESET_CAMERA,"恢复默认相机位置","Reset camera position",false);
         ROW(KEEP,"切换角色保留镜头","Keep camera on switch",v->keep);
+        ROW(STRETCH_VIEW,"拉伸画面","Stretch on resize",v->camera.stretch_aspect>0);
         menu_slider(p,en?L"FOV":L"视场角",&v->camera.fov,12,70,1,L"°");
         menu_slider(p,en?L"Light":L"亮度",&v->camera.light,.5f,1.6f,100,L"%");
         ROW(RESET_LIGHT,"恢复默认亮度","Reset brightness",false);
@@ -540,6 +541,10 @@ static void command(Viewer *v,int id){
     case PHYSICS:reset_dynamics(&v->active->actor);m->step=0;m->physics=!m->physics;break;
     case RESET_CAMERA:camera_fit(c,&v->active->actor,v->w,v->h);break;
     case KEEP:v->keep=!v->keep;break;
+    case STRETCH_VIEW:
+        if(c->stretch_aspect>0)c->stretch_aspect=0;
+        else if(v->w>0 && v->h>0)c->stretch_aspect=(float)v->w/v->h;
+        break;
     case RESET_LIGHT:c->light=1;break;
     case REPORT:{
         Actor *a=&v->active->actor;
@@ -630,8 +635,8 @@ static void event(Viewer *v,SDL_Event *e){
             V3 eye;
             view(c,v->w,v->h,&eye);
             V3 forward=unit(sub(c.target,eye));
-            V3 to=add(forward,camera_plane(c,e->motion.x-v->w*.5f,e->motion.y-v->h*.5f,1,(float)v->h));
-            V3 delta=camera_plane(c,e->motion.xrel,e->motion.yrel,1,(float)v->h);
+            V3 to=add(forward,camera_plane(c,e->motion.x-v->w*.5f,e->motion.y-v->h*.5f,1,v->w,v->h));
+            V3 delta=camera_plane(c,e->motion.xrel,e->motion.yrel,1,v->w,v->h);
             sweep_dynamics(&v->active->actor,eye,forward,sub(to,delta),to);
         }
         break;

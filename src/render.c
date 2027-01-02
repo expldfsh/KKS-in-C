@@ -24,8 +24,11 @@ _Static_assert(sizeof(V4)==16 && offsetof(MaterialSettings,color)==0,"Material c
 Camera camera_default(void) {
     return (Camera){.target={0,.88f,0},.distance=4.9f,.fov=23,.pitch=6*PI/180,.light=1,.background=DEFAULT_BACKGROUND};
 }
+static float camera_aspect(Camera cam,int width,int height){
+    return cam.stretch_aspect>0?cam.stretch_aspect:(float)width/SDL_max(1,height);
+}
 void camera_fit(Camera *c,const Actor *a,int width,int height) {
-    float aspect=fmaxf(.2f,(float)width/fmaxf(1,(float)height));
+    float aspect=fmaxf(.2f,camera_aspect(*c,width,height));
     Camera lens=camera_default();
     c->fov=lens.fov;c->yaw=0;c->pitch=lens.pitch;
     float sy=sinf(c->pitch),cy=cosf(c->pitch);
@@ -59,11 +62,14 @@ Mat view(Camera cam,int w,int h,V3 *eye){
     *eye=add(cam.target,mul(v(sinf(y)*cosf(p),sinf(p),cosf(y)*cosf(p)),cam.distance));
     // Unity's camera faces local +Z. From +Z looking at the character,
     // screen right points along world -X. Keep the rig in its source axes.
-    Mat proj=reversed_perspective(cam.fov*PI/180,(float)w/h,.01f,50);
+    Mat proj=reversed_perspective(cam.fov*PI/180,camera_aspect(cam,w,h),.01f,50);
     proj.m[0]=-proj.m[0];
     return mm(proj,look(*eye,cam.target));
 }
-V3 camera_plane(Camera cam,float dx,float dy,float depth,float height){
+V3 camera_plane(Camera cam,float dx,float dy,float depth,int width,int height){
+    if(width<=0 || height<=0)return (V3){0};
+    // Undo horizontal stretch for both right-drag panning and pointer rays.
+    if(cam.stretch_aspect>0)dx*=cam.stretch_aspect*height/width;
     float scale=2*depth*tanf(cam.fov*PI/360)/height;
     V3 eye;
     view(cam,1,1,&eye);
