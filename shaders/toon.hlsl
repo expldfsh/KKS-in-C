@@ -299,13 +299,16 @@ float3 clothTone(float3 albedo,float light,float nh,float2 lines,float2 detail){
     float3 shadow=ambientShadow(albedo*(shadowTint.a>0?shadowTint.rgb:1));
     shadow*=1-min(select,channels.w>0?channels.w-1:0);
     if(clothControl.x>0){
-        // Scene shadow depth can be zero. The material's baked creases
-        // and their tint still belong to the garment under flat lighting.
-        float3 crease=lerp(1,shadowTint.rgb,shadowTint.a);
-        // Weight the mapped normal even on the flat part of the toon
-        // ramp. Only the saved tint contributes at grazing incidence.
-        float3 direct=lerp(shadow*crease,1,saturate(lit)*saturate(light));
-        return direct*lerp(1,crease,max(detail.g,lines.g)*(1-rampControl.y));
+        // ShadowColor supplies a hue above. Applying its RGB again as
+        // occlusion would turn a yellow panel brown, or erase it entirely
+        // when the prefab stores black. Use one diffuse term for relief.
+        float coverage=saturate(lit);
+        float3 tone=lerp(shadow,1,coverage);
+        // Half-Lambert fill keeps folds readable on the flat part of
+        // the ramp. A shader swap can specify its own shadow level.
+        float3 fill=clothShadow.a>0?linearColor(clothShadow.rgb):.5;
+        float3 irradiance=lerp(fill,1,coverage*saturate(light));
+        return displayColor(linearColor(tone)*irradiance);
     }
     return lerp(shadow,1,lit);
 }
@@ -576,6 +579,8 @@ float4 shadePixel(float3 normal,float2 uv,float3 bodyLayer,float3 world,float4 t
     float nh=dot(n,normalize(key+eye));
     if(rampControl.w>0)lines=capMask.Sample(capMaskSampler,uv*capMaskST.xy+capMaskST.zw).rg;
     if(rampControl.x>0)tone=clothTone(albedo,light,nh,lines,detail.rg);
+    if(clothShadow.a>0 && !clothControl.x)
+        tone*=lerp(clothShadow.rgb,1,sceneLight(light));
     // Detail red selects highlights. In skin atlases it marks the bridge of
     // the nose and cheek glints, not a dye or a dark decal.
     float glint=strand || layerFlags.w>0 || rampControl.x>0?0:saturate(detail.r*channels.z);

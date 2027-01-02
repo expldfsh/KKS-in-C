@@ -307,7 +307,7 @@ static void fabric_controls(void){
     data=(Bytes){power,sizeof(power)-1};
     print.floats=unpack(&data);
     assert(editor_material(&print,&a,&skirt,name,1,5,saved));
-    assert(skirt.shadow.x==.7f && skirt.shadow.z==.7f);
+    assert(skirt.fabric_shadow && skirt.shadow.x==.7f && skirt.shadow.z==.7f);
     const uint8_t sheer_shader[]="\x91\x85\xaa" "ObjectType" "\x01\xa4" "Slot" "\x05\xaf" "CoordinateIndex"
         "\x04\xac" "MaterialName" "\xa1x\xaa" "ShaderName" "\xaa" "KKUSSalpha";
     data=(Bytes){sheer_shader,sizeof(sheer_shader)-1};
@@ -315,7 +315,7 @@ static void fabric_controls(void){
     Surface glove={.kind=CLOTH,.edited=true,.mask=swapped.mask,.opacity=1};
     assert(editor_material(&print,&a,&glove,name,1,5,saved));
     assert(glove.shader==SHADER_ALPHA && blended(&glove) && glove.native_cloth);
-    assert(glove.shadow.x==.85f && glove.shadow.z==.85f && glove.opacity==1);
+    assert(glove.fabric_shadow && glove.shadow.x==.85f && glove.shadow.z==.85f && glove.opacity==1);
     assert(len(sub(glove.colors[0],v(0,1,0)))==0 && len(sub(glove.colors[1],ONE))==0);
     e.colors=(Value){0};
     assert(editor_apply(&e,&a,&dyed,name,1,5) && len(sub(dyed.colors[0],ONE))==0);

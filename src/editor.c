@@ -433,7 +433,8 @@ bool editor_material(const Editor *e,Actor *a,Surface *s,Bytes material,int type
     if(cloth.node)cloth_defaults(s,cloth);
     // The swap resets the previous garment's shadow tint. The item
     // variants expose a scalar, the alpha variant a color.
-    if(fabric_item || fabric_alpha)s->shadow=(V4){.85f,.85f,.85f,1};
+    s->fabric_shadow=fabric_item || fabric_alpha;
+    if(s->fabric_shadow)s->shadow=(V4){.85f,.85f,.85f,1};
     if(s->knit.enabled){
         s->hosiery=true;
         s->knit=(Stocking){.enabled=true,.pattern=1,.scale=4,.repeat_x=1,.repeat_y=1,
