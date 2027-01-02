@@ -120,6 +120,12 @@ int main(int argc,char **argv) {
     assert(!strcmp(part.shape_anime,"profile_02") && !strcmp(part.name,"face_30"));
     const char hat[]="121\n0\nx\nID,MainData,MainAB,HideHair\n7,item,a.unity3d,1\n";
     assert(csv_match((Bytes){(void*)hat,sizeof(hat)-1},121,7,&part) && part.hide_hair);
+    const char layers[]="106\n0\nx\nID,MainData,MainAB,HideShorts\n"
+        "1,skirt,a.unity3d,0\n2,slacks,a.unity3d,1\n3,legacy,a.unity3d,\n";
+    for(int id=1;id<=3;id++){
+        assert(csv_match((Bytes){(void*)layers,sizeof(layers)-1},106,id,&part));
+        assert(part.show_shorts==(id==1));
+    }
     const char maps[]="105\n0\nx\nID,MainData,MainAB,MainTex,MainTexAB,ColorMaskTex,ColorMaskAB,OverBodyMaskAB,OverBodyMask,OverBraMask,OverBraMaskAB,OverInnerMask,OverInnerMaskAB,NotBra,MabUV,Coordinate\n"
         "7,item,a.unity3d,cloth,maps/b.unity3d,mask,maps/c.unity3d,maps/d.unity3d,coverage,bra,maps/e.unity3d,inner,maps/f.unity3d,1,0,2\n";
     assert(csv_match((Bytes){(void*)maps,sizeof(maps)-1},105,7,&part));

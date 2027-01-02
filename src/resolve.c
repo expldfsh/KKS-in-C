@@ -121,6 +121,8 @@ ListResult csv_lookup(Bytes csv,int cat,int id,Part *out) {
         if(cat==100 && strlen(curve)<sizeof(p.shape_anime))strcpy(p.shape_anime,curve);
         p.coordinate=numeric(cell(keys,data,n,"Coordinate"));
         p.hide_hair=numeric(cell(keys,data,n,"HideHair"))==1;
+        const char *shorts=cell(keys,data,n,"HideShorts");
+        p.show_shorts=*shorts && numeric(shorts)==0;
         strcpy(p.ab,ab);strcpy(p.name,name);
         const char *bra=cell(keys,data,n,"NotBra"),*uv=cell(keys,data,n,"MabUV");
         p.bra_flag=*bra!=0;p.not_bra=numeric(bra)==1;

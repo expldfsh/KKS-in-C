@@ -185,7 +185,7 @@ typedef struct {
     const Catalog *db;
     Bytes body_curve;
     Image bra_mask,inner_mask;
-    bool torso_top,allow_bra,no_bra;
+    bool torso_top,allow_bra,no_bra,show_shorts;
     Card *card;
     Actor *a;
     ModIndex index;
@@ -913,6 +913,10 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
         ctx->no_bra|=part->not_bra;
         ctx->allow_bra|=part->bra_flag || ctx->bra_mask.pixels!=NULL;
     }
+    // A skirt or sheer overlay can explicitly leave the layer below it
+    // visible. Missing metadata retains the old coverage fallback.
+    if(kind==CLOTH && part && part->category==106 && a->ns>before)
+        ctx->show_shorts=part->show_shorts;
     if(kind==CLOTH && part && part->category==107)
         for(int i=before;i<a->ns;i++)a->surfaces[i].bra_atlas=part->bra_atlas;
     if(legwear && a->ns>before)a->garments|=1u<<layer;
@@ -1148,7 +1152,7 @@ static bool build_actor(Build *job,const Card *trial,Redirects trial_refs){
         if(a->wear.off&bit)continue;
         unsigned outer=a->garments & ~a->partial;
         if(i==2 && (outer&1) && (ctx.no_bra || (ctx.torso_top && !ctx.allow_bra)))continue;
-        if(i==3 && (outer&2))continue;
+        if(i==3 && (outer&2) && !ctx.show_shorts)continue;
         ctx.clothing=i;
         int before=a->ns;
         if(!i && (id==1 || id==2) && o.sub.count>=3 && !replacement){
