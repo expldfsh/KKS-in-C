@@ -16,6 +16,7 @@ typedef struct {
 } Bundle;
 
 bool lz4_read(Bytes src,uint8_t *out,size_t size);
+bool lzma_block(Bytes src,uint8_t *out,size_t size);
 bool bundle_open(Bundle *u, Bytes file);
 Bytes bundle_get(Bundle *u,int entry,size_t offset,size_t n);
 void bundle_close(Bundle *u);

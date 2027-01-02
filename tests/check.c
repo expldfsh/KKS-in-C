@@ -598,6 +598,19 @@ static void data_test(void) {
     assert(safe_path("a/b.c") && !safe_path("a/../b") && !safe_path("a/.. /b"));
 }
 
+static void compressed_block(void){
+    // Synthetic LZMA1 stream, known size without an end marker.
+    const char plain[]="UnityFS.UnityFS.UnityFS.UnityFS.UnityFS.Raw data.UnityFS.UnityFS.UnityFS.UnityFS.UnityFS.";
+    uint8_t packed[]={0x5d,0,0x10,0,0,0,0x2a,0x9b,0x89,0x27,0x78,0x61,0x25,0xf4,
+        0x73,0x94,0x2c,0xa8,0xa9,0x26,0x7f,0x40,1,0x61,0x42,0x58,0xa9,0xba,0xfc,0x40,0x2e,0x80,0};
+    uint8_t out[sizeof(plain)];
+    Bytes input={packed,sizeof(packed)};
+    assert(lzma_block(input,out,sizeof(out)-1) && !memcmp(out,plain,sizeof(out)-1));
+    assert(!lzma_block(input,out,sizeof(out)-2) && !lzma_block(input,out,sizeof(out)));
+    for(size_t i=0;i<input.n;i++)assert(!lzma_block(slice(input,0,i),out,sizeof(out)-1));
+    packed[0]=225;
+    assert(!lzma_block(input,out,sizeof(out)-1));
+}
 int main(int argc, char **argv) {
     _set_error_mode(_OUT_TO_STDERR);
     if(argc==5 && !strcmp(argv[1],"wear"))return wear_test(argv[2],argv[3],atoi(argv[4]));
@@ -606,6 +619,7 @@ int main(int argc, char **argv) {
     uint8_t dst[8], in[]={0x22,'a','b',2,0};
     assert(lz4_read((Bytes){in,5},dst,8) && !memcmp(dst,"abababab",8));
     assert(!lz4_read((Bytes){in,4},dst,8) && !lz4_read((Bytes){in,5},dst,7));
+    compressed_block();
     if(argc==6 && !strcmp(argv[1],"objects"))return inspect_objects(argv[2],atoi(argv[3]),atoi(argv[4]),atoi(argv[5]));
     if(argc==4 && !strcmp(argv[1],"resolve"))return resolve(argv[2],argv[3]);
     if(argc==4 && !strcmp(argv[1],"tree"))return tree(argv[2],argv[3]);
