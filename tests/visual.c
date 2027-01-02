@@ -188,7 +188,7 @@ static int open_batch(const char *root,const char *dir,int limit,Render *r){
         total++;legacy+=old;
         Candidate *c=NULL;
         Uint64 start=SDL_GetTicks();
-        if(request(&loader,root,files.paths[i],-1)){
+        if(request(&loader,root,files.paths[i],-1,NULL)){
             while(!(c=poll_result(&loader)) && busy(&loader) && SDL_GetTicks()-start<180000)SDL_Delay(2);
         }
         if(!c){failed++;break;}
