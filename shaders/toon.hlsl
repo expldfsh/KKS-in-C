@@ -306,6 +306,23 @@ float3 bodyOverlay(float3 base,float3 layer){
     float3 dye=paint.r*(upperTint.rgb+.33*paint.g*glintOffset.y);
     return lerp(base,dye,paint.a*upperTint.a);
 }
+// Pattern alpha selects a printing mode, independently of garment opacity.
+// Low alpha is full-color artwork, middle values tint the texel, and an
+// opaque grayscale pattern interpolates between the ink and the base dye.
+float3 printDye(float3 dye,float4 ink,float4 sampleColor,float coverage){
+    if(coverage<=.5)return dye;
+    if(sampleColor.a<=.25)return lerp(dye,sampleColor.rgb,ink.a);
+    float intensity=dot(sampleColor.rgb,1.0/3.0);
+    float3 gray=lerp(ink.rgb,dye,max(1-ink.a,intensity));
+    float weight=max(1-ink.a,saturate(3*sampleColor.a-2));
+    return lerp(sampleColor.rgb*ink.rgb,gray,weight);
+}
+float2 printUV(float2 uv,int k){
+    float2 q=uv*printST[k].xy+printST[k].zw;
+    float s,c;
+    sincos(printAngle[k],s,c);
+    return .5+float2(c*q.x+s*q.y,c*q.y-s*q.x);
+}
 float4 shadePixel(float3 normal,float2 uv,float3 bodyLayer,float3 world,float4 tangent,float2 centerUV){
     int kind=(int)color.w;
     float2 baseUV=kind==6?irisUV(uv,0):uv*texST.xy+texST.zw;
@@ -455,7 +472,11 @@ float4 shadePixel(float3 normal,float2 uv,float3 bodyLayer,float3 world,float4 t
             }else if(capShadow.z>0 || (kind==3 && trim.w>0)){
                 // Garment masks encode ordered layers. Yellow selects the
                 // second dye over the first, even on a solid panel.
-                albedo=trim.w>0?lerp(lerp(lerp(1,color.rgb,m.r),secondary.rgb,m.g),trim.rgb,m.b):1;
+                float3 a=color.rgb,b=secondary.rgb,c=trim.rgb;
+                if(printInk[0].a>0)a=printDye(a,printInk[0],upperMap.Sample(upperSampler,printUV(uv,0)),m.a);
+                if(printInk[1].a>0)b=printDye(b,printInk[1],lowerMap.Sample(lowerSampler,printUV(uv,1)),m.a);
+                if(printInk[2].a>0)c=printDye(c,printInk[2],firstMap.Sample(firstSampler,printUV(uv,2)),m.a);
+                albedo=trim.w>0?lerp(lerp(lerp(1,a,m.r),b,m.g),c,m.b):1;
             }else if(trim.w>0)albedo=lerp(1,color.rgb,m.r)*lerp(1,secondary.rgb,m.g)*lerp(1,trim.rgb,m.b);
             albedo*=t.rgb;
         }

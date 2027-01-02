@@ -242,10 +242,10 @@ static bool white_diffuse(Build *ctx,Unity *owner,Object *mat){
     }
     return false;
 }
-static void face_texture(Build *ctx,Image *out,int cat,int id,bool shadow){
+static void listed_texture(Build *ctx,Image *out,int cat,int id,bool shadow){
     if(id<0)return;
     int head=integer(member(ctx->card->face,"headId"),0);
-    const Reference *ref=redirect(&ctx->redirects,cat,id,ctx->a->slot,-1);
+    const Reference *ref=redirect(&ctx->redirects,cat,id,source_slot(ctx),-1);
     if(ref){
         Mounted m;
         bool packed=mount_part(&m,&ctx->index,ref);
@@ -254,7 +254,7 @@ static void face_texture(Build *ctx,Image *out,int cat,int id,bool shadow){
         if(!shadow && m.matches>1)ctx->a->conflicts++;
         if(!shadow && !out->pixels)missing(ctx->a,cat,ref->slot,ref->guid,m.issue);
         unmount_part(&m);
-        if(shadow || out->pixels || cat==414 || cat==404 || cat==407 || cat==423 || (cat>=409 && cat<=411))return;
+        if(shadow || out->pixels || cat==430 || cat==414 || cat==404 || cat==407 || cat==423 || (cat>=409 && cat<=411))return;
         // A marked generic lash/brow texture prevents solid black quads.
         id=0;
     }
@@ -272,7 +272,7 @@ static float unit_value(Value x,float fallback){
 static void eye_layers(Build *ctx,Surface *s,Value face){
     bool right=strstr(s->name,"_R")!=NULL;
     Value pupil=item(member(face,"pupil"),right?1:0);
-    face_texture(ctx,&s->mask,409,integer(member(pupil,"gradMaskId"),-1),false);
+    listed_texture(ctx,&s->mask,409,integer(member(pupil,"gradMaskId"),-1),false);
     s->gradient=(V4){unit_value(member(pupil,"gradBlend"),0),
         unit_value(member(pupil,"gradOffsetY"),.5f)-.5f,4*(1-unit_value(member(pupil,"gradScale"),.5f)),0};
     float x=(right?-1:1)*.4f;
@@ -288,7 +288,7 @@ static void eye_layers(Build *ctx,Surface *s,Value face){
         // has no built-in highlight selected for this layer.
         s->glint_color[j]=v4(vector(tint,ONE),opacity);
         if(opacity<=0)continue;
-        face_texture(ctx,&s->glint[j],410+j,integer(member(face,j?"hlDownId":"hlUpId"),-1),false);
+        listed_texture(ctx,&s->glint[j],410+j,integer(member(face,j?"hlDownId":"hlUpId"),-1),false);
         ctx->a->texture_bytes+=s->glint[j].size;
     }
 }
@@ -302,7 +302,7 @@ static void material(Build *ctx,Unity *u,Surface *s,Unity *owner,Object *mat,Val
         int id=integer(member(spec,"nipId"),-1);
         float alpha=unit_value(item(tint,3),1);
         if(id>=0 && alpha>0 && tint.kind==LIST){
-            face_texture(ctx,&s->glint[0],423,id,false);
+            listed_texture(ctx,&s->glint[0],423,id,false);
             if(s->glint[0].pixels){
                 ctx->a->texture_bytes+=s->glint[0].size;
                 s->glint_color[0]=v4(vector(tint,ONE),alpha);
@@ -329,14 +329,14 @@ static void material(Build *ctx,Unity *u,Surface *s,Unity *owner,Object *mat,Val
         id=integer(member(spec,"eyelineUpId"),0);
     }
     if(cat) {
-        face_texture(ctx,&s->tex,cat,id,s->kind==EYESHADE);
+        listed_texture(ctx,&s->tex,cat,id,s->kind==EYESHADE);
     }else if(s->kind==CLOTH || s->kind==FACE || (s->kind==ACCESSORY && clothing_layer(s->category)>=0)){
         if(part){
             named_texture(&s->tex,u,ctx->mount,ctx->root,part,false,&ctx->a->cross_maps,&ctx->a->loose);
             if(s->kind==FACE){
                 // The face uses its own line atlas. A zero selection has no overlay.
                 int line=integer(member(spec,"lipLineId"),0);
-                face_texture(ctx,&s->mask,404,line,false);
+                listed_texture(ctx,&s->mask,404,line,false);
             }else named_texture(&s->mask,u,ctx->mount,ctx->root,part,true,&ctx->a->cross_maps,&ctx->a->loose);
         }
     }
@@ -974,6 +974,63 @@ static void attach_accessories(Build *ctx,Value list,PropSelection selection){
     }
     ctx->accessory=-1;
 }
+static float print_parameter(Value v,float fallback){
+    // Some cards extend the normal slider range, including negative scales.
+    return v.kind==NUMBER && isfinite(v.number)?clampf((float)v.number,-16,16):fallback;
+}
+static void clothing_patterns(Build *ctx,Value clothes){
+    // Ordinary cloth has no eye highlights or UTS shade maps. Reuse their
+    // bindings so the fragment pass stays within sixteen sampled textures.
+    static const int slots[]={MAP_GLINT_UP,MAP_GLINT_DOWN,MAP_SHADE1};
+    Actor *a=ctx->a;
+    size_t limit=a->texture_limit*7/8;
+    // All clothing layers in this assembly share one coordinate. Read each
+    // distinct pattern once, even when a garment has many submeshes.
+    struct {int id;Image image;} cache[LAYER_COUNT*4]={0};
+    int count=0;
+    for(int i=0;i<a->ns && !cancelled(ctx);i++){
+        Surface *s=&a->surfaces[i];
+        if(s->kind!=CLOTH || !s->mask.pixels || s->skin_panel || s->replace || s->edited ||
+           s->cap.uts || s->knit.enabled || s->item_emission || s->shader==SHADER_IBL_ALPHA)continue;
+        int layer=clothing_layer(s->category);
+        if(layer<0)continue;
+        Value dyes=member(item(clothes,layer),"colorInfo");
+        for(int k=0;k<3;k++){
+            bool trim=!k && (s->category==202 || s->category==212) && dyes.count>=4;
+            Value info=item(dyes,trim?3:k),ink=member(info,"patternColor");
+            int id=integer(member(info,"pattern"),0);
+            float strength=unit_value(item(ink,3),1);
+            if(id<=0 || strength<=0)continue;
+            Image *dst=surface_map(s,slots[k]);
+            if(dst->pixels || (k==2 && s->requested[FX_SHADE1].n))continue;
+            int at=0;
+            while(at<count && cache[at].id!=id)at++;
+            if(at==count){
+                if(count>=SDL_arraysize(cache) || a->texture_bytes>=limit)continue;
+                cache[count++].id=id;
+                Image img={0};
+                listed_texture(ctx,&img,430,id,false);
+                if(!img.pixels)continue;
+                if(img.size>limit-a->texture_bytes || !(img.ref=calloc(1,sizeof(ImageRef)))){
+                    free(img.pixels);a->ignored++;continue;
+                }
+                img.ref->w=img.w;img.ref->h=img.h;
+                a->texture_bytes+=img.size;
+                cache[at].image=img;
+            }
+            if(!cache[at].image.pixels)continue;
+            *dst=cache[at].image;
+            if(dst->ref->users++)a->reused++;
+            Value tiling=member(info,"tiling"),offset=member(info,"offset");
+            float x=20-19*print_parameter(item(tiling,0),0);
+            float y=20-19*print_parameter(item(tiling,1),0);
+            float u=2*print_parameter(item(offset,0),.5f)-1;
+            float v=2*print_parameter(item(offset,1),.5f)-1;
+            s->prints[k]=(DyePattern){.id=id,.ink=v4(vector(ink,ONE),strength),
+                .uv={x,y,x*u-.5f,y*v-.5f},.angle=TAU*(print_parameter(member(info,"rotate"),.5f)-.5f)};
+        }
+    }
+}
 static bool build_actor(Build *job,const Card *trial,Redirects trial_refs){
     Build ctx=*job;
     Actor *a=ctx.a;
@@ -1061,6 +1118,7 @@ static bool build_actor(Build *job,const Card *trial,Redirects trial_refs){
     if(a->garments)clothes_overlays(a,trial?trial->plugins:card->plugins,source_slot(&ctx));
     apply_overlays(a,card->plugins);
     load_details(a);
+    if(a->garments)clothing_patterns(&ctx,o.clothes);
     abmx(a,card->plugins);
     customize_pose(a);
     world_pose(a);

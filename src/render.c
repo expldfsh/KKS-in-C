@@ -686,7 +686,12 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
             .utsDirection={cap->rim_direction,cap->rim_bias,cap->base_as_first,cap->first_as_second},
             .firstST=s->fx_uv[FX_SHADE1],
             .secondST=s->fx_uv[FX_SHADE2],
+            .printAngle={s->prints[0].angle,s->prints[1].angle,s->prints[2].angle,0},
         };
+        for(int k=0;k<3;k++){
+            settings.printInk[k]=s->prints[k].ink;
+            settings.printST[k]=s->prints[k].uv;
+        }
         if(prepass){
             // Depth only. Skip every texture lookup and lighting operation.
             SDL_PushGPUFragmentUniformData(cmd,0,&(V4){0,0,0,-1},sizeof(V4));

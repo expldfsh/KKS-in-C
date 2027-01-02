@@ -41,11 +41,15 @@ static int actor_test(const char *root,const char *path,int slot,const char *tri
         }
         printf("part=%d kind=%d mesh=%d/%d bindings=%d weighted=%d tangents=%d shader=%d edited=%d color=%.3f/%.3f/%.3f alpha=%.3f gloss=%.3f metallic=%.3f rim=%.3f\n",
             i,s.kind,m.nv,m.ni/3,m.nb,weighted,tangents,s.shader,s.edited,s.colors[0].x,s.colors[0].y,s.colors[0].z,s.opacity,s.gloss,s.metallic,s.rim);
+        for(int k=0;k<3;k++)if(s.prints[k].id){
+            DyePattern p=s.prints[k];
+            printf("print=%d/%d id=%d repeat=%.3f/%.3f strength=%.3f\n",i,k,p.id,p.uv.x,p.uv.y,p.ink.w);
+        }
         for(int k=0;k<MAP_COUNT;k++){
             Image *img=surface_map(&s,k);
             if(img->pixels)printf("map=%d/%d source=%dx%d actual=%dx%d users=%d embedded=%d\n",
                 i,k,img->ref?img->ref->w:img->w,img->ref?img->ref->h:img->h,
-                img->w,img->h,img->ref?img->ref->users:1,img->ref!=NULL);
+                img->w,img->h,img->ref?img->ref->users:1,img->ref && img->ref->key!=0);
         }
         printf("%dx%d fmt%d mask%d shader=%d ",s.tex.w,s.tex.h,s.tex.format,s.mask.format,s.shader);
         printf("%s [%0.3f %.3f %.3f] [%.3f %.3f %.3f]\n",s.name,low.x,low.y,low.z,high.x,high.y,high.z);

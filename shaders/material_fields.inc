@@ -12,3 +12,4 @@ MATERIAL_VECTOR rampControl; // native ramp mode, shadow extent, scene depth, li
 MATERIAL_VECTOR capProjection,capShadow; // rotations, bump, ortho / shadow controls, UTS, culling
 MATERIAL_VECTOR utsLight,utsRim,utsEdge,utsDirection; // color / power, inside mask, normal, feather / light mask, map reuse
 MATERIAL_VECTOR firstST,secondST;
+MATERIAL_VECTOR printInk[3],printST[3],printAngle;

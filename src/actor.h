@@ -64,6 +64,11 @@ typedef struct {
     V3 skin,tint,light,edge;
 } Stocking;
 typedef struct {
+    int id;
+    V4 ink,uv;
+    float angle;
+} DyePattern;
+typedef struct {
     bool enabled,smooth_set;
     float multiplier,full,maximum,smooth,minimum,bias;
     V4 uv;
@@ -87,6 +92,7 @@ typedef struct {
     int kind;
     Mesh mesh;
     V3 colors[3];
+    DyePattern prints[3];
     V4 uv,mask_uv,iris;
     ShaderKind shader;
     float cutoff,opacity,gloss,rim,crown,metallic,normal_scale,line_width;
