@@ -452,9 +452,9 @@ float4 shadePixel(float3 normal,float2 uv,float3 bodyLayer,float3 world,float4 t
                 float pattern=capMask.Sample(capMaskSampler,uv*capMaskST.xy+capMaskST.zw).r;
                 float level=max(min(pattern,detail.r),.5*(1-detail.r));
                 albedo=lerp(2*dye*level,1-2*(1-dye)*(1-level),step(.5,dye));
-            }else if(capShadow.z>0){
-                // KKUTS paints each successive channel over the previous
-                // dye. At soft borders the masks can overlap.
+            }else if(capShadow.z>0 || (kind==3 && trim.w>0)){
+                // Garment masks encode ordered layers. Yellow selects the
+                // second dye over the first, even on a solid panel.
                 albedo=trim.w>0?lerp(lerp(lerp(1,color.rgb,m.r),secondary.rgb,m.g),trim.rgb,m.b):1;
             }else if(trim.w>0)albedo=lerp(1,color.rgb,m.r)*lerp(1,secondary.rgb,m.g)*lerp(1,trim.rgb,m.b);
             albedo*=t.rgb;
