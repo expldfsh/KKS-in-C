@@ -6,10 +6,11 @@ Where does a character’s sleeve come from? The card stores a clothing choice. 
 
 ## 1. Find the selected outfit
 
-The file picker, library and drag-and-drop all reach `drop` in [viewer.c](../src/viewer.c). The UI inspects the envelope with `card_peek`. A worker does the full decode with `card_read` in [card.c](../src/card.c).
+The file picker, both libraries and drag-and-drop all reach `open_png` in [viewer.c](../src/viewer.c). The UI inspects the envelope with `card_peek`. A worker does the full decode with `card_read` in [card.c](../src/card.c).
 
 - Walk the PNG chunks through `IEND`, checking lengths and CRCs. The bytes up to that boundary form a preview. The following bytes identify the card family and version.
 - For a KKS character, read the MessagePack block directory. Offsets are relative to its payload. `Custom` describes appearance, `Coordinate` supplies outfit slots, `Status.coordinateType` selects the initial one, and `KKEx` can provide mod redirects and overrides.
+- A standalone outfit PNG stores one length-prefixed coordinate and may carry its own `KKEx` block. The worker keeps both cards mapped until it has finished assembling the character.
 - [data.h](../src/data.h) represents a read cursor as a pointer and a remaining length. Copies of `Bytes` can walk the same storage independently. A `Value` can still point into the mapped file, so the worker finishes assembly before closing that file.
 
 A sleeve starts here as part of a clothing selection. The PNG pixels are used only for previews.
@@ -26,11 +27,21 @@ In [actor.c](../src/actor.c), `piece` asks [resolve.c](../src/resolve.c) whether
 
 [mods.c](../src/mods.c) and [index.c](../src/index.c) cache archive metadata so unchanged packages can reuse their records. [bundle.c](../src/bundle.c) reserves a contiguous address range for the decoded UnityFS stream and expands blocks on demand. A mesh can span two compressed blocks while the reader still sees one bounded byte range. [unity.c](../src/unity.c) pairs that range with the serialized type tree to read fields.
 
+The block table supplies both the codec and the output size. The reader handles raw blocks, LZ4 and [LZMA1](../src/lzma.c). Check this step when an entire piece is missing, even if its list entry and bundle are present.
+
 ## 3. Fit the sleeve to the character
 
 [prefab.c](../src/prefab.c) walks the transform hierarchy. `join` in [actor.c](../src/actor.c) maps local joints to actor indices. A garment can share the arm rig while keeping extra cloth joints. [mesh.c](../src/mesh.c) reads indices, vertex attributes, weights and mesh-specific bind matrices.
 
+Some hairstyles use the same accessory categories as clothing details. During a fitting, `attach_accessories` follows each socket’s ancestors to identify head attachments. It builds these with the character’s own redirects and material settings, then switches to the outfit card for garments and body accessories. Each file keeps its original slot numbers for lookups. The viewer gives their visibility controls separate IDs so hiding a necklace in slot 0 leaves a hairstyle in slot 0 alone.
+
 The body and head must assemble successfully. Each garment is optional. A missing sleeve should yield a part diagnostic while the rest of the outfit remains usable. Once the available layers are known, the viewer applies supported shape curves, clothing-dependent adjustments, overlays and bone edits. See [shape.c](../src/shape.c), [custom.c](../src/custom.c) and [editor.c](../src/editor.c).
+
+### Where does the sleeve get its color?
+
+For a dyeable fabric, [actor.c](../src/actor.c) resolves up to three prints in the selected outfit. Each print has its own color and UV transform. The [toon shader](../shaders/toon.hlsl) applies the red, green and blue mask channels in order. On a yellow part of the mask, green covers red. Multiplying the two dyes there could turn an orange panel almost black.
+
+An artist can also supply a finished image. [editor.c](../src/editor.c) keeps explicit material tints and custom masks separate from the outfit dyes so it can avoid tinting that image twice. If the color looks right but the folds look wrong, check the detail map and the normal map's channel layout. Some clothing maps store the horizontal slope in alpha.
 
 ### What happens if you pick another card?
 

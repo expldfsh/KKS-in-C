@@ -185,7 +185,7 @@ typedef struct {
     const Catalog *db;
     Bytes body_curve;
     Image bra_mask,inner_mask;
-    bool allow_bra,no_bra;
+    bool torso_top,allow_bra,no_bra,show_shorts;
     Card *card;
     Actor *a;
     ModIndex index;
@@ -193,6 +193,10 @@ typedef struct {
     const char *part_guid;
     Redirects redirects;
     int accessory,clothing,hair,filtered;
+    // Object identities are valid for one mounted prefab only. A jacket
+    // can use the same normal atlas across several skinned renderers.
+    struct {Object *texture;int surface,slot;} maps[32];
+    int map_count;
     Editor editor;
     SDL_AtomicInt *serial;
     int expected;
@@ -202,6 +206,9 @@ static int editor_type(int kind){
 }
 static int editor_slot(const Build *ctx,int type){
     return type==2?ctx->accessory:type==1?ctx->clothing:type==3?ctx->hair:0;
+}
+static int source_slot(const Build *ctx){
+    return ctx->editor.standalone?-1:ctx->a->slot;
 }
 static bool cancelled(Build *ctx){
     return ctx->serial && SDL_GetAtomicInt(ctx->serial)!=ctx->expected;
@@ -239,10 +246,10 @@ static bool white_diffuse(Build *ctx,Unity *owner,Object *mat){
     }
     return false;
 }
-static void face_texture(Build *ctx,Image *out,int cat,int id,bool shadow){
+static void listed_texture(Build *ctx,Image *out,int cat,int id,bool shadow){
     if(id<0)return;
     int head=integer(member(ctx->card->face,"headId"),0);
-    const Reference *ref=redirect(&ctx->redirects,cat,id,ctx->a->slot,-1);
+    const Reference *ref=redirect(&ctx->redirects,cat,id,source_slot(ctx),-1);
     if(ref){
         Mounted m;
         bool packed=mount_part(&m,&ctx->index,ref);
@@ -251,7 +258,7 @@ static void face_texture(Build *ctx,Image *out,int cat,int id,bool shadow){
         if(!shadow && m.matches>1)ctx->a->conflicts++;
         if(!shadow && !out->pixels)missing(ctx->a,cat,ref->slot,ref->guid,m.issue);
         unmount_part(&m);
-        if(shadow || out->pixels || cat==414 || cat==404 || cat==407 || cat==423 || (cat>=409 && cat<=411))return;
+        if(shadow || out->pixels || cat==430 || cat==414 || cat==404 || cat==407 || cat==423 || (cat>=409 && cat<=411))return;
         // A marked generic lash/brow texture prevents solid black quads.
         id=0;
     }
@@ -269,7 +276,7 @@ static float unit_value(Value x,float fallback){
 static void eye_layers(Build *ctx,Surface *s,Value face){
     bool right=strstr(s->name,"_R")!=NULL;
     Value pupil=item(member(face,"pupil"),right?1:0);
-    face_texture(ctx,&s->mask,409,integer(member(pupil,"gradMaskId"),-1),false);
+    listed_texture(ctx,&s->mask,409,integer(member(pupil,"gradMaskId"),-1),false);
     s->gradient=(V4){unit_value(member(pupil,"gradBlend"),0),
         unit_value(member(pupil,"gradOffsetY"),.5f)-.5f,4*(1-unit_value(member(pupil,"gradScale"),.5f)),0};
     float x=(right?-1:1)*.4f;
@@ -285,7 +292,7 @@ static void eye_layers(Build *ctx,Surface *s,Value face){
         // has no built-in highlight selected for this layer.
         s->glint_color[j]=v4(vector(tint,ONE),opacity);
         if(opacity<=0)continue;
-        face_texture(ctx,&s->glint[j],410+j,integer(member(face,j?"hlDownId":"hlUpId"),-1),false);
+        listed_texture(ctx,&s->glint[j],410+j,integer(member(face,j?"hlDownId":"hlUpId"),-1),false);
         ctx->a->texture_bytes+=s->glint[j].size;
     }
 }
@@ -299,7 +306,7 @@ static void material(Build *ctx,Unity *u,Surface *s,Unity *owner,Object *mat,Val
         int id=integer(member(spec,"nipId"),-1);
         float alpha=unit_value(item(tint,3),1);
         if(id>=0 && alpha>0 && tint.kind==LIST){
-            face_texture(ctx,&s->glint[0],423,id,false);
+            listed_texture(ctx,&s->glint[0],423,id,false);
             if(s->glint[0].pixels){
                 ctx->a->texture_bytes+=s->glint[0].size;
                 s->glint_color[0]=v4(vector(tint,ONE),alpha);
@@ -326,14 +333,14 @@ static void material(Build *ctx,Unity *u,Surface *s,Unity *owner,Object *mat,Val
         id=integer(member(spec,"eyelineUpId"),0);
     }
     if(cat) {
-        face_texture(ctx,&s->tex,cat,id,s->kind==EYESHADE);
+        listed_texture(ctx,&s->tex,cat,id,s->kind==EYESHADE);
     }else if(s->kind==CLOTH || s->kind==FACE || (s->kind==ACCESSORY && clothing_layer(s->category)>=0)){
         if(part){
             named_texture(&s->tex,u,ctx->mount,ctx->root,part,false,&ctx->a->cross_maps,&ctx->a->loose);
             if(s->kind==FACE){
                 // The face uses its own line atlas. A zero selection has no overlay.
                 int line=integer(member(spec,"lipLineId"),0);
-                face_texture(ctx,&s->mask,404,line,false);
+                listed_texture(ctx,&s->mask,404,line,false);
             }else named_texture(&s->mask,u,ctx->mount,ctx->root,part,true,&ctx->a->cross_maps,&ctx->a->loose);
         }
     }
@@ -363,20 +370,44 @@ static void hair_defaults(Surface *s,Unity *owner,Object *mat){
             s->shadow_extend=clampf(real(field(pair,"second")),0,1);
     }
 }
-static void inherited_maps(Build *ctx,Unity *u,Surface *s,Unity *owner,Object *mat,bool ibl){
+static void inherited_maps(Build *ctx,Unity *u,Surface *s,Unity *owner,Object *mat){
     // Shader changes preserve saved texture bindings. A card may replace
     // only the weave while keeping a garment's original surface normal.
-    static const char *keys[]={"_NormalMap","_NormalMap2","_DetailMask","_AnotherRamp"};
-    size_t limit=ctx->a->texture_limit*7/8;
-    for(int i=ibl?FX_NORMAL:FX_DETAIL;i<=(ibl?FX_DETAIL:FX_RAMP);i++){
-        if(s->requested[i].n || ctx->a->texture_bytes>=limit)continue;
-        Image map={0};
-        linked_map(ctx,u,owner,mat,&map,keys[i]);
-        if(!map.pixels)continue;
-        if(map.size>limit-ctx->a->texture_bytes){free(map.pixels);continue;}
+    static const char *keys[]={[FX_NORMAL]="_NormalMap",[FX_NORMAL2]="_NormalMap2",
+        [FX_DETAIL]="_DetailMask",[FX_RAMP]="_AnotherRamp",[FX_CAP_MASK]="_LineMask"};
+    Actor *a=ctx->a;
+    size_t limit=a->texture_limit*7/8;
+    bool ibl=s->shader==SHADER_IBL_ALPHA;
+    for(int i=0;i<=FX_CAP_MASK;i++){
+        if(!keys[i] || s->requested[i].n)continue;
+        if(ibl && i>FX_DETAIL)continue;
+        if(s->native_cloth && i==FX_NORMAL2)continue;
+        if(!ibl && !s->native_cloth && i!=FX_DETAIL && i!=FX_RAMP)continue;
+        Unity *file=NULL;
+        Object *obj=linked_object(ctx->mount,owner,material_map(owner,mat,keys[i]),&file);
+        if(!obj)continue;
         if(i==FX_NORMAL || i==FX_NORMAL2)s->encoding[i]=2;
+        for(int j=0;j<ctx->map_count;j++){
+            if(ctx->maps[j].texture!=obj || ctx->maps[j].slot!=i)continue;
+            s->fx[i]=a->surfaces[ctx->maps[j].surface].fx[i];
+            s->fx[i].ref->users++;
+            a->reused++;
+            break;
+        }
+        if(s->fx[i].pixels || a->texture_bytes>=limit)continue;
+        Image map={0};
+        if(!texture_read(&map,file,obj))continue;
+        if(map.size>limit-a->texture_bytes){free(map.pixels);continue;}
+        if(file!=u)a->cross_maps++;
+        if(ctx->map_count<SDL_arraysize(ctx->maps) && (map.ref=calloc(1,sizeof(ImageRef)))){
+            *map.ref=(ImageRef){.w=map.w,.h=map.h,.users=1};
+            int at=ctx->map_count++;
+            ctx->maps[at].texture=obj;
+            ctx->maps[at].surface=a->ns-1;
+            ctx->maps[at].slot=i;
+        }
         s->fx[i]=map;
-        ctx->a->texture_bytes+=map.size;
+        a->texture_bytes+=map.size;
     }
 }
 // Teeth and tongue get their own material tints, independent of skin.
@@ -418,7 +449,8 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int renderer,int kind,in
     *s=(Surface){.kind=style,.renderer=renderer,.mesh=m,.uv={1,1,0,0},.mask_uv={1,1,0,0},
         .cutoff=style==HAIR?.4f:style==NOSE?.37f:face_line(style)?.42f:.48f,
         .opacity=1,.normal_scale=1,.rim=.07f,.accessory=ctx->accessory,.category=part?part->category:0};
-    s->hide_hair=style==ACCESSORY && part && part->hide_hair;
+    if(kind==ACCESSORY && ctx->editor.standalone)s->accessory+=ACCESSORY_SLOTS;
+    s->hide_hair=style==ACCESSORY && part && part->hide_hair && !ctx->editor.standalone;
     s->detail_strength=1;s->shadow_edge=.5f;s->shadow_extend=1;
     s->line_width=1;
     s->specular=ONE;s->normal_scale2=1;s->rim_power=2;
@@ -427,6 +459,7 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int renderer,int kind,in
     strcpy(s->name,j->name);
     Unity *owner;
     Object *mat=linked_object(ctx->mount,u,reference,&owner);
+    Field cloth={0};
     if(mat && (kind==CLOTH || kind==ACCESSORY || kind==HAIR || style==FACE || style==BODY)){
         Field source=fields(owner,mat);
         Array values=array(field(field(source,"m_SavedProperties"),"m_Floats"));
@@ -445,8 +478,9 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int renderer,int kind,in
                 // Some garments supply their own exposed skin mesh. Its
                 // ownership stays with the garment through layer changes.
                 s->skin_panel=eq(name,"Shader Forge/main_skin");
+                if(style==CLOTH && !copy.n && cloth_shader(name))cloth=field(source,"m_SavedProperties");
                 s->studio_alpha=eq(name,"Shader Forge/main_item_studio_alpha");
-                if(eq(name,"Shader Forge/main_alpha") || eq(name,"Koikano/main_clothes_alpha") ||
+                if((cloth_shader(name) && shader_kind(name)==SHADER_ALPHA) ||
                    s->studio_alpha)s->shader=SHADER_ALPHA;
             }
         }
@@ -516,7 +550,19 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int renderer,int kind,in
         }
     }
     if(mat && (style==HAIR || s->shader==SHADER_HAIR))hair_defaults(s,owner,mat);
-    bool show=editor_apply(&ctx->editor,a,s,material_name,type,slot);
+    bool show=editor_material(&ctx->editor,a,s,material_name,type,slot,s->mask.pixels?cloth:(Field){0});
+    // A small garment may use an entire body mesh. Its prefab alpha
+    // mask, independent of the dye map, selects the visible islands.
+    size_t limit=a->texture_limit*7/8;
+    if(show && mat && style==CLOTH && !s->skin_panel && !s->under.pixels &&
+       !s->knit.enabled && !s->cap.uts && s->shader!=SHADER_IBL_ALPHA && a->texture_bytes<limit){
+        Image mask={0};
+        linked_map(ctx,u,owner,mat,&mask,"_AlphaMask");
+        if(mask.size<=limit-a->texture_bytes){
+            s->under=mask;
+            a->texture_bytes+=mask.size;
+        }else free(mask.pixels);
+    }
     if(mat && s->render_queue<0){
         Field queue=field(fields(owner,mat),"m_CustomRenderQueue");
         if(queue.node){
@@ -524,8 +570,6 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int renderer,int kind,in
             if(value>=0 && value<=5000)s->render_queue=value;
         }
     }
-    if(mat && show && (s->shader==SHADER_IBL_ALPHA || style==HAIR || s->shader==SHADER_HAIR))
-        inherited_maps(ctx,u,s,owner,mat,s->shader==SHADER_IBL_ALPHA);
     // Body-fitted accessory decals can use an opaque displacement shader
     // on a copy of a complete stocking mesh. Without tessellation, only
     // the painted islands belong on top of the base garment.
@@ -552,6 +596,8 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int renderer,int kind,in
         if(decal && show && s->opacity>0)missing(a,part?part->category:0,part?part->id:0,ctx->part_guid,"缺失贴花纹理");
         return true;
     }
+    if(mat && (s->native_cloth || s->shader==SHADER_IBL_ALPHA || style==HAIR || s->shader==SHADER_HAIR))
+        inherited_maps(ctx,u,s,owner,mat);
     a->nv+=m.nv;a->ni+=m.ni;
     if(!s->copy && (type<=3 || face_line(style)) && material_name.n){
         Bytes names[8];
@@ -588,6 +634,7 @@ static void place_accessory(Actor *a,const Prefab *p,const int *map,Value move,b
     bool fallback=pivots[0]<0 && pivots[1]<0;
     if(fallback && !fixed)pivots[0]=0;
     for(int j=0;j<2;j++)if(pivots[j]>=0){
+        if(map[pivots[j]]<a->base)continue;
         Bone *pivot=a->bones+map[pivots[j]];
         // Native N_move values are assignments. HideHair accessories use
         // identity pivots, even if a prior item left saved offsets here.
@@ -678,18 +725,24 @@ static void bind_coverage(Actor *a,Image *img,bool bra){
     for(int i=0;i<a->ns;i++){
         Surface *s=a->surfaces+i;
         if(s->kind!=CLOTH || (bra?s->category!=107:s->category!=200 && s->category!=210))continue;
-        if(s->under.pixels)continue;
+        // Keep explicit material edits. A bound outer layer replaces
+        // only the prefab's default mask.
+        if(s->under.ref)continue;
+        release_map(a,&s->under);
         s->under=*img;s->coverage=true;
         img->ref->users++;
     }
     release_map(a,img);
 }
+static bool head_socket(const Actor *a,int parent);
 static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value spec,const Part *part) {
     Prefab p;
+    ctx->map_count=0;
     Actor *a=ctx->a;
     if(!prefab_read(&p,u,name))return 0;
     int *map=calloc(p.count,sizeof(int));
     int before=a->ns;
+    Value hair_edits=ctx->editor.hair;
     // A garment in an accessory slot still carries a complete body skin.
     // Preserve the slot's material edits and visibility, but never parent a
     // second skeleton (sometimes exported at 100x scale) under its socket.
@@ -698,7 +751,12 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
     // A converted legwear prefab retains its skinned clothing renderers
     // but has an accessory category and independent material slot.
     bool legwear=false;
-    if(kind==ACCESSORY && !wearable && body_armature(&p)>=0){
+    bool body_rig=kind==ACCESSORY && body_armature(&p)>=0;
+    // A reused slot can carry a hair edit from a previous accessory.
+    // Treating a skinned belt as hair would create a second skeleton
+    // under the waist socket and apply the waist transform twice.
+    if(body_rig && !head_socket(a,parent))ctx->editor.hair=(Value){0};
+    if(body_rig && !wearable){
         for(int j=0;j<p.count;j++)if(p.j[j].renderer && !strncmp(p.j[j].name,"o_panst_",8)){
             layer=clothing_layer(110);
             legwear=true;
@@ -718,7 +776,7 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
         // HairAccessoryCustomizer writes the accessory slot's saved length
         // to the same component as the native hair slider.
         else if(hair.kind==MAP)hair_length(a,&p,map,member(hair,"HairLength"));
-        read_dynamics(a,&p,map,ctx->editor.dynamics,a->slot,kind==ACCESSORY?ctx->accessory:-1);
+        read_dynamics(a,&p,map,ctx->editor.dynamics,source_slot(ctx),kind==ACCESSORY?ctx->accessory:-1);
         if(kind!=CLOTH && integer(member(spec,"noShake"),0)){
             for(int i=0;i<p.count;i++)if(map[i]>=a->base)a->bones[map[i]].dynamic=false;
         }
@@ -818,6 +876,10 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
             // Extra material slots are additional passes on the last
             // submesh. Never merge one into the preceding index range.
             while(end<m.submeshes && same_reference(ref,element(materials,end)))end++;
+            // A null primary binding can still use the catalog atlas. A
+            // null slot beyond the final submesh has no pass of its own.
+            if(kind==CLOTH && first>=m.submeshes && ref.bytes.n==12 &&
+               !number(ref) && !pointer(ref))continue;
             int begin=SDL_min(first,m.submeshes-1),stop=SDL_min(end,m.submeshes);
             if(m.ends && m.ends[stop-1]==(begin?m.ends[begin-1]:0))continue;
             Mesh group;
@@ -845,20 +907,28 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
         }
         if(cat==201 || cat==211)
             layer_mask(ctx,u,part,&ctx->inner_mask,part->inner_mask,part->inner_mask_ab);
+        // A modular uniform can consist solely of a collar and a bow.
+        // Only a successfully assembled torso piece implies coverage.
+        ctx->torso_top|=cat==105 || cat==200 || cat==210;
         ctx->no_bra|=part->not_bra;
         ctx->allow_bra|=part->bra_flag || ctx->bra_mask.pixels!=NULL;
     }
+    // A skirt or sheer overlay can explicitly leave the layer below it
+    // visible. Missing metadata retains the old coverage fallback.
+    if(kind==CLOTH && part && part->category==106 && a->ns>before)
+        ctx->show_shorts=part->show_shorts;
     if(kind==CLOTH && part && part->category==107)
         for(int i=before;i<a->ns;i++)a->surfaces[i].bra_atlas=part->bra_atlas;
     if(legwear && a->ns>before)a->garments|=1u<<layer;
     if(selected==2 && a->ns>before)a->partial|=1u<<layer;
 done:
+    ctx->editor.hair=hair_edits;
     free(map);prefab_free(&p);
     return kind<0?a->base:a->ns-before;
 }
 static bool piece(Build *ctx,int cat,int id,int style,int parent,Value spec) {
     if(cancelled(ctx))return false;
-    const Reference *ref=redirect(&ctx->redirects,cat,id,ctx->a->slot,ctx->accessory);
+    const Reference *ref=redirect(&ctx->redirects,cat,id,source_slot(ctx),ctx->accessory);
     int previous_missing=ctx->a->missing,filtered=ctx->filtered;
     if(ref){
         Mounted m;
@@ -933,11 +1003,105 @@ static bool body_and_rig(Build *ctx,Bytes *script){
     if(studio)unity_close(&u);
     return ok && parent>=0;
 }
-static bool build_actor(Build *job){
+// The same accessory category can contain a wig, a pair of ears or a
+// garment. Follow the socket up the actual rig instead of guessing by ID.
+static bool head_socket(const Actor *a,int parent){
+    for(int i=parent;i>=0;i=a->bones[i].parent){
+        const char *name=a->bones[i].name;
+        if(!strcmp(name,"cf_j_head") || !strcmp(name,"cf_s_head"))return true;
+    }
+    return false;
+}
+typedef enum { ALL_PROPS, HEAD_PROPS, BODY_PROPS } PropSelection;
+static void attach_accessories(Build *ctx,Value list,PropSelection selection){
+    Actor *a=ctx->a;
+    for(size_t i=0;i<list.count && i<ACCESSORY_SLOTS && !cancelled(ctx);i++){
+        Value spec=unpack(&list.raw);
+        int cat=integer(member(spec,"type"),120);
+        if(cat==120)continue;
+        int id=integer(member(spec,"id"),-1);
+        int layer=clothing_layer(cat);
+        if(layer>=0){
+            if(selection==HEAD_PROPS)continue;
+            unsigned bit=1u<<layer;
+            a->configured|=bit;
+            if(a->wear.off&bit)continue;
+            ctx->clothing=layer;
+            ctx->accessory=(int)i;
+            if(piece(ctx,cat,id,ACCESSORY,0,spec))a->garments|=bit;
+            continue;
+        }
+        char key[128];
+        int parent=copy_text(key,sizeof(key),member(spec,"parentKey").raw)?bone(a,key):-1;
+        if(selection!=ALL_PROPS && head_socket(a,parent)!=(selection==HEAD_PROPS))continue;
+        if(parent<0){missing(a,cat,id,NULL,"未找到配件挂点");continue;}
+        ctx->accessory=(int)i;
+        piece(ctx,cat,id,ACCESSORY,parent,spec);
+    }
+    ctx->accessory=-1;
+}
+static float print_parameter(Value v,float fallback){
+    // Some cards extend the normal slider range, including negative scales.
+    return v.kind==NUMBER && isfinite(v.number)?clampf((float)v.number,-16,16):fallback;
+}
+static void clothing_patterns(Build *ctx,Value clothes){
+    // Ordinary cloth has no eye highlights or UTS shade maps. Reuse their
+    // bindings so the fragment pass stays within sixteen sampled textures.
+    static const int slots[]={MAP_GLINT_UP,MAP_GLINT_DOWN,MAP_SHADE1};
+    Actor *a=ctx->a;
+    size_t limit=a->texture_limit*7/8;
+    // All clothing layers in this assembly share one coordinate. Read each
+    // distinct pattern once, even when a garment has many submeshes.
+    struct {int id;Image image;} cache[LAYER_COUNT*4]={0};
+    int count=0;
+    for(int i=0;i<a->ns && !cancelled(ctx);i++){
+        Surface *s=&a->surfaces[i];
+        if(s->kind!=CLOTH || !s->mask.pixels || s->skin_panel || s->replace || s->edited ||
+           s->cap.uts || s->knit.enabled || s->item_emission || s->shader==SHADER_IBL_ALPHA)continue;
+        int layer=clothing_layer(s->category);
+        if(layer<0)continue;
+        Value dyes=member(item(clothes,layer),"colorInfo");
+        for(int k=0;k<3;k++){
+            bool trim=!k && (s->category==202 || s->category==212) && dyes.count>=4;
+            Value info=item(dyes,trim?3:k),ink=member(info,"patternColor");
+            int id=integer(member(info,"pattern"),0);
+            float strength=unit_value(item(ink,3),1);
+            if(id<=0 || strength<=0)continue;
+            Image *dst=surface_map(s,slots[k]);
+            if(dst->pixels || (k==2 && s->requested[FX_SHADE1].n))continue;
+            int at=0;
+            while(at<count && cache[at].id!=id)at++;
+            if(at==count){
+                if(count>=SDL_arraysize(cache) || a->texture_bytes>=limit)continue;
+                cache[count++].id=id;
+                Image img={0};
+                listed_texture(ctx,&img,430,id,false);
+                if(!img.pixels)continue;
+                if(img.size>limit-a->texture_bytes || !(img.ref=calloc(1,sizeof(ImageRef)))){
+                    free(img.pixels);a->ignored++;continue;
+                }
+                img.ref->w=img.w;img.ref->h=img.h;
+                a->texture_bytes+=img.size;
+                cache[at].image=img;
+            }
+            if(!cache[at].image.pixels)continue;
+            *dst=cache[at].image;
+            if(dst->ref->users++)a->reused++;
+            Value tiling=member(info,"tiling"),offset=member(info,"offset");
+            float x=20-19*print_parameter(item(tiling,0),0);
+            float y=20-19*print_parameter(item(tiling,1),0);
+            float u=2*print_parameter(item(offset,0),.5f)-1;
+            float v=2*print_parameter(item(offset,1),.5f)-1;
+            s->prints[k]=(DyePattern){.id=id,.ink=v4(vector(ink,ONE),strength),
+                .uv={x,y,x*u-.5f,y*v-.5f},.angle=TAU*(print_parameter(member(info,"rotate"),.5f)-.5f)};
+        }
+    }
+}
+static bool build_actor(Build *job,const Card *trial,Redirects trial_refs){
     Build ctx=*job;
     Actor *a=ctx.a;
     Card *card=ctx.card;
-    Outfit o=card->slots[a->slot];
+    Outfit o=trial?trial->slots[0]:card->slots[a->slot];
     // ChaControl caps only the eye controller's OpenMax. Brows have
     // their own range, even when both are driven by the same blink.
     float eyes=opening(card->status,"eyesOpenMax",.92f);
@@ -969,18 +1133,26 @@ static bool build_actor(Build *job){
         int id=piece_id(card->hair,i);
         if(id>=0)piece(&ctx,101+i,id,HAIR,crown>=0?crown:head,item(card->hair,i));
     }
+    if(trial){
+        // Some cards put the *entire* hairstyle in an accessory slot.
+        // Finish the head using the character's own material and part tables
+        // before switching to the standalone coordinate for the body.
+        attach_accessories(&ctx,card->slots[a->slot].accessories,HEAD_PROPS);
+        ctx.redirects=trial_refs;
+        ctx.editor=editor_read(trial->plugins,-1);
+    }
     // Each garment is optional. An empty stock entry or a missing redirect
     // must never replace the chosen coordinate or discard the shared body.
     for(int i=0;i<LAYER_COUNT && !cancelled(&ctx);i++){
         unsigned bit=1u<<i;
         if(!(ALL_LAYERS&bit))continue;
         int id=piece_id(o.clothes,i),cat=clothes_category(i);
-        const Reference *replacement=redirect(&ctx.redirects,cat,id,a->slot,-1);
+        const Reference *replacement=redirect(&ctx.redirects,cat,id,source_slot(&ctx),-1);
         if(id>0 || replacement)a->configured|=bit;
         if(a->wear.off&bit)continue;
         unsigned outer=a->garments & ~a->partial;
-        if(i==2 && (outer&1) && (ctx.no_bra || !ctx.allow_bra))continue;
-        if(i==3 && (outer&2))continue;
+        if(i==2 && (outer&1) && (ctx.no_bra || (ctx.torso_top && !ctx.allow_bra)))continue;
+        if(i==3 && (outer&2) && !ctx.show_shorts)continue;
         ctx.clothing=i;
         int before=a->ns;
         if(!i && (id==1 || id==2) && o.sub.count>=3 && !replacement){
@@ -993,32 +1165,11 @@ static bool build_actor(Build *job){
     }
     bind_coverage(a,&ctx.bra_mask,true);
     bind_coverage(a,&ctx.inner_mask,false);
-    Value list=o.accessories;
-    for(size_t i=0;i<o.accessories.count && i<512;i++){
-        Value spec=unpack(&list.raw);
-        int cat=integer(member(spec,"type"),120);
-        if(cat==120)continue;
-        int layer=clothing_layer(cat);
-        if(layer>=0){
-            unsigned bit=1u<<layer;
-            a->configured|=bit;
-            if(a->wear.off&bit)continue;
-            ctx.clothing=layer;
-            ctx.accessory=(int)i;
-            if(piece(&ctx,cat,integer(member(spec,"id"),-1),ACCESSORY,0,spec))a->garments|=bit;
-            continue;
-        }
-        char key[128];
-        if(!copy_text(key,sizeof(key),member(spec,"parentKey").raw)){a->missing++;continue;}
-        int parent=bone(a,key);
-        if(parent<0){missing(a,cat,integer(member(spec,"id"),-1),NULL,"未找到配件挂点");continue;}
-        ctx.accessory=(int)i;
-        piece(&ctx,cat,integer(member(spec,"id"),-1),ACCESSORY,parent,spec);
-    }
+    attach_accessories(&ctx,o.accessories,trial?BODY_PROPS:ALL_PROPS);
     // Resolve garment-dependent body adjustments after attachment. A requested
     // layer may have been absent, hidden or replaced by its half-dressed variant.
     Value sliders=member(card->body,"shapeValueBody");
-    BodyFit fit=outfit_fit(sliders,card->plugins,a->slot,a->garments & ~a->partial);
+    BodyFit fit=outfit_fit(sliders,card->plugins,trial?&trial->plugins:NULL,a->slot,a->garments & ~a->partial);
     shape_read(a,job->body_curve,ctx.root,sliders,false,fit);
     if(integer(member(card->body,"typeBone"),0)){
         Unity table;
@@ -1030,9 +1181,10 @@ static bool build_actor(Build *job){
         }
         if(!applied)a->ignored++;
     }
-    if(a->garments)clothes_overlays(a,card->plugins,a->slot);
+    if(a->garments)clothes_overlays(a,trial?trial->plugins:card->plugins,source_slot(&ctx));
     apply_overlays(a,card->plugins);
     load_details(a);
+    if(a->garments)clothing_patterns(&ctx,o.clothes);
     abmx(a,card->plugins);
     customize_pose(a);
     world_pose(a);
@@ -1087,10 +1239,11 @@ static void studio_grade(const char *root,Image *out){
     }
     unity_close(&u);
 }
-bool assemble_job(Actor *a,const char *root,const Catalog *db,Card *card,int slot,
+bool assemble_job(Actor *a,const char *root,const Catalog *db,Card *card,int slot,const Card *trial,
                   Wear wear,SDL_AtomicInt *serial,int expected){
     *a=(Actor){.wear=wear,.slot=slot,.slots=card->count,.legacy=card->legacy,.failure=BAD_SLOT};
     if(slot<0 || slot>=card->count || integer(member(card->parameter,"sex"),-1)!=1)return false;
+    if(trial && (trial->count!=1 || !trial->slots || trial->face.kind))return false;
     Build ctx={.root=root,.db=db,.card=card,.a=a,.accessory=-1,.serial=serial,.expected=expected};
     // Bound decoded memory per actor. A pending outfit coexists with the
     // active model, upload staging buffers and the GPU copies.
@@ -1100,19 +1253,21 @@ bool assemble_job(Actor *a,const char *root,const Catalog *db,Card *card,int slo
     void *selected=editor_select(&ctx.editor,slot);
     a->failure=BAD_RESOLVER;
     bool ok=redirects_read(&ctx.redirects,card->resolver);
-    if(ok && ctx.redirects.count){
+    Redirects trial_refs={0};
+    if(ok && trial)ok=redirects_read(&trial_refs,trial->resolver);
+    if(ok && (ctx.redirects.count || trial_refs.count)){
         a->failure=BAD_INDEX;
         ok=mod_cached(&ctx.index,root,serial,expected);
     }
-    if(ok)ok=build_actor(&ctx);
+    if(ok)ok=build_actor(&ctx,trial,trial_refs);
     free((void*)ctx.body_curve.p);
     if(ok){studio_grade(root,&a->grade);studio_ramp(root,db,a);}
     if(cancelled(&ctx)){a->failure=CANCELLED_JOB;ok=false;}
     else if(ok)a->failure=ASSEMBLED;
     free(selected);
-    free(ctx.redirects.refs);mod_free(&ctx.index);
+    free(trial_refs.refs);free(ctx.redirects.refs);mod_free(&ctx.index);
     return ok;
 }
 bool assemble(Actor *a,const char *root,const Catalog *db,Card *card,int slot){
-    return assemble_job(a,root,db,card,slot,(Wear){0},NULL,0);
+    return assemble_job(a,root,db,card,slot,NULL,(Wear){0},NULL,0);
 }

@@ -409,7 +409,7 @@ static void particle_test(void){
 // travel a long way without flickering. No card or bone names in the log.
 static int motion_trace(const char *root,const char *path,int slot){
     Loader loader={0};
-    if(!request(&loader,root,path,slot))return 2;
+    if(!request(&loader,root,path,slot,NULL))return 2;
     Candidate *c=finish_load(&loader);
     if(!c || c->error){candidate_free(c);return 2;}
     Actor *a=&c->actor;
@@ -455,7 +455,7 @@ static int motion_trace(const char *root,const char *path,int slot){
 }
 static int physics_test(const char *root,const char *path,int slot){
     Loader loader={0};
-    assert(request(&loader,root,path,slot));
+    assert(request(&loader,root,path,slot,NULL));
     Candidate *c=finish_load(&loader);
     if(!c || c->error){candidate_free(c);return 2;}
     Actor *a=&c->actor;

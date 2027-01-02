@@ -36,6 +36,7 @@ bool lz4_read(Bytes b,uint8_t *out,size_t size) {
 }
 static bool expand(Bytes b,int codec,uint8_t *dest,size_t n) {
     if(!b.p)return false;
+    if(codec==1)return lzma_block(b,dest,n);
     if(codec==2 || codec==3)return lz4_read(b,dest,n);
     if(codec || n!=b.n)return false;
     memcpy(dest,b.p,n);

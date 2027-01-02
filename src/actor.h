@@ -6,6 +6,9 @@
 
 typedef enum { SHADER_BASE, SHADER_HAIR, SHADER_ALPHA, SHADER_IBL_ALPHA, SHADER_OPAQUE, SHADER_OTHER } ShaderKind;
 enum { BODY, FACE, HAIR, CLOTH, EYELINE, WHITE, IRIS, BROW, ACCESSORY, NOSE, EYESHADE, MOUTH, FACE_DETAIL, FACE_SKIN };
+// Visible accessory IDs are local to one source. Keep the second range
+// for outfit props so a necklace and the wearer's hair can both use slot 0.
+enum { ACCESSORY_SLOTS=512 };
 typedef struct {
     float damping,elasticity,stiffness,inertia,weight,radius;
     int axis,owner,chain;
@@ -61,6 +64,11 @@ typedef struct {
     V3 skin,tint,light,edge;
 } Stocking;
 typedef struct {
+    int id;
+    V4 ink,uv;
+    float angle;
+} DyePattern;
+typedef struct {
     bool enabled,smooth_set;
     float multiplier,full,maximum,smooth,minimum,bias;
     V4 uv;
@@ -84,6 +92,7 @@ typedef struct {
     int kind;
     Mesh mesh;
     V3 colors[3];
+    DyePattern prints[3];
     V4 uv,mask_uv,iris;
     ShaderKind shader;
     float cutoff,opacity,gloss,rim,crown,metallic,normal_scale,line_width;
@@ -99,6 +108,10 @@ typedef struct {
     Bytes requested[FX_COUNT];
     int encoding[2];
     float detail_strength,shadow_edge,shadow_extend,emission,parallax,occlusion;
+    // The generated clothing shaders have independent trim, reflection
+    // and crease selectors. Other shaders reuse the same texture slots.
+    bool native_cloth,fabric_shadow;
+    float detail_line,spec_alpha,spec_height,spec_clear;
     bool skin_panel,coverage,bra_atlas,item_emission,dual_ramp,studio_alpha;
     bool hosiery,fabric_decal,edited,copy,lens,hidden,clothes_map,replace,hide_hair,hair_layer;
     int accessory,category,render_queue,renderer;
@@ -200,6 +213,6 @@ void abmx(Actor *a,Value plugins);
 void customize_pose(Actor *a);
 void world_pose(Actor *a);
 void actor_free(Actor *a);
-bool assemble_job(Actor *a,const char *root,const Catalog *db,Card *card,int slot,
+bool assemble_job(Actor *a,const char *root,const Catalog *db,Card *card,int slot,const Card *trial,
                   Wear wear,SDL_AtomicInt *serial,int expected);
 bool assemble(Actor *a,const char *root,const Catalog *db,Card *card,int slot);

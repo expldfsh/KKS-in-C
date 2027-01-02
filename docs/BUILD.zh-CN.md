@@ -57,7 +57,7 @@ $card = Read-Host 'Character PNG'
 .\build\kks-visual.exe $root $card 0 edges rest
 ```
 
-`inspect` 检查卡片结构。`actor` 按从 0 开始的槽位编号组装角色卡内的指定装扮。`pose` 测试本地姿势片段。`edges rest` 从相邻角度检查 T 字姿势。每项检查覆盖不同的失败原因，解析成功还需要继续验证画面。
+`inspect` 检查卡片结构。`actor` 按从 0 开始的槽位编号组装角色卡内的指定装扮。末尾可追加服装卡 PNG 路径，在该槽位上测试试穿。`pose` 测试本地姿势片段。`edges rest` 从相邻角度检查 T 字姿势。每项检查覆盖不同的失败原因，解析成功还需要继续验证画面。
 
 ## 同批样本对比两个后端
 
@@ -88,6 +88,7 @@ foreach ($driver in 'vulkan', 'direct3d12') {
 | 从角色库打开时是否显示卡中保存的装扮？ | `kks-visual batch <root> <cards> 10 open` 和 [compare-open.ps1](../tests/compare-open.ps1) |
 | 穿着状态与动态骨链能否工作？ | 在 `kks-check wear`、`physics` 或 `motion-trace` 后接 `<root> <card> <slot>` |
 | 菜单能否连续切换衣物？ | 对至少有两件衣物成功加载的装扮运行 `kks-window <root> <card> wear [slot]`。省略槽位编号时使用卡内保存的装扮。 |
+| 试穿能否保留头部？ | 从用户或默认服装目录选取服装卡 PNG，运行 `kks-window <root> <card> try-on <outfit>`。对比服装库选装、切换穿着状态及恢复原装前后的头部网格、材质与可见性。 |
 | 拖动时是否暂停光标反馈？ | 对有动态头发或衣摆的卡运行 `kks-window <root> <card> hover` |
 | 哪个材质通道改变了画面？ | `kks-visual <root> <card> <slot> channels Stand_05_00` |
 | 是否涉及织物或叠层衣物？ | 对支持的装扮将 `edges` 换成 `fabric` 或 `layers`，叠层检查需要匹配的材质层。 |

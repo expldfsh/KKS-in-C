@@ -76,7 +76,20 @@ float3 materialNormal(float3 n,float4 tangent,float3 world,float2 uv){
         return normalize(t*xy.x+b*xy.y+n*style.z*sqrt(saturate(1-dot(xy,xy))));
     }
     float2 xy=0;
-    if(channels.x>0)xy+=slopes(normalMap.Sample(normalSampler,uv*normalST.xy+normalST.zw),channels.x)*style.z;
+    if(channels.x>0){
+        float2 pos=uv*normalST.xy+normalST.zw;
+        float4 sampleNormal;
+        if(clothLight.w>0){
+            // The compressed cloth atlas has no generated mip chain.
+            // Average slopes over the pixel before rebuilding the normal.
+            float2 dx=.25*ddx(pos),dy=.25*ddy(pos);
+            sampleNormal=.25*(normalMap.SampleLevel(normalSampler,pos+dx+dy,0)
+                +normalMap.SampleLevel(normalSampler,pos-dx+dy,0)
+                +normalMap.SampleLevel(normalSampler,pos+dx-dy,0)
+                +normalMap.SampleLevel(normalSampler,pos-dx-dy,0));
+        }else sampleNormal=normalMap.Sample(normalSampler,pos);
+        xy+=slopes(sampleNormal,channels.x)*style.z;
+    }
     if(channels.y>0)xy+=slopes(normal2Map.Sample(normal2Sampler,uv*normal2ST.xy+normal2ST.zw),channels.y)*finish.y;
     float3 t,b;
     if(!tangentFrame(n,tangent,world,uv,t,b))return n;
@@ -278,15 +291,25 @@ float3 strandTone(float3 albedo,float nl,float nv,float detail){
 }
 // main_opaque uses the scene ramp for diffuse light and AnotherRamp
 // for the half vector. The line/detail selector is not an emissive mask.
-float3 clothTone(float3 albedo,float light,float nh,float2 uv,float2 detail){
-    float2 lines=0;
-    if(rampControl.w>0)lines=capMask.Sample(capMaskSampler,uv*capMaskST.xy+capMaskST.zw).rg;
+float3 clothTone(float3 albedo,float light,float nh,float2 lines,float2 detail){
     float select=lerp(lines.r,detail.r,saturate(channels.z));
     float diffuse=sceneLight(light);
     float sheen=channels.w>0?rampMap.SampleLevel(sceneSampler,abs(nh)*rampST.xy+rampST.zw,0).r:1;
     float lit=lerp(diffuse,sheen,select)*(1-1.2*rampControl.y*max(lines.g,detail.g));
     float3 shadow=ambientShadow(albedo*(shadowTint.a>0?shadowTint.rgb:1));
     shadow*=1-min(select,channels.w>0?channels.w-1:0);
+    if(clothControl.x>0){
+        // ShadowColor supplies a hue above. Applying its RGB again as
+        // occlusion would turn a yellow panel brown, or erase it entirely
+        // when the prefab stores black. Use one diffuse term for relief.
+        float coverage=saturate(lit);
+        float3 tone=lerp(shadow,1,coverage);
+        // Half-Lambert fill keeps folds readable on the flat part of
+        // the ramp. A shader swap can specify its own shadow level.
+        float3 fill=clothShadow.a>0?linearColor(clothShadow.rgb):.5;
+        float3 irradiance=lerp(fill,1,coverage*saturate(light));
+        return displayColor(linearColor(tone)*irradiance);
+    }
     return lerp(shadow,1,lit);
 }
 float2 irisUV(float2 uv,float2 offset){
@@ -305,6 +328,36 @@ float3 bodyOverlay(float3 base,float3 layer){
     float4 paint=upperMap.Sample(upperSampler,saturate(coord));
     float3 dye=paint.r*(upperTint.rgb+.33*paint.g*glintOffset.y);
     return lerp(base,dye,paint.a*upperTint.a);
+}
+// Pattern alpha selects a printing mode, independently of garment opacity.
+// Low alpha is full-color artwork, middle values tint the texel, and an
+// opaque grayscale pattern interpolates between the ink and the base dye.
+float3 printDye(float3 dye,float4 ink,float4 sampleColor,float coverage){
+    if(coverage<=.5)return dye;
+    if(sampleColor.a<=.25)return lerp(dye,sampleColor.rgb,ink.a);
+    float intensity=dot(sampleColor.rgb,1.0/3.0);
+    float3 gray=lerp(ink.rgb,dye,max(1-ink.a,intensity));
+    float weight=max(1-ink.a,saturate(3*sampleColor.a-2));
+    return lerp(sampleColor.rgb*ink.rgb,gray,weight);
+}
+float2 printUV(float2 uv,int k){
+    float2 q=uv*printST[k].xy+printST[k].zw;
+    float s,c;
+    sincos(printAngle[k],s,c);
+    return .5+float2(c*q.x+s*q.y,c*q.y-s*q.x);
+}
+// Skin-backed hosiery transmits light through the weave. Project the
+// linear-light mix onto the display-space blend segment to derive a
+// single coverage for the GPU. The real backdrop still supplies its own
+// color, so no skin gets painted into a gap or onto another garment.
+float weaveCoverage(float3 dye,float alpha){
+    if(alpha>=.999)return alpha;
+    float3 base=saturate(skinAndView.rgb);
+    float3 diff=dye-base;
+    float len2=dot(diff,diff);
+    if(len2<1e-6)return alpha;
+    float3 mix=displayColor(lerp(linearColor(base),linearColor(dye),alpha));
+    return saturate(dot(mix-base,diff)/len2);
 }
 float4 shadePixel(float3 normal,float2 uv,float3 bodyLayer,float3 world,float4 tangent,float2 centerUV){
     int kind=(int)color.w;
@@ -445,17 +498,21 @@ float4 shadePixel(float3 normal,float2 uv,float3 bodyLayer,float3 world,float4 t
         }else{
             // The native opaque pass still cuts out MainTex alpha at .5.
             // Unrelated opaque shaders may use alpha for other data.
-            if(rampControl.x>0)clip(t.a-.5);
+            if(rampControl.x>0 && !blendAlpha)clip(t.a-.5);
             else if(!blendAlpha && !opaque)clip(t.a-properties.x);
             if(layerFlags.w>0){
                 float3 dye=lerp(lerp(lerp(1,color.rgb,m.r),secondary.rgb,m.g),trim.rgb,m.b);
                 float pattern=capMask.Sample(capMaskSampler,uv*capMaskST.xy+capMaskST.zw).r;
                 float level=max(min(pattern,detail.r),.5*(1-detail.r));
                 albedo=lerp(2*dye*level,1-2*(1-dye)*(1-level),step(.5,dye));
-            }else if(capShadow.z>0){
-                // KKUTS paints each successive channel over the previous
-                // dye. At soft borders the masks can overlap.
-                albedo=trim.w>0?lerp(lerp(lerp(1,color.rgb,m.r),secondary.rgb,m.g),trim.rgb,m.b):1;
+            }else if(capShadow.z>0 || (kind==3 && trim.w>0)){
+                // Garment masks encode ordered layers. Yellow selects the
+                // second dye over the first, even on a solid panel.
+                float3 a=color.rgb,b=secondary.rgb,c=trim.rgb;
+                if(printInk[0].a>0)a=printDye(a,printInk[0],upperMap.Sample(upperSampler,printUV(uv,0)),m.a);
+                if(printInk[1].a>0)b=printDye(b,printInk[1],lowerMap.Sample(lowerSampler,printUV(uv,1)),m.a);
+                if(printInk[2].a>0)c=printDye(c,printInk[2],firstMap.Sample(firstSampler,printUV(uv,2)),m.a);
+                albedo=trim.w>0?lerp(lerp(lerp(1,a,m.r),b,m.g),c,m.b):1;
             }else if(trim.w>0)albedo=lerp(1,color.rgb,m.r)*lerp(1,secondary.rgb,m.g)*lerp(1,trim.rgb,m.b);
             albedo*=t.rgb;
         }
@@ -518,7 +575,12 @@ float4 shadePixel(float3 normal,float2 uv,float3 bodyLayer,float3 world,float4 t
         if(!channels.w && !shade1.a && !shade2.a)tone=1;
         tone*=lerp(shadowTint.rgb,1,facePaint(kind)?sceneLight(light):shade);
     }
-    if(rampControl.x>0)tone=clothTone(albedo,light,dot(n,normalize(key+eye)),uv,detail.rg);
+    float2 lines=0;
+    float nh=dot(n,normalize(key+eye));
+    if(rampControl.w>0)lines=capMask.Sample(capMaskSampler,uv*capMaskST.xy+capMaskST.zw).rg;
+    if(rampControl.x>0)tone=clothTone(albedo,light,nh,lines,detail.rg);
+    if(clothShadow.a>0 && !clothControl.x)
+        tone*=lerp(clothShadow.rgb,1,sceneLight(light));
     // Detail red selects highlights. In skin atlases it marks the bridge of
     // the nose and cheek glints, not a dye or a dark decal.
     float glint=strand || layerFlags.w>0 || rampControl.x>0?0:saturate(detail.r*channels.z);
@@ -567,6 +629,21 @@ float4 shadePixel(float3 normal,float2 uv,float3 bodyLayer,float3 world,float4 t
     float spec=properties.z*pow(saturate(dot(n,normalize(eye+key))),32)*.22;
     spec+=glint*(skin?.105:.22)*smoothstep(-.15,.45,light)*(.35+.65*facing);
     spec+=specular.w*pow(saturate(dot(n,normalize(eye+key))),24)*.18;
+    if(clothControl.x>0){
+        // On generated clothes the red channel is a relief mask. Offset
+        // its highlight in tangent space without shifting the printed dye.
+        float relief=detail.r;
+        float3 axis,bitangent;
+        if(rampControl.x==2 && clothControl.w<1 && tangentFrame(normalize(normal),tangent,world,uv,axis,bitangent)){
+            float2 offset=float2(dot(eye,axis),dot(eye,bitangent))*(clothControl.w-1)*.8;
+            relief=detailMap.Sample(detailSampler,(uv+offset)*detailST.xy+detailST.zw).r;
+        }
+        float power=specular.w;
+        float highlight=power*clothControl.z*pow(saturate(nh),max(1,256*power));
+        spec=highlight*(1-detail.r)+(1-clothLight.x)*min(power,relief*relief);
+        float edge=min(.6,pow(1-facing,1+9*finish.x))*properties.w;
+        rim=specular.rgb*edge*(1-detail.g)*saturate(1-detail.b/.36);
+    }
     float3 lit=albedo*tone;
     if(capShadow.z>0){
         // Map reuse is continuous and happens before tint. Missing shade
@@ -587,12 +664,19 @@ float4 shadePixel(float3 normal,float2 uv,float3 bodyLayer,float3 world,float4 t
     }
     // Both UTS blend branches preserve the rim outside the multiply.
     lit=capShadow.z>0?saturate(lit+rim):lit+rim;
+    // Seam coverage is distinct from the selector for the second ramp.
+    // Keep the ink in the garment's hue, including on pale fabrics.
+    if(clothControl.x>0){
+        float seam=lerp(lines.g,detail.b,clothControl.y);
+        lit=lerp(.5*albedo,lit,pow(clothControl.x,seam));
+    }
     lit*=camera.w;
     // main_item_emission gates both stages by the saved power.
     // R selects the lit area and G excludes it, including neutral decals.
     float emission=finish.w;
     if(layerFlags.w>0)emission=3*emission*emission*detail.r*(1-detail.g);
     lit+=albedo*emission;
+    if(clothLight.z>0)alpha=weaveCoverage(saturate(lit),alpha);
     return float4(clamp(lit,0,65504),alpha);
 }
 
@@ -651,6 +735,8 @@ Shaded main(float4 position:SV_Position,centroid float3 normal:TEXCOORD0,centroi
     // keeps precision near the actor in a half-float buffer. The third
     // channel selects fabric grading for negative values and otherwise
     // controls the directionality of the contact shadow.
-    o.guide=float4(z-depthOrigin.x,facial,knitPattern.z<0?-1:neutral,o.color.a);
+    // Negative G carries the coverage of generated clothing. A separate
+    // texture or a screen-space color key would lose translucent hems.
+    o.guide=float4(z-depthOrigin.x,facial-clothLight.y,knitPattern.z<0?-1:neutral,o.color.a);
     return o;
 }

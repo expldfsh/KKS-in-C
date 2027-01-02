@@ -14,7 +14,7 @@ typedef struct {
     Candidate *active;
     Wear requested_wear;
     int wear_serial;
-    char *failed_card;
+    char *failed_card,*failed_outfit;
     int failed_slot,failed_count;
     char failure[896];
     Motion motion;
@@ -48,17 +48,18 @@ static void hint(Viewer *v){
             v->motion.current==DEFAULT_POSE?UI(v,"默认姿势","Default pose"):
             UI(v,"站姿","Standing pose"),
             a->legacy?UI(v,"旧卡兼容预览","Legacy card"):a->wear.off==ALL_LAYERS?UI(v,"全脱","Undressed"):
-            a->partial?UI(v,"半穿","Half dressed"):a->wear.off?UI(v,"自选穿着","Custom clothing"):UI(v,"原装","As saved"));
+            a->partial?UI(v,"半穿","Half dressed"):a->wear.off?UI(v,"自选穿着","Custom clothing"):
+            v->active->source.outfit?UI(v,"临时试穿","Try-on"):UI(v,"原装","As saved"));
         status(v,s);
     }
 }
-static void enqueue(Viewer *v,const char *card,int slot){
+static void enqueue(Viewer *v,const char *card,int slot,const char *outfit){
     if(!v->root){
         char *copy=SDL_strdup(card);
         SDL_free(v->waiting);v->waiting=copy;
         status(v,UI(v,"请先选择 KKS 文件夹","Choose the KKS folder first"));return;
     }
-    if(request(&v->loader,v->root,card,slot))status(v,SDL_GetAtomicInt(&v->loader.indexing)?
+    if(request(&v->loader,v->root,card,slot,outfit))status(v,SDL_GetAtomicInt(&v->loader.indexing)?
         UI(v,"正在建立索引…","Indexing…"):UI(v,"正在加载…","Loading…"));
     else status(v,UI(v,"无法开始加载","Could not start loading"));
 }
@@ -80,6 +81,9 @@ static char *preference(Viewer *v,const char *key,const char *save){
     SDL_free(path);
     return out;
 }
+static char *recent_selection(Viewer *v,bool outfit,const char *save){
+    return preference(v,outfit?"outfit":"recent",save);
+}
 static void switch_language(Viewer *v){
     v->render.english=!v->render.english;
     preference(v,"language",UI(v,"zh","en"));
@@ -93,8 +97,8 @@ static void restore_language(Viewer *v){
     hint(v);
 }
 static void clear_failure(Viewer *v){
-    SDL_free(v->failed_card);
-    v->failed_card=NULL;v->failure[0]=0;v->failed_count=0;
+    SDL_free(v->failed_card);SDL_free(v->failed_outfit);
+    v->failed_card=v->failed_outfit=NULL;v->failure[0]=0;v->failed_count=0;
 }
 static void select_root(Viewer *v,const char *path,bool save){
     if(!valid_root(path)){status(v,UI(v,"请选择含 abdata 的 KKS 文件夹","Select a KKS folder containing abdata"));return;}
@@ -112,26 +116,29 @@ static void select_root(Viewer *v,const char *path,bool save){
     }
     refresh_menu(v);
     if(v->waiting && v->root){
-        enqueue(v,v->waiting,-1);
+        enqueue(v,v->waiting,-1,NULL);
         SDL_free(v->waiting);v->waiting=NULL;
     }
 }
 // Both file pickers and drag-and-drop arrive here. Only inspect the envelope
 // on the UI thread. Copy any preview before closing the mapped file, then
 // queue a path so the worker can open its own view of the card.
-static void drop(Viewer *v,const char *path){
+static void open_png(Viewer *v,const char *path,bool require_outfit){
     SDL_PathInfo info;
-    if(SDL_GetPathInfo(path,&info) && info.type==SDL_PATHTYPE_DIRECTORY){select_root(v,path,true);return;}
+    if(!require_outfit && SDL_GetPathInfo(path,&info) && info.type==SDL_PATHTYPE_DIRECTORY){select_root(v,path,true);return;}
     size_t n=strlen(path);
     if(n<4 || SDL_strcasecmp(path+n-4,".png"))return;
     {
         Source src=source_open(path);
         Bytes png;
         CardType type=card_peek(src.bytes,&png);
-        if(type==CLOTHES){
-            // Reject before touching the active card, pending selection or preview.
+        // A coordinate folder may contain character cards too. A failed
+        // try-on must not replace the wearer or cancel a pending character.
+        if(type==CLOTHES || require_outfit){
             source_close(&src);
-            status(v,card_error(type));
+            if(type!=CLOTHES)status(v,"服装卡格式不支持");
+            else if(!v->active)status(v,"请先打开角色卡，再拖入服装卡");
+            else enqueue(v,v->active->source.card,v->active->actor.slot,path);
             return;
         }
         free((void*)v->preview.p);
@@ -148,7 +155,7 @@ static void drop(Viewer *v,const char *path){
             return;
         }
     }
-    enqueue(v,path,-1);
+    enqueue(v,path,-1,NULL);
 }
 // Commit point for a card or clothing change. Until render_model succeeds,
 // the old CPU actor and the GPU resources on screen must remain a pair.
@@ -159,8 +166,9 @@ static void swap(Viewer *v){
     if(c->error || !render_model(&v->render,&c->actor)){
         const char *reason=c->error?c->error:"图形资源上传失败，保留原角色";
         v->failed_card=SDL_strdup(c->source.card);
+        if(c->source.outfit)v->failed_outfit=SDL_strdup(c->source.outfit);
         v->failed_slot=c->source.slot;
-        if(c->actor.failure!=BAD_HEAD && c->actor.failure!=BAD_BODY && c->actor.failure!=BAD_INDEX)
+        if(!c->source.outfit && c->actor.failure!=BAD_HEAD && c->actor.failure!=BAD_BODY && c->actor.failure!=BAD_INDEX)
             v->failed_count=c->actor.slots;
         snprintf(v->failure,sizeof(v->failure),"%s%s",reason,c->actor.report);
         status(v,reason);
@@ -176,11 +184,14 @@ static void swap(Viewer *v){
     }else motion_bind(&v->motion,&c->actor);
     if(same && c->source.slot==v->active->source.slot){
         const Request *last=&v->active->source;
-        if(last->wear.half!=c->source.wear.half || last->wear.off!=c->source.wear.off){
+        bool same_outfit=(!last->outfit && !c->source.outfit) ||
+            (last->outfit && c->source.outfit && !strcmp(last->outfit,c->source.outfit));
+        if(!same_outfit || last->wear.half!=c->source.wear.half || last->wear.off!=c->source.wear.off){
             int hidden=-1;
             for(int i=0;i<v->active->actor.ns;i++){
                 const Surface *s=&v->active->actor.surfaces[i];
                 if(s->kind!=ACCESSORY || !s->hidden || s->accessory==hidden)continue;
+                if(!same_outfit && s->accessory>=ACCESSORY_SLOTS)continue;
                 hidden=s->accessory;
                 toggle_accessory(&c->actor,hidden);
             }
@@ -188,7 +199,8 @@ static void swap(Viewer *v){
     }
     play(&c->actor,&v->motion,c->clips,0);
     if(!same && !v->keep)camera_fit(&v->camera,&c->actor,v->w,v->h);
-    if(!same)preference(v,"recent",c->source.card);
+    if(!same)recent_selection(v,false,c->source.card);
+    if(c->source.outfit)recent_selection(v,true,c->source.outfit);
     candidate_free(v->active);
     v->active=c;
     if(v->render.panel)render_panel(&v->render,(Image){0});
@@ -205,18 +217,18 @@ static void SDLCALL chosen(void *which,const char *const *files,int filter){
     e.user.data1=SDL_strdup(files[0]);
     if(!SDL_PushEvent(&e))SDL_free(e.user.data1);
 }
-enum { PICK_ROOT=1 };
-static void browse(Viewer *v,bool folder){
-    if(folder || !v->root){SDL_ShowOpenFolderDialog(chosen,(void*)1,v->window,v->root,false);return;}
+enum { PICK_ROOT=1,PICK_OUTFIT };
+static void browse(Viewer *v,bool folder,bool outfit){
+    if(folder || !v->root){SDL_ShowOpenFolderDialog(chosen,(void*)PICK_ROOT,v->window,v->root,false);return;}
     static const SDL_DialogFileFilter filters[]={{"PNG","png"}};
     char *dir=NULL;
-    SDL_asprintf(&dir,"%s/UserData/chara",v->root);
-    SDL_ShowOpenFileDialog(chosen,NULL,v->window,filters,1,dir,false);
+    SDL_asprintf(&dir,"%s/UserData/%s",v->root,outfit?"coordinate":"chara");
+    SDL_ShowOpenFileDialog(chosen,outfit?(void*)PICK_OUTFIT:NULL,v->window,filters,1,dir,false);
     SDL_free(dir);
 }
 static void dress(Viewer *v,int slot){
     if(v->active && slot>=0 && slot<v->active->actor.slots)
-        enqueue(v,v->active->source.card,slot);
+        enqueue(v,v->active->source.card,slot,NULL);
 }
 static void release_input(Viewer *v){
     v->orbit=v->right_down=v->pan=false;
@@ -231,7 +243,7 @@ static void pan_to(Viewer *v,float x,float y){
     v->pan=true;
     Camera *c=&v->camera;
     if(v->active && !v->gallery.dir && v->h>0)
-        c->target=sub(v->press_target,camera_plane(*c,dx,dy,c->distance,(float)v->h));
+        c->target=sub(v->press_target,camera_plane(*c,dx,dy,c->distance,v->w,v->h));
 }
 static void close_gallery(Viewer *v){
     SDL_StopTextInput(v->window);
@@ -240,22 +252,28 @@ static void close_gallery(Viewer *v){
     v->render.gallery=false;
     hint(v);
 }
-static void open_gallery(Viewer *v,bool defaults){
-    if(!v->root){browse(v,true);return;}
+static void open_gallery(Viewer *v,bool outfit,bool defaults){
+    if(!v->root){browse(v,true,false);return;}
+    if(outfit && !v->active){status(v,UI(v,"请先打开角色卡，再选择服装","Open a character before choosing an outfit"));return;}
     release_input(v);
     loader_cancel(&v->loader,false);
     char *dir=NULL;
-    SDL_asprintf(&dir,"%s\\%s\\chara",v->root,defaults?"DefaultData":"UserData");
-    const char *current=v->active?v->active->source.card:NULL;
-    char *last=current?NULL:preference(v,"recent",NULL);
+    SDL_asprintf(&dir,"%s\\%s\\%s",v->root,defaults?"DefaultData":"UserData",outfit?"coordinate":"chara");
+    const char *current=v->active?(outfit?v->active->source.outfit:v->active->source.card):NULL;
+    char *last=current?NULL:recent_selection(v,outfit,NULL);
     // Preferences reorder enumerated results only. Never load arbitrary files from them.
-    bool ok=dir && gallery_scan(&v->gallery,dir,defaults,current?current:last);
+    bool ok=dir && gallery_scan(&v->gallery,dir,outfit,defaults,current?current:last);
     SDL_free(dir);
-    if(!ok){SDL_free(last);status(v,UI(v,"目录读取失败，请检查文件夹","Cannot open this folder"));return;}
+    if(!ok){
+        SDL_free(last);
+        // A clean installation may not have a user coordinate directory yet.
+        if(outfit && !defaults && !v->gallery.dir){open_gallery(v,true,true);return;}
+        status(v,UI(v,"目录读取失败，请检查文件夹","Cannot open this folder"));return;
+    }
     Gallery *g=&v->gallery;
     // Start at the supported character directory when present. The parent
     // button still exposes every sibling, including custom folders.
-    for(int i=0;i<g->folders;i++){
+    if(!outfit)for(int i=0;i<g->folders;i++){
         const char *last_sep=strrchr(g->paths[i],'\\');
         if(last_sep && !SDL_strcasecmp(last_sep+1,"female")){
             g->page=i/PAGE_SIZE;
@@ -276,7 +294,8 @@ static void gallery_select(Viewer *v,int cell){
         return;
     }
     char *file=SDL_strdup(path);
-    if(file){close_gallery(v);drop(v,file);SDL_free(file);}
+    bool outfit=v->gallery.outfit;
+    if(file){close_gallery(v);open_png(v,file,outfit);SDL_free(file);}
 }
 static bool gallery_event(Viewer *v,SDL_Event *e){
     Gallery *g=&v->gallery;
@@ -297,7 +316,7 @@ static bool gallery_event(Viewer *v,SDL_Event *e){
                 else if(y>=22 && y<80 && x>=38 && x<198){
                     if(gallery_up(g))gallery_show(&v->render,g);
                 }else if(y>=723 && y<781){
-                    if(x>=38 && x<220)open_gallery(v,!g->defaults);
+                    if(x>=38 && x<220)open_gallery(v,g->outfit,!g->defaults);
                     else if(x>=238 && x<378){if(gallery_refresh(g))gallery_show(&v->render,g);}
                     else if((x>=730 && x<896) || (x>=914 && x<1080)){
                         gallery_page(g,x<900?-1:1);gallery_show(&v->render,g);
@@ -318,7 +337,7 @@ static bool gallery_event(Viewer *v,SDL_Event *e){
         case SDLK_LEFT:case SDLK_PAGEUP:delta=-1;break;
         case SDLK_RIGHT:case SDLK_PAGEDOWN:delta=1;break;
         case SDLK_F5:if(gallery_refresh(g))gallery_show(&v->render,g);return true;
-        case SDLK_TAB:open_gallery(v,!g->defaults);return true;
+        case SDLK_TAB:open_gallery(v,g->outfit,!g->defaults);return true;
         case SDLK_BACKSPACE:{
             size_t n=strlen(filter);
             if(!n && gallery_up(g)){gallery_show(&v->render,g);return true;}
@@ -337,8 +356,8 @@ static bool gallery_event(Viewer *v,SDL_Event *e){
     if(changed || page!=g->page)gallery_show(&v->render,g);
     return true;
 }
-enum { FOLDER=1,OPEN_CARD,BLINK,PHYSICS,RESET_CAMERA,
-    KEEP,REPORT,RETRY,QUIT_APP,CARDS,FAILED,RELOAD,
+enum { FOLDER=1,OPEN_CARD,OPEN_OUTFIT,UNDO,BLINK,PHYSICS,RESET_CAMERA,
+    KEEP,STRETCH_VIEW,REPORT,RETRY,QUIT_APP,CARDS,OUTFITS,FAILED,RELOAD,
     RESET_LIGHT,LANGUAGE,WEAR_FULL,WEAR_HALF,WEAR_OFF,WEAR_LAYER,EYE_MODE=WEAR_LAYER+LAYER_COUNT,
     CLIP=EYE_MODE+EYES_COUNT,SLOT=CLIP+STAND_COUNT+1,FAILED_SLOT=SLOT+1100,ITEM=FAILED_SLOT+1100 };
 enum { HOME=-20,LOOKS,WEAR_PAGE,PROPS,MOTIONS,STANDS,EYE_POSES,CAMERA,BACKGROUND,OTHER_SLOTS };
@@ -385,12 +404,15 @@ static void show_page(Viewer *v,int page){
         else PAGE(HOME,"角色装扮","Outfits");
         int count=retry?v->failed_count:a->slots;
         for(int i=0;i<count;i++){
-            bool current=!retry && a->slot==i;
+            bool current=!retry && a->slot==i && !v->active->source.outfit;
             wchar_t s[48];swprintf(s,48,en?L"Outfit %d":L"装扮 %d",i+1);
             menu_add(p,(retry?FAILED_SLOT:SLOT)+i,s,current,false);
         }
         if(retry)break;
         LINK(WEAR_PAGE,"穿着状态","Clothing state");
+        ROW(OUTFITS,"服装库","Outfit library",false);
+        ROW(OPEN_OUTFIT,"试穿服装卡…","Try outfit card…",false);
+        if(v->active->source.outfit)ROW(UNDO,"恢复原装","Restore outfit",false);
         for(int i=0;i<a->ns;i++)if(a->surfaces[i].kind==ACCESSORY){
             LINK(PROPS,"饰品","Accessories");break;
         }
@@ -428,7 +450,9 @@ static void show_page(Viewer *v,int page){
             if(s->kind!=ACCESSORY || s->accessory==last)continue;
             wchar_t name[72];
             last=s->accessory;
-            swprintf(name,72,en?L"Accessory %d  ·  %d":L"饰品 %d  ·  %d",last+1,s->category);
+            if(last>=ACCESSORY_SLOTS)
+                swprintf(name,72,en?L"Outfit item %d  ·  %d":L"服装饰品 %d  ·  %d",last-ACCESSORY_SLOTS+1,s->category);
+            else swprintf(name,72,en?L"Accessory %d  ·  %d":L"饰品 %d  ·  %d",last+1,s->category);
             menu_add(p,ITEM+last,name,!s->hidden,false);
         }
         break;
@@ -464,6 +488,7 @@ static void show_page(Viewer *v,int page){
         PAGE(HOME,"镜头与灯光","Camera & light");
         ROW(RESET_CAMERA,"恢复默认相机位置","Reset camera position",false);
         ROW(KEEP,"切换角色保留镜头","Keep camera on switch",v->keep);
+        ROW(STRETCH_VIEW,"拉伸画面","Stretch on resize",v->camera.stretch_aspect>0);
         menu_slider(p,en?L"FOV":L"视场角",&v->camera.fov,12,70,1,L"°");
         menu_slider(p,en?L"Light":L"亮度",&v->camera.light,.5f,1.6f,100,L"%");
         ROW(RESET_LIGHT,"恢复默认亮度","Reset brightness",false);
@@ -510,7 +535,7 @@ static void change_wear(Viewer *v,int id){
         else if((v->active->actor.has_half&bit) && !(w.half&bit))w.half|=bit;
         else{w.half&=~bit;w.off|=bit;}
     }
-    if(request_wear(&v->loader,q->root,q->card,q->slot,w)){
+    if(request_wear(&v->loader,q->root,q->card,q->slot,q->outfit,w)){
         v->requested_wear=w;
         v->wear_serial=SDL_GetAtomicInt(&v->loader.serial);
         status(v,UI(v,"正在加载…","Loading…"));
@@ -522,24 +547,29 @@ static void command(Viewer *v,int id){
     if(id==LANGUAGE)switch_language(v);
     else if(id>=WEAR_FULL && id<EYE_MODE)change_wear(v,id);
     else if(id>=ITEM)toggle_accessory(&v->active->actor,id-ITEM);
-    else if(id>=FAILED_SLOT)enqueue(v,v->failed_card,id-FAILED_SLOT);
+    else if(id>=FAILED_SLOT)enqueue(v,v->failed_card,id-FAILED_SLOT,NULL);
     else if(id>=SLOT)dress(v,id-SLOT);
     else if(id>=CLIP){choose_clip(m,id-CLIP);hint(v);}
     else if(id>=EYE_MODE)m->eyes=id-EYE_MODE;
     else switch(id){
-    case CARDS:open_gallery(v,false);break;
-    case FOLDER:case OPEN_CARD:browse(v,id==FOLDER);break;
+    case CARDS:case OUTFITS:open_gallery(v,id==OUTFITS,false);break;
+    case FOLDER:case OPEN_CARD:case OPEN_OUTFIT:browse(v,id==FOLDER,id==OPEN_OUTFIT);break;
     case FAILED:{
         char details[1536];
         local_details(v->render.english,v->failure,details,sizeof(details));
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING,UI(v,"上次加载失败","Load details"),details,v->window);break;
     }
-    case RELOAD:enqueue(v,v->failed_card,v->failed_slot);break;
+    case RELOAD:enqueue(v,v->failed_card,v->failed_slot,v->failed_outfit);break;
     case RETRY:change_wear(v,RETRY);break;
+    case UNDO:enqueue(v,v->active->source.card,v->active->actor.slot,NULL);break;
     case BLINK:m->blink=m->eyes!=EYES_MOTION || !m->blink;m->eyes=EYES_MOTION;break;
     case PHYSICS:reset_dynamics(&v->active->actor);m->step=0;m->physics=!m->physics;break;
     case RESET_CAMERA:camera_fit(c,&v->active->actor,v->w,v->h);break;
     case KEEP:v->keep=!v->keep;break;
+    case STRETCH_VIEW:
+        if(c->stretch_aspect>0)c->stretch_aspect=0;
+        else if(v->w>0 && v->h>0)c->stretch_aspect=(float)v->w/v->h;
+        break;
     case RESET_LIGHT:c->light=1;break;
     case REPORT:{
         Actor *a=&v->active->actor;
@@ -610,11 +640,11 @@ static void event(Viewer *v,SDL_Event *e){
     }
     switch(e->type){
     case SDL_EVENT_QUIT:case SDL_EVENT_WINDOW_CLOSE_REQUESTED:v->quit=true;break;
-    case SDL_EVENT_DROP_FILE:if(e->drop.data)drop(v,e->drop.data);break;
+    case SDL_EVENT_DROP_FILE:if(e->drop.data)open_png(v,e->drop.data,false);break;
     case SDL_EVENT_USER:
         if(e->user.data1){
             if(e->user.code==PICK_ROOT)select_root(v,e->user.data1,true);
-            else drop(v,e->user.data1);
+            else open_png(v,e->user.data1,e->user.code==PICK_OUTFIT);
             SDL_free(e->user.data1);
         }
         break;
@@ -630,8 +660,8 @@ static void event(Viewer *v,SDL_Event *e){
             V3 eye;
             view(c,v->w,v->h,&eye);
             V3 forward=unit(sub(c.target,eye));
-            V3 to=add(forward,camera_plane(c,e->motion.x-v->w*.5f,e->motion.y-v->h*.5f,1,(float)v->h));
-            V3 delta=camera_plane(c,e->motion.xrel,e->motion.yrel,1,(float)v->h);
+            V3 to=add(forward,camera_plane(c,e->motion.x-v->w*.5f,e->motion.y-v->h*.5f,1,v->w,v->h));
+            V3 delta=camera_plane(c,e->motion.xrel,e->motion.yrel,1,v->w,v->h);
             sweep_dynamics(&v->active->actor,eye,forward,sub(to,delta),to);
         }
         break;
@@ -648,9 +678,9 @@ static void event(Viewer *v,SDL_Event *e){
             int y=(int)(410+(e->button.y/v->h-.5f)*h/scale);
             switch(welcome_hit(v->root!=NULL,v->preview.p!=NULL,x,y)){
             case START_LANGUAGE:switch_language(v);refresh_menu(v);break;
-            case START_FOLDER:browse(v,true);break;
-            case START_CARD:browse(v,false);break;
-            case START_LIBRARY:open_gallery(v,false);break;
+            case START_FOLDER:browse(v,true,false);break;
+            case START_CARD:browse(v,false,false);break;
+            case START_LIBRARY:open_gallery(v,false,false);break;
             default:break;
             }
             break;
@@ -670,9 +700,9 @@ static void event(Viewer *v,SDL_Event *e){
             loader_cancel(&v->loader,false);hint(v);
         }
         else if(e->key.key>=SDLK_1 && e->key.key<=SDLK_9)dress(v,e->key.key-SDLK_1);
-        else if(e->key.key==SDLK_F2)open_gallery(v,false);
-        else if(e->key.key==SDLK_O)browse(v,false);
-        else if(e->key.key==SDLK_R)browse(v,true);
+        else if(e->key.key==SDLK_F2 || e->key.key==SDLK_F3)open_gallery(v,e->key.key==SDLK_F3,false);
+        else if(e->key.key==SDLK_O)browse(v,false,false);
+        else if(e->key.key==SDLK_R)browse(v,true,false);
         break;
     }
 }
@@ -725,7 +755,7 @@ int main(int argc,char **argv){
     restore_language(&v);
     char *root=v.settings?SDL_LoadFile(v.settings,NULL):NULL;
     if(root){select_root(&v,root,false);SDL_free(root);}
-    for(int i=1;i<argc;i++)drop(&v,argv[i]);
+    for(int i=1;i<argc;i++)open_png(&v,argv[i],false);
     Uint64 last=SDL_GetTicksNS();
     while(!v.quit){
         Uint64 now=SDL_GetTicksNS();

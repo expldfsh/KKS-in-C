@@ -19,12 +19,16 @@ bool redirects_read(Redirects *r,Value info) {
     return r->count!=0;
 }
 // The same numeric part ID can occur in different outfits or accessory
-// slots. Scope the match by property as well as category and slot.
+// slots. Scope the match by property as well as category and slot. A
+// standalone outfit has its own property names and no outfit prefix.
 const Reference *redirect(const Redirects *r,int cat,int id,int outfit,int accessory) {
     char prefix[80]={0};
-    if(outfit<0)return NULL;
-    if(accessory>=0)snprintf(prefix,sizeof(prefix),"outfit%d.accessory%d.",outfit,accessory);
-    else if((cat>=105 && cat<=119) || (cat>=200 && cat<=212))snprintf(prefix,sizeof(prefix),"outfit%d.",outfit);
+    if(outfit<0){
+        if(accessory>=0)snprintf(prefix,sizeof(prefix),"accessory%d.",accessory);
+        else strcpy(prefix,"ChaFileClothes.");
+    }else if(accessory>=0)snprintf(prefix,sizeof(prefix),"outfit%d.accessory%d.",outfit,accessory);
+    else if((cat>=105 && cat<=119) || (cat>=200 && cat<=212) || cat==430)
+        snprintf(prefix,sizeof(prefix),"outfit%d.",outfit);
     for(int i=0;i<r->count;i++){
         const Reference *p=r->refs+i;
         if(p->cat!=cat || (p->slot!=id && p->local!=id))continue;
@@ -95,7 +99,10 @@ ListResult csv_lookup(Bytes csv,int cat,int id,Part *out) {
         result=LIST_INVALID;
         Part p={.category=cat,.id=id};
         const char *ab=cell(keys,data,n,"MainAB"),*name=cell(keys,data,n,"MainData");
-        if(cat==423){
+        if(cat==430){
+            ab=cell(keys,data,n,"MainTexAB");
+            name=cell(keys,data,n,"MainTex");
+        }else if(cat==423){
             name=cell(keys,data,n,"NipTex");
         }else if(cat==409){
             ab=cell(keys,data,n,"ColorMaskAB");
@@ -114,6 +121,8 @@ ListResult csv_lookup(Bytes csv,int cat,int id,Part *out) {
         if(cat==100 && strlen(curve)<sizeof(p.shape_anime))strcpy(p.shape_anime,curve);
         p.coordinate=numeric(cell(keys,data,n,"Coordinate"));
         p.hide_hair=numeric(cell(keys,data,n,"HideHair"))==1;
+        const char *shorts=cell(keys,data,n,"HideShorts");
+        p.show_shorts=*shorts && numeric(shorts)==0;
         strcpy(p.ab,ab);strcpy(p.name,name);
         const char *bra=cell(keys,data,n,"NotBra"),*uv=cell(keys,data,n,"MabUV");
         p.bra_flag=*bra!=0;p.not_bra=numeric(bra)==1;

@@ -15,7 +15,7 @@ Editor editor_read(Value plugins,int outfit){
     Value editor=member(plugins,"com.deathweasel.bepinex.materialeditor");
     Value hair=member(plugins,"com.deathweasel.bepinex.hairaccessorycustomizer");
     Value fields=item(editor,1);
-    Editor e={0};
+    Editor e={.standalone=outfit<0};
     int version=integer(item(editor,0),-1);
     if(version==0 || version==1){
         e.images=embedded(member(fields,"TextureDictionary"));
@@ -30,16 +30,19 @@ Editor editor_read(Value plugins,int outfit){
     if(integer(item(physics,0),-1)==0)
         e.dynamics=embedded(member(item(physics,1),"AccessoryDynamicBoneData"));
     if(integer(item(hair,0),-1)==0)
-        e.hair=map_index(embedded(member(item(hair,1),"HairAccessories")),outfit);
+        e.hair=e.standalone?embedded(member(item(hair,1),"CoordinateHairAccessories")):
+            map_index(embedded(member(item(hair,1),"HairAccessories")),outfit);
     return e;
 }
 static bool targets_outfit(Value record,int type,int outfit){
     int coord=integer(member(record,"CoordinateIndex"),-1);
     return coord==outfit || (coord==0 && (type==4 || type==3));
 }
-static bool matches(Value record,int type,int slot,int outfit) {
+// A standalone file contains just one outfit. Its rows may still carry
+// the saved coordinate index of the character that exported it.
+static bool matches(const Editor *e,Value record,int type,int slot,int outfit) {
     return integer(member(record,"ObjectType"),-1)==type &&
-           integer(member(record,"Slot"),-1)==slot && targets_outfit(record,type,outfit);
+           integer(member(record,"Slot"),-1)==slot && (e->standalone || targets_outfit(record,type,outfit));
 }
 // The row budget belongs to one outfit. A busy card can store thousands
 // of properties for other outfits before the current one's first row.
@@ -86,7 +89,7 @@ int material_copies(const Editor *e,Bytes material,int type,int slot,int outfit,
     int count=0;
     for(size_t i=0;i<list.count && i<4096 && list.raw.n && count<capacity;i++){
         Value row=unpack(&list.raw);
-        if(!matches(row,type,slot,outfit) ||
+        if(!matches(e,row,type,slot,outfit) ||
            !same(member(row,"MaterialName").raw,material))continue;
         Value copy=member(row,"MaterialCopyName");
         if(copy.kind!=TEXT || !copy.raw.n || same(copy.raw,material))continue;
@@ -115,6 +118,7 @@ ShaderKind shader_kind(Bytes name){
        eq(name,"xukmi/MainAlphaPlus") || eq(name,"xukmi/MainAlphaPlusTess") ||
        item_alpha_shader(name) ||
        eq(name,"xukmi/MainItemStudioAlphaPlus") || eq(name,"Koikano/main_clothes_alpha") ||
+       eq(name,"Koikano/low_clothes_alpha") || eq(name,"KKUSSalpha") ||
        eq(name,"KKUTSalpha") || eq(name,"Rinfu/StockingShader"))return SHADER_ALPHA;
     if(eq(name,"Shader Forge/main_item_emission") || eq(name,"Shader Forge/main_opaque") || eq(name,"Shader Forge/main_opaque2") ||
        eq(name,"xukmi/MainOpaquePlus") || eq(name,"xukmi/MainOpaquePlusTess") ||
@@ -127,7 +131,8 @@ ShaderKind shader_kind(Bytes name){
     if(eq(name,"Shader Forge/main_item") || eq(name,"Shader Forge/main_item_studio") ||
        eq(name,"xukmi/MainItemPlus") ||
        eq(name,"xukmi/MainItemPlusTess") || eq(name,"Koikano/main_clothes_item") ||
-       eq(name,"KKUTSitem") || eq(name,"KKUTSclothes") || eq(name,"KKUTS"))return SHADER_BASE;
+       eq(name,"KKUTSitem") || eq(name,"KKUTSclothes") || eq(name,"KKUTS") ||
+       eq(name,"KKUSSitem") || eq(name,"KKUSS"))return SHADER_BASE;
     return SHADER_OTHER;
 }
 // This family uses different property names, including the case of
@@ -189,7 +194,7 @@ static bool cap_property(Surface *s,Bytes key,float x){
     else return false;
     return true;
 }
-static bool property(Surface *s,Bytes key,Value value){
+static bool property_number(Value value,float *out){
     float x;
     if(value.kind==NUMBER)x=(float)value.number;
     else{
@@ -199,6 +204,12 @@ static bool property(Surface *s,Bytes key,Value value){
         if(end==buf || *end)return false;
     }
     if(!isfinite(x))return false;
+    *out=x;
+    return true;
+}
+static bool property(Surface *s,Bytes key,Value value){
+    float x;
+    if(!property_number(value,&x))return false;
     if(s->displacement.enabled){
         if(eq(key,"TessMax")){s->displacement.maximum=clampf(x,1,5);return true;}
         if(eq(key,"TessMin")){s->displacement.minimum=clampf(x,1,5);return true;}
@@ -218,6 +229,9 @@ static bool property(Surface *s,Bytes key,Value value){
     else if(eq(key,"EmissionPower"))s->emission=clampf(x,0,4);
     else if(eq(key,"Metallic"))s->metallic=clampf(x,0,1);
     else if(eq(key,"DetailRLineR"))s->detail_strength=clampf(x,0,2);
+    else if(s->native_cloth && eq(key,"DetailBLineG"))s->detail_line=clampf(x,0,1);
+    else if(s->native_cloth && eq(key,"SpeclarHeight"))s->spec_height=clampf(x,0,1);
+    else if(s->native_cloth && eq(key,"notusetexspecular"))s->spec_clear=clampf(x,0,1);
     else if(eq(key,"ShadowExtend"))s->shadow_extend=clampf(x,0,1);
     else if(eq(key,"ShadowExtendAnother"))s->shadow_edge=clampf(x,0,1);
     else if(s->shader==SHADER_IBL_ALPHA && eq(key,"Parallax"))s->parallax=clampf(x,0,.01f);
@@ -229,8 +243,8 @@ static bool property(Surface *s,Bytes key,Value value){
     else if(eq(key,"2nd_ShadeColor_Step"))s->shade.z=clampf(x,0,1);
     else if(eq(key,"2nd_ShadeColor_Feather"))s->shade.w=clampf(x,.001f,1);
     else if(eq(key,"SpecularPower"))s->specular_power=clampf(x,0,1);
-    else if(s->shader==SHADER_IBL_ALPHA && eq(key,"rimV"))s->rim=clampf(x,0,1);
-    else if(s->shader==SHADER_IBL_ALPHA && eq(key,"rimpower"))s->rim_power=clampf(x,0,1);
+    else if((s->shader==SHADER_IBL_ALPHA || s->native_cloth) && eq(key,"rimV"))s->rim=clampf(x,0,1);
+    else if((s->shader==SHADER_IBL_ALPHA || s->native_cloth) && eq(key,"rimpower"))s->rim_power=clampf(x,0,1);
     else if(eq(key,"rimpower"))s->rim_power=clampf(x,.25f,16);
     else if(eq(key,"rimV"))s->rim=clampf(x*.07f,0,.24f);
     else if(eq(key,"Cutoff"))s->cutoff=clampf(x,0,1);
@@ -242,7 +256,7 @@ static bool property(Surface *s,Bytes key,Value value){
     else return false;
     return true;
 }
-// Texture IDs are local to their image dictionaries.
+// A card and a trial outfit can have unrelated images with identical TexIDs.
 // The immutable encoded ranges live through assembly. Keep their identities
 // only for equality tests, never dereference them after assembly.
 void release_map(Actor *a,Image *map){
@@ -299,7 +313,7 @@ bool renderer_visible(const Editor *e,Actor *a,const char *name,int type,int slo
     Value list=e->renderers;
     for(int i=0;list.raw.n && i<4096;i++){
         Value row=unpack(&list.raw);
-        if(!matches(row,type,slot,a->slot) || !eq(member(row,"RendererName").raw,name))continue;
+        if(!matches(e,row,type,slot,a->slot) || !eq(member(row,"RendererName").raw,name))continue;
         int prop=integer(member(row,"Property"),-1);
         Value saved=member(row,"Value");
         int mode=integer(saved,-1);
@@ -311,11 +325,46 @@ bool renderer_visible(const Editor *e,Actor *a,const char *name,int type,int slo
     }
     return enabled && !shadow_only;
 }
-bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,int slot){
+bool cloth_shader(Bytes name){
+    return eq(name,"Shader Forge/main_opaque") || eq(name,"Shader Forge/main_alpha") ||
+        eq(name,"Koikano/main_clothes_opaque") || eq(name,"Koikano/main_clothes_alpha") ||
+        eq(name,"Koikano/low_clothes_alpha");
+}
+// Only import properties consumed by this shader family. Unity saves
+// inactive fields too, including Standard's gloss and emission defaults.
+static void cloth_defaults(Surface *s,Field saved){
+    s->native_cloth=true;
+    s->shadow_edge=s->detail_strength=0;
+    s->rim=0;s->rim_power=1;s->spec_alpha=s->spec_height=1;
+    Array values=array(field(saved,"m_Floats"));
+    while(values.n){
+        Field pair=next_field(&values);
+        Bytes key=string(field(pair,"first"));
+        if(!eq(key,"_DetailRLineR") && !eq(key,"_DetailBLineG") && !eq(key,"_ShadowExtend") &&
+           !eq(key,"_ShadowExtendAnother") && !eq(key,"_SpecularPower") && !eq(key,"_SpeclarHeight") &&
+           !eq(key,"_notusetexspecular") && !eq(key,"_rimV") && !eq(key,"_rimpower"))continue;
+        float x=real(field(pair,"second"));
+        if(isfinite(x))property(s,slice(key,1,key.n-1),(Value){.kind=NUMBER,.number=x});
+    }
+    Array colors=array(field(saved,"m_Colors"));
+    while(colors.n){
+        Field pair=next_field(&colors);
+        Bytes key=string(field(pair,"first"));
+        V4 tint;
+        if(!load_raw(field(pair,"second"),&tint,sizeof(tint)) || !(len(xyz(tint))<16))continue;
+        if(eq(key,"_ShadowColor") && isfinite(tint.w))s->shadow=v4(xyz(tint),clampf(tint.w,0,1));
+        if(eq(key,"_SpecularColor")){
+            s->specular=xyz(tint);
+            if(isfinite(tint.w))s->spec_alpha=clampf(tint.w,0,1);
+        }
+    }
+}
+bool editor_material(const Editor *e,Actor *a,Surface *s,Bytes material,int type,int slot,Field cloth){
     bool color_set=false;
     unsigned material_dyes=0;
     bool alpha_plus=false,cloth_alpha=s->shader==SHADER_ALPHA,painted_mask=false;
     bool texture_item=false;
+    bool fabric_item=false,fabric_alpha=false;
     s->render_queue=-1;
     if(type==2 && integer(member(map_index(e->hair,slot),"ColorMatch"),0)){
         for(int i=0;i<a->ns-1;i++)if(a->surfaces[i].kind==HAIR){
@@ -329,7 +378,7 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
         list=e->shaders;
         for(int i=0;list.raw.n && i<4096;i++){
             Value row=unpack(&list.raw);
-            if(!matches(row,type,slot,a->slot) || !same(member(row,"MaterialName").raw,material))continue;
+            if(!matches(e,row,type,slot,a->slot) || !same(member(row,"MaterialName").raw,material))continue;
             int queue=integer(member(row,"RenderQueue"),-1);
             if(queue>=0 && queue<=5000)s->render_queue=queue;
             if(s->kind==IRIS || s->kind==WHITE)continue;
@@ -341,6 +390,10 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
                 if(s->kind==CLOTH || s->kind==ACCESSORY || s->kind==HAIR)
                     s->studio_alpha=eq(name.raw,"Shader Forge/main_item_studio_alpha");
                 if(s->kind==CLOTH || s->kind==ACCESSORY){
+                    fabric_item=eq(name.raw,"KKUSSitem") || eq(name.raw,"KKUSS");
+                    fabric_alpha=eq(name.raw,"KKUSSalpha");
+                    if(!cloth_shader(name.raw) && !fabric_item && !fabric_alpha)
+                        cloth=(Field){0};
                     s->skin_panel=eq(name.raw,"Shader Forge/main_skin");
                     if(s->skin_panel)shader=SHADER_BASE;
                     s->displacement.enabled=eq(name.raw,"xukmi/MainItemPlusTess") ||
@@ -357,7 +410,7 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
                     // only their authored front, including fully opaque texels.
                     s->cap.cull=item_alpha_shader(name.raw)?2:0;
                     alpha_plus=eq(name.raw,"xukmi/MainAlphaPlus") || eq(name.raw,"xukmi/MainAlphaPlusTess");
-                    cloth_alpha=eq(name.raw,"Shader Forge/main_alpha") || eq(name.raw,"Koikano/main_clothes_alpha");
+                    cloth_alpha=fabric_alpha || (cloth_shader(name.raw) && shader==SHADER_ALPHA);
                     s->knit.enabled=eq(name.raw,"Rinfu/StockingShader");
                 }
                 if(!face_line(s->kind) || shader==SHADER_ALPHA || shader==SHADER_BASE)
@@ -377,6 +430,11 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
         s->rim=0;s->rim_power=1;s->colors[1]=ONE;
     }
     if(s->dual_ramp){s->shadow_edge=0;s->detail_strength=0;}
+    if(cloth.node)cloth_defaults(s,cloth);
+    // The swap resets the previous garment's shadow tint. The item
+    // variants expose a scalar, the alpha variant a color.
+    s->fabric_shadow=fabric_item || fabric_alpha;
+    if(s->fabric_shadow)s->shadow=(V4){.85f,.85f,.85f,1};
     if(s->knit.enabled){
         s->hosiery=true;
         s->knit=(Stocking){.enabled=true,.pattern=1,.scale=4,.repeat_x=1,.repeat_y=1,
@@ -408,7 +466,7 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
     list=e->colors;
     for(int i=0;list.raw.n && i<4096;i++){
         Value row=unpack(&list.raw);
-        if(!matches(row,type,slot,a->slot) || !same(member(row,"MaterialName").raw,material))continue;
+        if(!matches(e,row,type,slot,a->slot) || !same(member(row,"MaterialName").raw,material))continue;
         Bytes key=member(row,"Property").raw;
         if(s->kind==IRIS && (eq(key,"overcolor1") || eq(key,"overcolor2"))){
             int layer=eq(key,"overcolor2");
@@ -428,7 +486,7 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
         }
         if(s->shader==SHADER_IBL_ALPHA && eq(key,"rimcolor")){
             s->colors[1]=vector(member(row,"Value"),ONE);a->edited++;
-        }else if(eq(key,"ShadowColor") || eq(key,"shadowcolor")){
+        }else if(!fabric_item && (eq(key,"ShadowColor") || eq(key,"shadowcolor"))){
             s->shadow=v4(vector(member(row,"Value"),ONE),1);a->edited++;
         }else if(eq(key,"1st_ShadeColor") || eq(key,"2nd_ShadeColor")){
             s->shade_color[key.p[0]=='2']=v4(vector(member(row,"Value"),ONE),1);a->edited++;
@@ -438,6 +496,9 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
             s->cap.tint=vector(member(row,"Value"),ONE);a->edited++;
         }else if(eq(key,"SpecularColor")){
             s->specular=vector(member(row,"Value"),ONE);a->edited++;
+            Value alpha=item(member(row,"Value"),3);
+            if(s->native_cloth && alpha.kind==NUMBER && isfinite(alpha.number))
+                s->spec_alpha=clampf((float)alpha.number,0,1);
         }else if(channel>=0){
             if(channel==0){
                 color_set=true;
@@ -452,13 +513,20 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
     list=e->floats;
     for(int i=0;list.raw.n && i<4096;i++){
         Value row=unpack(&list.raw);
-        if(!matches(row,type,slot,a->slot) || !same(member(row,"MaterialName").raw,material))continue;
-        if(property(s,member(row,"Property").raw,member(row,"Value"))){a->float_edits++;a->edited++;}
+        if(!matches(e,row,type,slot,a->slot) || !same(member(row,"MaterialName").raw,material))continue;
+        Bytes key=member(row,"Property").raw;
+        Value value=member(row,"Value");
+        if(fabric_item && eq(key,"ShadowPower")){
+            float power;
+            if(!property_number(value,&power))continue;
+            s->shadow=v4(mul(ONE,clampf(power,0,1)),1);
+        }else if(!property(s,key,value))continue;
+        a->float_edits++;a->edited++;
     }
     list=e->textures;
     for(int i=0;list.raw.n && i<4096;i++){
         Value row=unpack(&list.raw);
-        if(!matches(row,type,slot,a->slot) || !same(member(row,"MaterialName").raw,material))continue;
+        if(!matches(e,row,type,slot,a->slot) || !same(member(row,"MaterialName").raw,material))continue;
         Bytes key=member(row,"Property").raw;
         int id=integer(member(row,"TexID"),-1);
         // On the iris these are independent highlight layers. The same
@@ -489,7 +557,7 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
         int extra=eq(key,"NormalMap")?0:(eq(key,"NormalMap2") || eq(key,"NormalMapDetail"))?1:eq(key,"DetailMask")?2:eq(key,"AnotherRamp")?3:-1;
         // The item shader has an animation mask in place of MatCap.
         if(s->item_emission && eq(key,"AnimationMask"))extra=FX_CAP_MASK;
-        if((s->dual_ramp || s->shader==SHADER_BASE) && eq(key,"LineMask"))extra=FX_CAP_MASK;
+        if((s->dual_ramp || s->native_cloth || s->shader==SHADER_BASE) && eq(key,"LineMask"))extra=FX_CAP_MASK;
         if(s->cap.uts){
             if(eq(key,"1st_ShadeMap"))extra=FX_SHADE1;
             if(eq(key,"2nd_ShadeMap"))extra=FX_SHADE2;
@@ -562,14 +630,19 @@ bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,in
     // An outfit's CustomTextureCreate inputs are already baked into a
     // replacement main map. Keep explicit material dyes and custom masks.
     bool generated=s->shader==SHADER_BASE || cloth_alpha;
+    if(s->native_cloth)s->dual_ramp=true;
     if(s->edited && s->kind==CLOTH && (s->cap.uts || (generated && !painted_mask))){
         for(int k=0;k<3;k++)if(!(material_dyes&(1u<<k)))s->colors[k]=ONE;
     }
-    // Clothing dyes feed CustomTextureCreate. Replacing its result does
-    // not tint that result again. IBL has no color-mask input even when
-    // the source garment retains the old dye mask after a shader swap.
-    if(s->edited && !color_set && (!s->mask.pixels || s->shader==SHADER_IBL_ALPHA) &&
-       (s->kind==CLOTH || s->kind==ACCESSORY))
+    // A prefab can ship a finished main map without a dye mask. The
+    // coordinate still stores colors, sometimes from a different outfit.
+    // Only an explicit material tint belongs on that artwork. A missing
+    // main map still needs the solid fallback color.
+    bool painted=s->kind==CLOTH && generated && s->tex.pixels && !s->mask.pixels;
+    // IBL replacements have no dye input even if the old mask survives.
+    bool replacement=s->edited && (s->kind==CLOTH || s->kind==ACCESSORY) &&
+        (!s->mask.pixels || s->shader==SHADER_IBL_ALPHA);
+    if(!color_set && (painted || replacement))
         s->colors[0]=ONE;
     // The body supplies the base color of replacement skin. An explicit
     // material tint or a painted main texture takes priority.
@@ -806,13 +879,16 @@ static void refine_cloth(Actor *a){
 
 // Queue secondary maps until after the skin, clothing and face have their
 // base layers. These borrowed ranges never survive assembly.
-static int normal_encoding(const Image *map){
+static int normal_encoding(const Image *map,bool clothing){
     if(!map->pixels || map->format!=4)return 1;
     int count=map->w*map->h,step=SDL_max(1,count/1024);
     int replicated=0,alpha=0,samples=0,green=0;
     for(int i=0;i<count;i+=step){
         const uint8_t *p=map->pixels+i*4;
-        samples++;replicated+=abs(p[0]-p[1])<=2 && abs(p[1]-p[2])<=2;
+        // Exported A/G normals can have red replaced by white. Reading
+        // that constant as X tilts the entire panel into the shadow ramp.
+        bool duplicate=abs(p[0]-p[1])<=2 || (clothing && p[0]==255);
+        samples++;replicated+=duplicate && abs(p[1]-p[2])<=2;
         alpha+=p[3]<250;green+=p[1];
     }
     if(alpha*2<samples || replicated*5<samples*4)return 1;
@@ -833,10 +909,11 @@ void load_details(Actor *a){
         if(k==FX_CAP_NORMAL && s->cap.normal<=0)continue;
         if(!data.n)continue;
         if(install_layer(a,&s->fx[k],data,true,true)){
-            if(k==FX_CAP_NORMAL)s->cap.encoding=normal_encoding(&s->fx[k]);
+            if(k==FX_CAP_NORMAL)s->cap.encoding=normal_encoding(&s->fx[k],false);
             // Both IBL_Shader_alpha and the stocking shader read A/G directly.
             // The material editor's normal conversion only replaces red.
-            if(k<2)s->encoding[k]=(s->shader==SHADER_IBL_ALPHA || s->knit.enabled)?2:normal_encoding(&s->fx[k]);
+            if(k<2)s->encoding[k]=(s->shader==SHADER_IBL_ALPHA || s->knit.enabled)?2:
+                normal_encoding(&s->fx[k],s->native_cloth);
             a->edited++;
         }else a->ignored++;
     }
@@ -880,14 +957,16 @@ void apply_overlays(Actor *a,Value plugins){
 
 // Pushup v0 stores the unclothed values separately from the current
 // sliders. Treat a coordinate as a layer over that base, never as an
-// edit to the card.
+// edit to the card. Entries can be indexed maps or standalone records.
 static Value fit_fields(Value plugins){
     Value v=member(plugins,"com.deathweasel.bepinex.pushup");
     return integer(item(v,0),-1)==0?item(v,1):(Value){0};
 }
 static Value fit_layer(Value fields,bool top,int slot){
-    const char *key=top?"Pushup_TopData":"Pushup_BraData";
-    Value layer=map_index(embedded(member(fields,key)),slot);
+    const char *key=slot<0?(top?"PushupCoordinate_TopData":"PushupCoordinate_BraData"):
+                          (top?"Pushup_TopData":"Pushup_BraData");
+    Value layer=embedded(member(fields,key));
+    if(slot>=0)layer=map_index(layer,slot);
     return integer(member(layer,"EnablePushup"),0)?layer:(Value){0};
 }
 static float fit_value(Value fields,const char *key,float original){
@@ -897,13 +976,15 @@ static float fit_value(Value fields,const char *key,float original){
 static float stronger(Value top,Value bra,const char *key){
     return clampf(fmaxf(fit_value(top,key,0),fit_value(bra,key,0)),0,1);
 }
-BodyFit outfit_fit(Value sliders,Value plugins,int slot,unsigned worn){
+BodyFit outfit_fit(Value sliders,Value plugins,const Value *coordinate,int slot,unsigned worn){
     static const char *fields[]={"Size","VerticalPosition","HorizontalAngle","HorizontalPosition",
         "VerticalAngle","Depth","Roundness","AreolaDepth","NippleWidth","NippleDepth"};
     BodyFit fit={0};
     Value card=fit_fields(plugins),base=embedded(member(card,"Pushup_BodyData"));
-    Value top=(worn&1)?fit_layer(card,true,slot):(Value){0};
-    Value bra=(worn&4)?fit_layer(card,false,slot):(Value){0};
+    Value active=coordinate?fit_fields(*coordinate):card;
+    if(coordinate)slot=-1;
+    Value top=(worn&1)?fit_layer(active,true,slot):(Value){0};
+    Value bra=(worn&4)?fit_layer(active,false,slot):(Value){0};
     if(!base.kind && !top.kind && !bra.kind)return fit;
     Value advanced=integer(member(top,"UseAdvanced"),0)?top:
                    integer(member(bra,"UseAdvanced"),0)?bra:(Value){0};
@@ -942,7 +1023,9 @@ void clothes_overlays(Actor *a,Value plugins,int outfit){
     int version=integer(item(plugin,0),-1);
     if(version!=1 && version!=2)return;
     Value store=embedded(member(item(plugin,1),"Overlays"));
-    Value row=map_index(store,outfit);
+    Value row=map_index(store,outfit<0?0:outfit);
+    // Standalone coordinate cards may omit the outer coordinate map.
+    if(outfit<0 && !row.kind)row=store;
     if(row.kind!=MAP)return;
     for(int i=0;i<a->ns;i++){
         Surface *s=a->surfaces+i;

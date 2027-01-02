@@ -49,6 +49,7 @@ static void read_table(Catalog *c,Bytes src) {
                 }
             }
             if(eq(key,"HideHair"))p.hide_hair=eq(value,"1");
+            if(eq(key,"HideShorts"))p.show_shorts=eq(value,"0");
             if(eq(key,"Coordinate"))p.coordinate=eq(value,"2")?2:eq(value,"1")?1:0;
             if(cat==100 && eq(key,"ShapeAnime"))copy_text(p.shape_anime,sizeof(p.shape_anime),value);
             if(eq(key,"MainAB"))copy_text(p.ab,sizeof(p.ab),value);
@@ -77,7 +78,7 @@ static void read_table(Catalog *c,Bytes src) {
             strcpy(p.ab,p.mask_ab);
             strcpy(p.name,p.mask);
         }
-        if(cat==432){
+        if(cat==430 || cat==432){
             strcpy(p.ab,p.tex_ab);
             strcpy(p.name,p.texture);
         }

@@ -6,17 +6,21 @@
 #include "batch.h"
 #include <SDL3/SDL_main.h>
 
-// With a short row pitch, copying pixel rows instead of BC block rows
-// reads beyond the supplied bytes. Verify both rows survive GPU upload.
 static bool block_rows(Render *r){
-    for(int i=-1;i<=1;i++){
+    // A cursor offset projected back to the window must land on the same
+    // pixel even when the projection is narrower or wider than the window.
+    const float aspects[]={0,.75f,2};
+    for(int j=0;j<SDL_arraysize(aspects);j++)for(int i=-1;i<=1;i++){
         Camera cam=camera_default();cam.yaw=i*1.3f;cam.pitch=i*.61f;
-        V3 eye,delta=camera_plane(cam,37,-19,cam.distance,480);
+        cam.stretch_aspect=aspects[j];
+        V3 eye,delta=camera_plane(cam,37,-19,cam.distance,640,480);
         Mat proj=view(cam,640,480,&eye);
         V3 p=add(cam.target,delta);
         V3 ndc=mul(add(dir(proj,p),column(proj,3)),1/cam.distance);
         if((!i && delta.x>=0) || fabsf(ndc.x*320-37)>.001f || fabsf(ndc.y*240-19)>.001f)return false;
     }
+    // With a short row pitch, copying pixel rows instead of BC block rows
+    // reads beyond the supplied bytes. Verify both rows survive GPU upload.
     uint8_t bc[16]={0,248,0,0,0,0,0,0,31,0,0,0,0,0,0,0};
     uint8_t rgba[32*64*4];
     SDL_FRect rect={0,0,1,1};
@@ -184,7 +188,7 @@ static int open_batch(const char *root,const char *dir,int limit,Render *r){
         total++;legacy+=old;
         Candidate *c=NULL;
         Uint64 start=SDL_GetTicks();
-        if(request(&loader,root,files.paths[i],-1)){
+        if(request(&loader,root,files.paths[i],-1,NULL)){
             while(!(c=poll_result(&loader)) && busy(&loader) && SDL_GetTicks()-start<180000)SDL_Delay(2);
         }
         if(!c){failed++;break;}
@@ -365,9 +369,10 @@ int main(int argc,char **argv){
     if(argc<5 && !(argc==2 && !strcmp(argv[1],"blocks")))return 2;
     Render r={0};
     Catalog db={0};
-    Card card={0};
+    Card card={0},trial={0};
     Actor a={0};
     Clip c={0};
+    Source costume={0};
     Source src=argc==2 || !strcmp(argv[1],"batch")?(Source){0}:source_open(argv[2]);
     int result=1;
     if(!SDL_Init(SDL_INIT_VIDEO) || !render_open(&r,NULL))goto done;
@@ -421,8 +426,13 @@ int main(int argc,char **argv){
         if(blank && render_frame(&r,NULL,camera_default(),blank->pixels,740,560) && SDL_SaveBMP(blank,argv[4]))result=0;
         SDL_DestroySurface(blank);goto done;
     }
+    const char *outfit=SDL_getenv("KKS_TEST_OUTFIT");
+    if(outfit){
+        costume=source_open(outfit);
+        if(card_read(&trial,costume.bytes)!=CLOTHES)goto done;
+    }
     if(!catalog_load(&db,argv[1]) || card_read(&card,src.bytes)!=CHARACTER ||
-       !assemble_job(&a,argv[1],&db,&card,atoi(argv[3]),
+       !assemble_job(&a,argv[1],&db,&card,atoi(argv[3]),outfit?&trial:NULL,
                      (Wear){.off=!strcmp(argv[4],"skin-layer")?ALL_LAYERS:0},NULL,0))goto done;
     Surface *probe=NULL;
     if(!strcmp(argv[4],"layers")){
@@ -625,5 +635,6 @@ done:
     if(result && strcmp(argv[1],"batch"))fprintf(stderr,"GPU check failed: %s %s\n",SDL_GetError(),a.report);
     render_close(&r);SDL_Quit();
     clip_free(&c);actor_free(&a);catalog_free(&db);card_free(&card);source_close(&src);
+    card_free(&trial);source_close(&costume);
     return result;
 }

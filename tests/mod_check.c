@@ -120,6 +120,12 @@ int main(int argc,char **argv) {
     assert(!strcmp(part.shape_anime,"profile_02") && !strcmp(part.name,"face_30"));
     const char hat[]="121\n0\nx\nID,MainData,MainAB,HideHair\n7,item,a.unity3d,1\n";
     assert(csv_match((Bytes){(void*)hat,sizeof(hat)-1},121,7,&part) && part.hide_hair);
+    const char layers[]="106\n0\nx\nID,MainData,MainAB,HideShorts\n"
+        "1,skirt,a.unity3d,0\n2,slacks,a.unity3d,1\n3,legacy,a.unity3d,\n";
+    for(int id=1;id<=3;id++){
+        assert(csv_match((Bytes){(void*)layers,sizeof(layers)-1},106,id,&part));
+        assert(part.show_shorts==(id==1));
+    }
     const char maps[]="105\n0\nx\nID,MainData,MainAB,MainTex,MainTexAB,ColorMaskTex,ColorMaskAB,OverBodyMaskAB,OverBodyMask,OverBraMask,OverBraMaskAB,OverInnerMask,OverInnerMaskAB,NotBra,MabUV,Coordinate\n"
         "7,item,a.unity3d,cloth,maps/b.unity3d,mask,maps/c.unity3d,maps/d.unity3d,coverage,bra,maps/e.unity3d,inner,maps/f.unity3d,1,0,2\n";
     assert(csv_match((Bytes){(void*)maps,sizeof(maps)-1},105,7,&part));
@@ -134,6 +140,9 @@ int main(int argc,char **argv) {
     const char gradient[]="409\n0\nx\nID,MainAB,ColorMaskAB,ColorMaskTex\n1,0,iris.unity3d,gradient\n";
     assert(csv_match((Bytes){(void*)gradient,sizeof(gradient)-1},409,1,&part));
     assert(!strcmp(part.ab,"iris.unity3d") && !strcmp(part.name,"gradient"));
+    const char pattern[]="430\n0\nx\nID,MainTexAB,MainTex\n2,prints.unity3d,plaid\n";
+    assert(csv_match((Bytes){(void*)pattern,sizeof(pattern)-1},430,2,&part));
+    assert(!strcmp(part.ab,"prints.unity3d") && !strcmp(part.name,"plaid"));
     assert(!empty_face_map(&part) && !empty_face_map(&(Part){0}));
     const char blank[]="409\n0\nx\nID,ColorMaskTexAB,ColorMaskTex\n2,0,0\n3,0,missing\n";
     assert(csv_match((Bytes){(void*)blank,sizeof(blank)-1},409,2,&part) && empty_face_map(&part));
@@ -187,10 +196,16 @@ int main(int argc,char **argv) {
     Reference row={.cat=105,.slot=2,.local=200,.property="outfit6.ChaFileClothes.ClothesTop"};
     Redirects refs={&row,1};
     assert(!redirect(&refs,105,2,0,-1) && redirect(&refs,105,200,6,-1));
+    strcpy(row.property,"outfit1.ChaFileClothes.ClothesTopPattern0");row.cat=430;
+    assert(!redirect(&refs,430,2,0,-1) && redirect(&refs,430,200,1,-1)==&row);
+    assert(!redirect(&refs,430,200,-1,-1));
+    strcpy(row.property,"ChaFileClothes.ClothesTopPattern0");
+    assert(redirect(&refs,430,200,-1,-1)==&row && !redirect(&refs,430,2,1,-1));
     strcpy(row.property,"accessory18.ChaFileAccessory.PartsInfo.id");row.cat=123;
     assert(!redirect(&refs,123,200,0,18) && !redirect(&refs,123,200,-1,1));
-    assert(!redirect(&refs,123,200,-1,18));
+    assert(redirect(&refs,123,200,-1,18)==&row);
     strcpy(row.property,"outfit0.accessory18.ChaFileAccessory.PartsInfo.id");
+    assert(!redirect(&refs,123,200,-1,18));
     assert(redirect(&refs,123,200,0,18)==&row && !redirect(&refs,123,200,0,1));
     Mounted missing;
     Reference absent={.guid="not.installed",.cat=100,.slot=1};

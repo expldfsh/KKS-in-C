@@ -2,7 +2,7 @@
 #include <miniz.h>
 
 const char *card_error(CardType t) {
-    static const char *msg[]={"角色卡","仅支持角色卡，不支持独立服装卡","图片不含附加数据，请使用原始角色卡 PNG",
+    static const char *msg[]={"角色卡","服装卡","图片不含附加数据，请使用原始角色卡 PNG",
         "此旧版 KK 卡的块版本或结构暂不支持","未知类型或版本","卡片结构损坏","无法读取文件"};
     return msg[t];
 }
@@ -97,6 +97,26 @@ CardType card_read(Card *c, Bytes src) {
     *c=(Card){0};
     Bytes b;
     CardType kind=header(src,&c->png,&b);
+    if(kind==CLOTHES){
+        // A standalone coordinate has a name and one length-prefixed outfit.
+        // Its extension data belongs to this file, never to the wearer.
+        if(!net_string(&b).p)return DAMAGED;
+        Outfit single={0};
+        if(!outfit(&single,sized(&b)))return DAMAGED;
+        if(b.n){
+            Bytes tag=net_string(&b);
+            if(!tag.p || b.n<4)return DAMAGED;
+            if(!eq(tag,"KKEx") || u32(&b)!=3)return UNKNOWN;
+            c->plugins=segment(&b);
+            if(c->plugins.kind!=MAP)return DAMAGED;
+            Value resolver=member(c->plugins,"com.bepis.sideloader.universalautoresolver");
+            c->resolver=member(item(resolver,1),"info");
+        }
+        c->slots=malloc(sizeof(single));
+        if(!c->slots)return DAMAGED;
+        *c->slots=single;c->count=1;
+        return CLOTHES;
+    }
     c->legacy=kind==LEGACY;
     if(!c->legacy && kind!=CHARACTER)return kind;
     sized(&b);

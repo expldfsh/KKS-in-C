@@ -17,6 +17,9 @@
 #include "batch.h"
 #include "garment.h"
 #include "editor.h"
+static bool editor_apply(const Editor *e,Actor *a,Surface *s,Bytes material,int type,int slot){
+    return editor_material(e,a,s,material,type,slot,(Field){0});
+}
 
 static void component_edits(void){
     const uint8_t packed[]="\x91\x84\xa4" "Slot" "\x02\xaf" "CoordinateIndex" "\x01"
@@ -42,16 +45,18 @@ static void component_edits(void){
     assert(a.ignored==1 && !bones[0].spring.authored);
 }
 static void hair_slots(void){
-    // Hair length belongs to an accessory in a specific saved outfit.
+    // Card data is indexed by outfit, standalone data directly by slot.
     const uint8_t packed[]="\x81\xd9\x2f" "com.deathweasel.bepinex.hairaccessorycustomizer"
-        "\x92\x00\x81\xaf" "HairAccessories" "\xc4\x11\x81\x03\x81\x05\x81\xaa" "HairLength" "\x01";
+        "\x92\x00\x82\xaf" "HairAccessories" "\xc4\x11\x81\x03\x81\x05\x81\xaa" "HairLength" "\x01"
+        "\xb9" "CoordinateHairAccessories" "\xc4\x0f\x81\x02\x81\xaa" "HairLength" "\x00";
     Bytes data={packed,sizeof(packed)-1};
     Value plugins=unpack(&data);
     assert(plugins.kind==MAP && !data.n);
     assert(!editor_read(plugins,0).hair.kind);
-    Editor card=editor_read(plugins,3);
+    Editor card=editor_read(plugins,3),trial=editor_read(plugins,-1);
     assert(integer(member(map_index(card.hair,5),"HairLength"),-1)==1);
-    assert(!map_index(card.hair,2).kind);
+    assert(integer(member(map_index(trial.hair,2),"HairLength"),-1)==0);
+    assert(!map_index(card.hair,2).kind && !map_index(trial.hair,5).kind);
 }
 static void renderer_visibility(void){
     // Property 1 controls shadow casting separately from renderer enablement.
@@ -74,6 +79,11 @@ static void renderer_visibility(void){
     b=(Bytes){hide,sizeof(hide)-1};
     e.renderers=unpack(&b);
     assert(!renderer_visible(&e,&a,"proxy",2,0,false));
+    a.slot=0;
+    assert(renderer_visible(&e,&a,"proxy",2,0,false));
+    e.standalone=true;
+    assert(!renderer_visible(&e,&a,"proxy",2,0,false));
+    assert(renderer_visible(&e,&a,"proxy",2,1,false));
 }
 static void copy_rules(void){
     // Repeated records appear after merging a coordinate. Drawing the
@@ -172,6 +182,8 @@ static void copy_rules(void){
     assert(editor_apply(&e,&a,&iris,source,4,0) && !iris.glint_color[0].w);
     assert(iris.glint_color[1].w==1 && iris.glint_color[1].y==1);
     assert(editor_apply(&e,&a,&skin,source,4,0) && !skin.glint_color[1].w);
+    e.standalone=true;
+    assert(material_copies(&e,source,2,0,1,names,1)==1 && eq(names[0],"y"));
 }
 static void garment_shape(void){
     const uint8_t values[]={0x9e,0,0,0,0,1,0,1,1,0,1,1,1,1,1};
@@ -182,13 +194,14 @@ static void garment_shape(void){
         "\xae" "Pushup_BraData" "\x81\x04\x83\xac" "EnablePushup" "\x01\xab" "UseAdvanced" "\x01\xa4" "Size" "\x02";
     data=(Bytes){ext,sizeof(ext)-1};
     Value plugin=unpack(&data);
-    assert(!outfit_fit(sliders,plugin,4,0).active);
-    assert(!outfit_fit(sliders,plugin,3,1).active);
-    BodyFit fit=outfit_fit(sliders,plugin,4,1);
+    assert(!outfit_fit(sliders,plugin,NULL,4,0).active);
+    assert(!outfit_fit(sliders,plugin,NULL,3,1).active);
+    BodyFit fit=outfit_fit(sliders,plugin,NULL,4,1);
     assert(fit.active && fit.value[0]==1.1f && fit.value[1]==1 && fit.value[5]==0);
     assert(!fit.value[7] && !fit.value[9] && fit.value[8]==1);
-    fit=outfit_fit(sliders,plugin,4,5);
+    fit=outfit_fit(sliders,plugin,NULL,4,5);
     assert(fit.active && fit.value[0]==2 && fit.value[1]==0);
+    assert(!outfit_fit(sliders,plugin,&(Value){0},4,1).active);
     assert(item(sliders,4).number==1);
 }
 static void light_profile(void){
@@ -209,6 +222,9 @@ static void fabric_controls(void){
         FABRIC_ROW("\xa9" "Occlusion","\xa4" "0.25");
     const uint8_t rim[]="\x92" FABRIC_ROW("\xa4" "rimV","\x01")
         FABRIC_ROW("\xa8" "rimpower","\x00");
+    const uint8_t cloth_values[]="\x93" FABRIC_ROW("\xac" "DetailBLineG","\x01")
+        FABRIC_ROW("\xad" "SpeclarHeight","\xa3" "0.8")
+        FABRIC_ROW("\xb1" "notusetexspecular","\x01");
     #undef FABRIC_ROW
     Bytes data={values,sizeof(values)-1},name={(const uint8_t*)"x",1};
     Editor e={.floats=unpack(&data)};
@@ -226,13 +242,40 @@ static void fabric_controls(void){
     Bytes edge={rim,sizeof(rim)-1};
     Editor light={.floats=unpack(&edge)};
     assert(editor_apply(&light,&a,&bottom,name,1,5) && bottom.rim==1 && bottom.rim_power==0);
+    assert(cloth_shader((Bytes){(const uint8_t*)"Shader Forge/main_opaque",24}));
+    assert(!cloth_shader((Bytes){(const uint8_t*)"Shader Forge/main_skin",22}));
+    Node empty={0};
+    Field saved={.node=&empty};
+    Bytes options={cloth_values,sizeof(cloth_values)-1};
+    Editor config={.floats=unpack(&options)};
+    Surface jacket={.kind=CLOTH,.shader=SHADER_ALPHA,.opacity=1};
+    assert(editor_material(&config,&a,&jacket,name,1,5,saved));
+    assert(jacket.native_cloth && jacket.dual_ramp && blended(&jacket));
+    assert(jacket.spec_alpha==1 && jacket.detail_line==1 && jacket.spec_height==.8f && jacket.spec_clear==1);
+    const uint8_t switch_shader[]="\x91\x85\xaa" "ObjectType" "\x01\xa4" "Slot" "\x05\xaf" "CoordinateIndex"
+        "\x04\xac" "MaterialName" "\xa1x\xaa" "ShaderName" "\xb0" "IBL_Shader_alpha";
+    options=(Bytes){switch_shader,sizeof(switch_shader)-1};
+    config.shaders=unpack(&options);
+    Surface replaced={.kind=CLOTH,.opacity=1};
+    assert(editor_material(&config,&a,&replaced,name,1,5,saved));
+    assert(!replaced.native_cloth && !replaced.dual_ramp && replaced.shader==SHADER_IBL_ALPHA);
     Surface swapped={.kind=CLOTH,.shader=SHADER_IBL_ALPHA,.edited=true,.mask={.pixels=(uint8_t*)"x"}};
     assert(editor_apply(&e,&a,&swapped,name,1,5) && len(sub(swapped.colors[0],ONE))==0);
+    Surface atlas={.kind=CLOTH,.tex=swapped.mask,.colors={{1,0,0}}};
+    Surface masked=atlas,solid=atlas,prop=atlas;
+    masked.mask=atlas.tex;
+    solid.tex=(Image){0};
+    prop.kind=ACCESSORY;
+    assert(editor_apply(&e,&a,&atlas,name,1,5) && len(sub(atlas.colors[0],ONE))==0);
+    assert(editor_apply(&e,&a,&masked,name,1,5) && masked.colors[0].y==0);
+    assert(editor_apply(&e,&a,&solid,name,1,5) && solid.colors[0].y==0);
+    assert(editor_apply(&e,&a,&prop,name,2,5) && prop.colors[0].y==0);
     const uint8_t tint[]="\x91\x86\xaa" "ObjectType" "\x01\xa4" "Slot" "\x05\xaf" "CoordinateIndex"
         "\x04\xac" "MaterialName" "\xa1x\xa8" "Property" "\xa5" "Color" "\xa5" "Value" "\x94\x00\x01\x00\x01";
     data=(Bytes){tint,sizeof(tint)-1};
     e.colors=unpack(&data);
     assert(editor_apply(&e,&a,&swapped,name,1,5) && len(sub(swapped.colors[0],v(0,1,0)))==0);
+    assert(editor_apply(&e,&a,&atlas,name,1,5) && len(sub(atlas.colors[0],v(0,1,0)))==0);
     Surface uniform={.kind=CLOTH,.edited=true,.mask=swapped.mask};
     assert(editor_apply(&e,&a,&uniform,name,1,5));
     assert(len(sub(uniform.colors[0],v(0,1,0)))==0);
@@ -250,6 +293,30 @@ static void fabric_controls(void){
     Surface painted={.kind=CLOTH,.edited=true,.mask=swapped.mask,.opacity=.75f};
     assert(editor_apply(&alpha,&a,&painted,name,1,5) && painted.shader==SHADER_ALPHA);
     assert(painted.opacity==.75f && len(sub(painted.colors[0],ONE))==0);
+    // A saved item shader can replace the generated clothing map without
+    // replacing the original mask. Preserve the explicit green tint only.
+    const uint8_t item_shader[]="\x91\x85\xaa" "ObjectType" "\x01\xa4" "Slot" "\x05\xaf" "CoordinateIndex"
+        "\x04\xac" "MaterialName" "\xa1x\xaa" "ShaderName" "\xa9" "KKUSSitem";
+    data=(Bytes){item_shader,sizeof(item_shader)-1};
+    Editor print={.shaders=unpack(&data),.colors=e.colors,.standalone=true};
+    Surface skirt={.kind=CLOTH,.edited=true,.mask=swapped.mask};
+    assert(editor_apply(&print,&a,&skirt,name,1,5) && skirt.shader==SHADER_BASE);
+    assert(len(sub(skirt.colors[0],v(0,1,0)))==0 && len(sub(skirt.colors[1],ONE))==0);
+    const uint8_t power[]="\x91\x86\xaa" "ObjectType" "\x01\xa4" "Slot" "\x05\xaf" "CoordinateIndex"
+        "\x04\xac" "MaterialName" "\xa1x\xa8" "Property" "\xab" "ShadowPower" "\xa5" "Value" "\xa3" "0.7";
+    data=(Bytes){power,sizeof(power)-1};
+    print.floats=unpack(&data);
+    assert(editor_material(&print,&a,&skirt,name,1,5,saved));
+    assert(skirt.fabric_shadow && skirt.shadow.x==.7f && skirt.shadow.z==.7f);
+    const uint8_t sheer_shader[]="\x91\x85\xaa" "ObjectType" "\x01\xa4" "Slot" "\x05\xaf" "CoordinateIndex"
+        "\x04\xac" "MaterialName" "\xa1x\xaa" "ShaderName" "\xaa" "KKUSSalpha";
+    data=(Bytes){sheer_shader,sizeof(sheer_shader)-1};
+    print.shaders=unpack(&data);
+    Surface glove={.kind=CLOTH,.edited=true,.mask=swapped.mask,.opacity=1};
+    assert(editor_material(&print,&a,&glove,name,1,5,saved));
+    assert(glove.shader==SHADER_ALPHA && blended(&glove) && glove.native_cloth);
+    assert(glove.fabric_shadow && glove.shadow.x==.85f && glove.shadow.z==.85f && glove.opacity==1);
+    assert(len(sub(glove.colors[0],v(0,1,0)))==0 && len(sub(glove.colors[1],ONE))==0);
     e.colors=(Value){0};
     assert(editor_apply(&e,&a,&dyed,name,1,5) && len(sub(dyed.colors[0],ONE))==0);
     dyed.edited=false;
@@ -489,6 +556,19 @@ static void shared_maps(void){
     }
     assert(!a.texture_bytes);
     a.surfaces[0].shader=SHADER_BASE;
+    // A packed, gamma-encoded cloth normal may have white in R.
+    // The other material shares the bytes but keeps its normal layout.
+    const uint8_t ag[]={255,187,187,127,255,188,187,129};
+    size_t size=0;
+    void *normal_png=tdefl_write_image_to_png_file_in_memory(ag,2,1,4,&size);
+    assert(normal_png);
+    a.surfaces[0].native_cloth=true;
+    for(int i=0;i<2;i++)a.surfaces[i].requested[FX_NORMAL]=(Bytes){normal_png,size};
+    load_details(&a);
+    assert(a.surfaces[0].encoding[0]==3 && a.surfaces[1].encoding[0]==1);
+    for(int i=0;i<2;i++)release_map(&a,&a.surfaces[i].fx[FX_NORMAL]);
+    a.surfaces[0].native_cloth=false;
+    mz_free(normal_png);
     a.texture_limit=8;
     assert(!install_map(&a,x,data,false) && !a.texture_bytes);
     // A coordinate mask follows the mounted top, not the bottom.
@@ -569,6 +649,19 @@ static void data_test(void) {
     assert(safe_path("a/b.c") && !safe_path("a/../b") && !safe_path("a/.. /b"));
 }
 
+static void compressed_block(void){
+    // Synthetic LZMA1 stream, known size without an end marker.
+    const char plain[]="UnityFS.UnityFS.UnityFS.UnityFS.UnityFS.Raw data.UnityFS.UnityFS.UnityFS.UnityFS.UnityFS.";
+    uint8_t packed[]={0x5d,0,0x10,0,0,0,0x2a,0x9b,0x89,0x27,0x78,0x61,0x25,0xf4,
+        0x73,0x94,0x2c,0xa8,0xa9,0x26,0x7f,0x40,1,0x61,0x42,0x58,0xa9,0xba,0xfc,0x40,0x2e,0x80,0};
+    uint8_t out[sizeof(plain)];
+    Bytes input={packed,sizeof(packed)};
+    assert(lzma_block(input,out,sizeof(out)-1) && !memcmp(out,plain,sizeof(out)-1));
+    assert(!lzma_block(input,out,sizeof(out)-2) && !lzma_block(input,out,sizeof(out)));
+    for(size_t i=0;i<input.n;i++)assert(!lzma_block(slice(input,0,i),out,sizeof(out)-1));
+    packed[0]=225;
+    assert(!lzma_block(input,out,sizeof(out)-1));
+}
 int main(int argc, char **argv) {
     _set_error_mode(_OUT_TO_STDERR);
     if(argc==5 && !strcmp(argv[1],"wear"))return wear_test(argv[2],argv[3],atoi(argv[4]));
@@ -577,10 +670,11 @@ int main(int argc, char **argv) {
     uint8_t dst[8], in[]={0x22,'a','b',2,0};
     assert(lz4_read((Bytes){in,5},dst,8) && !memcmp(dst,"abababab",8));
     assert(!lz4_read((Bytes){in,4},dst,8) && !lz4_read((Bytes){in,5},dst,7));
+    compressed_block();
     if(argc==6 && !strcmp(argv[1],"objects"))return inspect_objects(argv[2],atoi(argv[3]),atoi(argv[4]),atoi(argv[5]));
     if(argc==4 && !strcmp(argv[1],"resolve"))return resolve(argv[2],argv[3]);
     if(argc==4 && !strcmp(argv[1],"tree"))return tree(argv[2],argv[3]);
-    if(argc>1 && !strcmp(argv[1],"actor"))return argc==5?actor_test(argv[2],argv[3],atoi(argv[4])):2;
+    if((argc==5 || argc==6) && !strcmp(argv[1],"actor"))return actor_test(argv[2],argv[3],atoi(argv[4]),argc==6?argv[5]:NULL);
     if(argc==5 && !strcmp(argv[1],"pose"))return pose_test(argv[2],argv[3],argv[4]);
     if(argc==5 && !strcmp(argv[1],"session"))return load_test(argv[2],argv[3],atoi(argv[4]));
     if(argc==3 && !strcmp(argv[1],"audit"))return audit(argv[2]);

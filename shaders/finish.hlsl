@@ -12,7 +12,7 @@ cbuffer Frame : register(b0,space3) {
 };
 // The LUT stores adjacent blue slices horizontally, with red along
 // each row and green along columns. Align endpoints to texel centers.
-float3 grade(float3 rgb,float size,float fabric){
+float3 grade(float3 rgb,float size,float fabric,float dyed){
     float3 p=saturate(rgb)*(size-1);
     float z=floor(p.b);
     float2 uv=(p.rg+.5)/float2(size*size,size);
@@ -33,7 +33,15 @@ float3 grade(float3 rgb,float size,float fabric){
     float missing=saturate(1-value/max(peak,1e-6));
     float restore=max(0,low-value);
     restore=lerp(restore,low*missing,fabric);
-    return mapped+rgb*(restore/max(peak,1e-6));
+    float3 graded=mapped+rgb*(restore/max(peak,1e-6));
+    if(dyed<=0)return graded;
+    // Preserve the ordering of dark threads even where the LUT clips
+    // just one channel. Bound each channel at the log-light midpoint
+    // between the authored display dye and its linear-light floor.
+    float3 source=lerp(rgb/12.92,pow((rgb+.055)/1.055,2.4),step(.04045,rgb));
+    // If another channel still carries the print's hue, retain its
+    // graded contrast in proportion to the surviving signal.
+    return lerp(graded,max(graded,sqrt(rgb*source)),dyed*missing);
 }
 float3 depthAt(float2 uv){
     float2 edge=.5*screen.xy;
@@ -84,7 +92,7 @@ float4 main(float4 position:SV_Position,float2 uv:TEXCOORD0):SV_Target {
         rgb=saturate(rgb);
         spill=saturate(spill);
         rgb+=spill*(1-rgb);
-        c.rgb=(depthOrigin.y>1?grade(rgb,depthOrigin.y,saturate(-surface.z)):saturate(rgb))*c.a;
+        c.rgb=(depthOrigin.y>1?grade(rgb,depthOrigin.y,saturate(-surface.z),saturate(-surface.y)):rgb)*c.a;
     }
     return c+background*(1-c.a);
 }
