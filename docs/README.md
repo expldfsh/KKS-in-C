@@ -24,13 +24,15 @@ A PNG that still looks right in an image viewer may have lost its character data
 | Drag the menu header / scroll a list | Move the menu / browse its entries |
 | Move without pressing a button | Brush dynamic hair and fabric when physics is on. Menus, libraries and drags suspend this input. |
 | **1–9** with a character open | Select a saved outfit by number |
-| **F2** with a character open | Browse characters |
+| **F2** / **F3** with a character open | Browse characters / outfits |
 | **O** / **R** with a character open | Choose a card / change the KKS folder |
 | In a library | Type to filter, **Tab** to switch roots, **F5** to refresh, wheel to change pages |
 
 ## Outfits and poses
 
-- **Outfits** opens on the look saved as active in the character card. Choose another slot from the same card to change outfits. The viewer does not accept separate outfit PNGs. Under **Clothing state**, change all layers or cycle one at a time. Half-dressed variants require support in the garment. **Accessories** toggles individual slots.
+- **Outfits** starts with the character’s saved selection. To try on a separate outfit, drop its original PNG onto the open character, choose **Outfits → Try outfit card…**, or press **F3** to browse `UserData/coordinate` and `DefaultData/coordinate`. Choose **Restore outfit** to return to the previous slot, or select any saved outfit to end the fitting.
+- **A fitting changes garments and body accessories.** Some characters store their entire hairstyle in accessory slots. The viewer keeps everything attached to the character’s head and skips head items such as hats and wigs from the outfit card.
+- **Clothing state** changes all layers or cycles one at a time. Half-dressed variants require support in the garment. **Accessories** lists the character’s accessories and outfit items separately, even when they use the same slot number.
 - **Motion & expressions** opens with **Default pose** (T-pose). **Basic poses** lists the locally available standing presets from 00 to 39. Switching poses is immediate. Changing outfits on the same character keeps the pose. Blink and eye expressions depend on the head's morph targets.
 - **Camera & light** adjusts field of view, brightness and background color. The background starts at `#36393F` each session. The viewer reads supported toon and outline settings from `UserData/config/system.xml` when available.
 
@@ -56,11 +58,12 @@ The viewer reads selected fields saved by the tools below. The numbers describe 
 | KSOX v2, KCOX v1/v2 | Skin overlays, clothing textures and coverage masks for the selected outfit |
 | EyeControl v0, HairAccessoryCustomizer v0 | Eye opening, blink settings and supported hair accessory lengths |
 | DynamicBoneEditor v0 | Accessory edits that match an existing dynamic chain |
+| Standalone outfit KKEx v3 | Supported clothing and accessory redirects, material edits and overlays |
 
 The decoded texture budget per character is 256, 512 or 768 MiB depending on system RAM. Some large images may be reduced. Switching outfits also needs memory for the previous character, temporary uploads and GPU resources.
 
 ## Local data
 
-The viewer never writes back to cards, mods or the game. Next to the executable, `viewer.local.ini` stores the root, `viewer.local.index` caches archive metadata, and the `.recent` and `.language` files store the recent character and language selection. Close the app and remove these `viewer.local.*` files to reset. They can contain local paths. Keep them private.
+The viewer never writes back to cards, mods or the game. Next to the executable, `viewer.local.ini` stores the root and `viewer.local.index` caches archive metadata. The INI files with the suffixes `.recent`, `.outfit` and `.language` remember the last character, outfit and language, respectively. Close the app and remove these `viewer.local.*` files to reset. They can contain local paths. Keep them private.
 
 No game assets are supplied. Use only assets you have lawfully acquired. See the [source credits and licenses](https://github.com/expldfsh/KKS-in-C/blob/main/SOURCES.md), also included as `SOURCES.md` in the portable ZIP.

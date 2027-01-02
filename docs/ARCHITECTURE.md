@@ -6,10 +6,11 @@ Where does a character’s sleeve come from? The card stores a clothing choice. 
 
 ## 1. Find the selected outfit
 
-The file picker, library and drag-and-drop all reach `drop` in [viewer.c](../src/viewer.c). The UI inspects the envelope with `card_peek`. A worker does the full decode with `card_read` in [card.c](../src/card.c).
+The file picker, both libraries and drag-and-drop all reach `open_png` in [viewer.c](../src/viewer.c). The UI inspects the envelope with `card_peek`. A worker does the full decode with `card_read` in [card.c](../src/card.c).
 
 - Walk the PNG chunks through `IEND`, checking lengths and CRCs. The bytes up to that boundary form a preview. The following bytes identify the card family and version.
 - For a KKS character, read the MessagePack block directory. Offsets are relative to its payload. `Custom` describes appearance, `Coordinate` supplies outfit slots, `Status.coordinateType` selects the initial one, and `KKEx` can provide mod redirects and overrides.
+- A standalone outfit PNG stores one length-prefixed coordinate and may carry its own `KKEx` block. The worker keeps both cards mapped until it has finished assembling the character.
 - [data.h](../src/data.h) represents a read cursor as a pointer and a remaining length. Copies of `Bytes` can walk the same storage independently. A `Value` can still point into the mapped file, so the worker finishes assembly before closing that file.
 
 A sleeve starts here as part of a clothing selection. The PNG pixels are used only for previews.
@@ -29,6 +30,8 @@ In [actor.c](../src/actor.c), `piece` asks [resolve.c](../src/resolve.c) whether
 ## 3. Fit the sleeve to the character
 
 [prefab.c](../src/prefab.c) walks the transform hierarchy. `join` in [actor.c](../src/actor.c) maps local joints to actor indices. A garment can share the arm rig while keeping extra cloth joints. [mesh.c](../src/mesh.c) reads indices, vertex attributes, weights and mesh-specific bind matrices.
+
+Some hairstyles use the same accessory categories as clothing details. During a fitting, `attach_accessories` follows each socket’s ancestors to identify head attachments. It builds these with the character’s own redirects and material settings, then switches to the outfit card for garments and body accessories. Each file keeps its original slot numbers for lookups. The viewer gives their visibility controls separate IDs so hiding a necklace in slot 0 leaves a hairstyle in slot 0 alone.
 
 The body and head must assemble successfully. Each garment is optional. A missing sleeve should yield a part diagnostic while the rest of the outfit remains usable. Once the available layers are known, the viewer applies supported shape curves, clothing-dependent adjustments, overlays and bone edits. See [shape.c](../src/shape.c), [custom.c](../src/custom.c) and [editor.c](../src/editor.c).
 
