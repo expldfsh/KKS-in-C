@@ -412,7 +412,7 @@ static void try_on_test(Viewer *v,const char *outfit){
     v->camera.yaw=.32f;
     SDL_Event key={.type=SDL_EVENT_KEY_DOWN};
     key.key.key=SDLK_F3;event(v,&key);
-    assert(v->gallery.dir && v->gallery.outfit && !v->gallery.defaults);
+    assert(v->gallery.dir && v->gallery.outfit);
     if(SDL_strncasecmp(outfit,v->gallery.dir,strlen(v->gallery.dir))){
         key.key.key=SDLK_TAB;event(v,&key);
         assert(v->gallery.dir && v->gallery.outfit && v->gallery.defaults);
@@ -425,6 +425,11 @@ static void try_on_test(Viewer *v,const char *outfit){
     int serial=SDL_GetAtomicInt(&v->loader.serial);
     chosen((void*)PICK_OUTFIT,wrong,0);wait_load(v);
     assert(SDL_GetAtomicInt(&v->loader.serial)==serial && v->active->source.outfit);
+    // Recheck the type on the worker as well, for a file that changed
+    // between preview and mapping. Keep both the outfit and its GPU model.
+    Candidate *saved=v->active;
+    enqueue(v,saved->source.card,slot,saved->source.card);wait_load(v);
+    assert(v->active==saved && v->failed_outfit && !v->failed_count && frame(v,0));
     click_ui(v,SDL_BUTTON_RIGHT,20,20);menu_choose(v,LOOKS);
     Actor *a=&v->active->actor;
     for(int i=0;i<a->ns;i++){
@@ -448,6 +453,10 @@ static void try_on_test(Viewer *v,const char *outfit){
     assert(!v->failed_card && !v->active->source.outfit && v->active->actor.slot==slot);
     assert(v->active->actor.ns==ns && head_signature(&v->active->actor)==head);
     assert(v->menu.page==LOOKS && v->menu.rows[slot].on && v->camera.yaw==.32f);
+    const char *selected[]={outfit,NULL};
+    chosen((void*)PICK_OUTFIT,selected,0);wait_load(v);
+    assert(!v->failed_card && v->active->source.outfit && !strcmp(v->active->source.outfit,outfit));
+    assert(head_signature(&v->active->actor)==head && v->menu.page==LOOKS);
     puts("try-on -> layer change -> restore: head and camera preserved");
 }
 int main(int argc,char **argv){

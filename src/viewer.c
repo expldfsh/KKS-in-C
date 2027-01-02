@@ -264,7 +264,12 @@ static void open_gallery(Viewer *v,bool outfit,bool defaults){
     // Preferences reorder enumerated results only. Never load arbitrary files from them.
     bool ok=dir && gallery_scan(&v->gallery,dir,outfit,defaults,current?current:last);
     SDL_free(dir);
-    if(!ok){SDL_free(last);status(v,UI(v,"目录读取失败，请检查文件夹","Cannot open this folder"));return;}
+    if(!ok){
+        SDL_free(last);
+        // A clean installation may not have a user coordinate directory yet.
+        if(outfit && !defaults && !v->gallery.dir){open_gallery(v,true,true);return;}
+        status(v,UI(v,"目录读取失败，请检查文件夹","Cannot open this folder"));return;
+    }
     Gallery *g=&v->gallery;
     // Start at the supported character directory when present. The parent
     // button still exposes every sibling, including custom folders.
