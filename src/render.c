@@ -624,6 +624,7 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
             if(len(axis)>1e-7f)local_light=v4(unit(axis),cap->light_mix);
         }
         const Stocking *k=&s->knit;
+        bool dyed=s->native_cloth && !s->edited && !s->replace;
         MaterialSettings settings={
             // Use body shading on exposed panels without inheriting the
             // full body's coverage mask, depth bias or UV1 detail channels.
@@ -680,7 +681,8 @@ static void draw(Render *r,SDL_GPUCommandBuffer *cmd,SDL_GPURenderPass *pass,con
                 (float)(s->dual_ramp && images[MAP_CAP_MASK]!=NULL)},
             .clothControl={s->native_cloth?1.f-.8f*clampf(m->line_width,0,1):0,
                 s->detail_line,s->spec_alpha,s->spec_height},
-            .clothLight={s->spec_clear},
+            .clothLight={s->spec_clear,(float)dyed,(float)(dyed && s->hosiery && s->shader==SHADER_ALPHA),
+                (float)(s->native_cloth && s->fx[FX_NORMAL].format!=4)},
             .capProjection={cap->rotation,cap->normal_rotation,cap->bump,cap->ortho},
             .capShadow={cap->shadow_mix,cap->shadow_level,(float)cap->uts,(float)cap->cull},
             .utsLight=local_light,

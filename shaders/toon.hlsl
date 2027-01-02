@@ -76,7 +76,20 @@ float3 materialNormal(float3 n,float4 tangent,float3 world,float2 uv){
         return normalize(t*xy.x+b*xy.y+n*style.z*sqrt(saturate(1-dot(xy,xy))));
     }
     float2 xy=0;
-    if(channels.x>0)xy+=slopes(normalMap.Sample(normalSampler,uv*normalST.xy+normalST.zw),channels.x)*style.z;
+    if(channels.x>0){
+        float2 pos=uv*normalST.xy+normalST.zw;
+        float4 sampleNormal;
+        if(clothLight.w>0){
+            // The compressed cloth atlas has no generated mip chain.
+            // Average slopes over the pixel before rebuilding the normal.
+            float2 dx=.25*ddx(pos),dy=.25*ddy(pos);
+            sampleNormal=.25*(normalMap.SampleLevel(normalSampler,pos+dx+dy,0)
+                +normalMap.SampleLevel(normalSampler,pos-dx+dy,0)
+                +normalMap.SampleLevel(normalSampler,pos+dx-dy,0)
+                +normalMap.SampleLevel(normalSampler,pos-dx-dy,0));
+        }else sampleNormal=normalMap.Sample(normalSampler,pos);
+        xy+=slopes(sampleNormal,channels.x)*style.z;
+    }
     if(channels.y>0)xy+=slopes(normal2Map.Sample(normal2Sampler,uv*normal2ST.xy+normal2ST.zw),channels.y)*finish.y;
     float3 t,b;
     if(!tangentFrame(n,tangent,world,uv,t,b))return n;
@@ -289,7 +302,9 @@ float3 clothTone(float3 albedo,float light,float nh,float2 lines,float2 detail){
         // Scene shadow depth can be zero. The material's baked creases
         // and their tint still belong to the garment under flat lighting.
         float3 crease=lerp(1,shadowTint.rgb,shadowTint.a);
-        float3 direct=lerp(shadow*crease,1,saturate(lit));
+        // Weight the mapped normal even on the flat part of the toon
+        // ramp. Only the saved tint contributes at grazing incidence.
+        float3 direct=lerp(shadow*crease,1,saturate(lit)*saturate(light));
         return direct*lerp(1,crease,max(detail.g,lines.g)*(1-rampControl.y));
     }
     return lerp(shadow,1,lit);
@@ -327,6 +342,19 @@ float2 printUV(float2 uv,int k){
     float s,c;
     sincos(printAngle[k],s,c);
     return .5+float2(c*q.x+s*q.y,c*q.y-s*q.x);
+}
+// Skin-backed hosiery transmits light through the weave. Project the
+// linear-light mix onto the display-space blend segment to derive a
+// single coverage for the GPU. The real backdrop still supplies its own
+// color, so no skin gets painted into a gap or onto another garment.
+float weaveCoverage(float3 dye,float alpha){
+    if(alpha>=.999)return alpha;
+    float3 base=saturate(skinAndView.rgb);
+    float3 diff=dye-base;
+    float len2=dot(diff,diff);
+    if(len2<1e-6)return alpha;
+    float3 mix=displayColor(lerp(linearColor(base),linearColor(dye),alpha));
+    return saturate(dot(mix-base,diff)/len2);
 }
 float4 shadePixel(float3 normal,float2 uv,float3 bodyLayer,float3 world,float4 tangent,float2 centerUV){
     int kind=(int)color.w;
@@ -643,6 +671,7 @@ float4 shadePixel(float3 normal,float2 uv,float3 bodyLayer,float3 world,float4 t
     float emission=finish.w;
     if(layerFlags.w>0)emission=3*emission*emission*detail.r*(1-detail.g);
     lit+=albedo*emission;
+    if(clothLight.z>0)alpha=weaveCoverage(saturate(lit),alpha);
     return float4(clamp(lit,0,65504),alpha);
 }
 
@@ -701,6 +730,8 @@ Shaded main(float4 position:SV_Position,centroid float3 normal:TEXCOORD0,centroi
     // keeps precision near the actor in a half-float buffer. The third
     // channel selects fabric grading for negative values and otherwise
     // controls the directionality of the contact shadow.
-    o.guide=float4(z-depthOrigin.x,facial,knitPattern.z<0?-1:neutral,o.color.a);
+    // Negative G carries the coverage of generated clothing. A separate
+    // texture or a screen-space color key would lose translucent hems.
+    o.guide=float4(z-depthOrigin.x,facial-clothLight.y,knitPattern.z<0?-1:neutral,o.color.a);
     return o;
 }
