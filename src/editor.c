@@ -130,7 +130,8 @@ ShaderKind shader_kind(Bytes name){
     if(eq(name,"Shader Forge/main_item") || eq(name,"Shader Forge/main_item_studio") ||
        eq(name,"xukmi/MainItemPlus") ||
        eq(name,"xukmi/MainItemPlusTess") || eq(name,"Koikano/main_clothes_item") ||
-       eq(name,"KKUTSitem") || eq(name,"KKUTSclothes") || eq(name,"KKUTS"))return SHADER_BASE;
+       eq(name,"KKUTSitem") || eq(name,"KKUTSclothes") || eq(name,"KKUTS") ||
+       eq(name,"KKUSSitem") || eq(name,"KKUSS"))return SHADER_BASE;
     return SHADER_OTHER;
 }
 // This family uses different property names, including the case of

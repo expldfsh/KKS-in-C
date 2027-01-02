@@ -270,6 +270,15 @@ static void fabric_controls(void){
     Surface painted={.kind=CLOTH,.edited=true,.mask=swapped.mask,.opacity=.75f};
     assert(editor_apply(&alpha,&a,&painted,name,1,5) && painted.shader==SHADER_ALPHA);
     assert(painted.opacity==.75f && len(sub(painted.colors[0],ONE))==0);
+    // A saved item shader can replace the generated clothing map without
+    // replacing the original mask. Preserve the explicit green tint only.
+    const uint8_t item_shader[]="\x91\x85\xaa" "ObjectType" "\x01\xa4" "Slot" "\x05\xaf" "CoordinateIndex"
+        "\x04\xac" "MaterialName" "\xa1x\xaa" "ShaderName" "\xa9" "KKUSSitem";
+    data=(Bytes){item_shader,sizeof(item_shader)-1};
+    Editor print={.shaders=unpack(&data),.colors=e.colors,.standalone=true};
+    Surface skirt={.kind=CLOTH,.edited=true,.mask=swapped.mask};
+    assert(editor_apply(&print,&a,&skirt,name,1,5) && skirt.shader==SHADER_BASE);
+    assert(len(sub(skirt.colors[0],v(0,1,0)))==0 && len(sub(skirt.colors[1],ONE))==0);
     e.colors=(Value){0};
     assert(editor_apply(&e,&a,&dyed,name,1,5) && len(sub(dyed.colors[0],ONE))==0);
     dyed.edited=false;
