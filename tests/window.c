@@ -2,6 +2,7 @@
 #undef NDEBUG
 #include <assert.h>
 #include "../src/viewer.c"
+#include <miniz.h>
 #include <psapi.h>
 #include "budget.h"
 
@@ -332,7 +333,7 @@ static void menu_test(Viewer *v){
     assert(!v->menu.page && !v->render.overlay);
     puts("persistent menu, language, scroll restore, focus loss and outside clicks OK");
 }
-static void library_click(Viewer *v,const char *target,int slot){
+static void library_pick(Viewer *v,const char *target){
     Gallery *g=&v->gallery;
     int depth=0,pages=0;
     while(g->dir){
@@ -358,6 +359,10 @@ static void library_click(Viewer *v,const char *target,int slot){
     }
     wait_load(v);
     if(!v->active)puts(v->message);
+    printf("library clicks=%d page turns=%d\n",depth,pages);
+}
+static void library_click(Viewer *v,const char *target,int slot){
+    library_pick(v,target);
     assert(v->active && !SDL_strcasecmp(v->active->source.card,target));
     int first=v->active->actor.slot;
     assert(first==v->active->source.slot && v->active->actor.nv>0);
@@ -367,8 +372,83 @@ static void library_click(Viewer *v,const char *target,int slot){
     wait_load(v);
     assert(!v->failed_card && v->active->actor.slot==slot && frame(v,1.f/60));
     assert(v->menu.page==LOOKS && v->menu.rows[slot].on);
-    printf("library clicks=%d page turns=%d first=%d menu slot=%d vertices=%d\n",
-           depth,pages,first,slot,v->active->actor.nv);
+    printf("first=%d menu slot=%d vertices=%d\n",first,slot,v->active->actor.nv);
+}
+// Use the renderer's final parent chain, independent of the card's declared
+// accessory category. Bone indices change when the new outfit adds joints.
+static uint32_t head_signature(const Actor *a){
+    uint32_t hash=0;
+    int props=0;
+    for(int i=0;i<a->ns;i++){
+        const Surface *s=&a->surfaces[i];
+        if(s->kind==BODY || s->kind==CLOTH)continue;
+        if(s->kind==ACCESSORY){
+            int j=s->renderer;
+            while(j>=0 && strcmp(a->bones[j].name,"cf_j_head") && strcmp(a->bones[j].name,"cf_s_head"))
+                j=a->bones[j].parent;
+            if(j<0)continue;
+            assert(s->accessory<ACCESSORY_SLOTS);
+            props++;
+        }
+        int fields[]={s->kind,s->shader,s->accessory,s->category,s->hidden,s->mesh.nv,s->mesh.ni,s->tex.w,s->tex.h};
+        hash=(uint32_t)mz_crc32(hash,(const void*)fields,sizeof(fields));
+        hash=(uint32_t)mz_crc32(hash,(const void*)s->colors,sizeof(s->colors));
+        hash=(uint32_t)mz_crc32(hash,(const void*)&a->bones[s->renderer].path,sizeof(uint32_t));
+        if(s->tex.pixels)hash=(uint32_t)mz_crc32(hash,s->tex.pixels,s->tex.size);
+    }
+    printf("head signature %08x, accessory surfaces %d\n",hash,props);
+    return hash;
+}
+static bool prop_visible(const Actor *a,int slot){
+    for(int i=0;i<a->ns;i++){
+        const Surface *s=&a->surfaces[i];
+        if(s->kind==ACCESSORY && s->accessory==slot && !s->hidden)return true;
+    }
+    return false;
+}
+static void try_on_test(Viewer *v,const char *outfit){
+    int slot=v->active->actor.slot,ns=v->active->actor.ns;
+    uint32_t head=head_signature(&v->active->actor);
+    v->camera.yaw=.32f;
+    SDL_Event key={.type=SDL_EVENT_KEY_DOWN};
+    key.key.key=SDLK_F3;event(v,&key);
+    assert(v->gallery.dir && v->gallery.outfit && !v->gallery.defaults);
+    if(SDL_strncasecmp(outfit,v->gallery.dir,strlen(v->gallery.dir))){
+        key.key.key=SDLK_TAB;event(v,&key);
+        assert(v->gallery.dir && v->gallery.outfit && v->gallery.defaults);
+    }
+    library_pick(v,outfit);
+    assert(!v->failed_card && v->active->source.outfit && !SDL_strcasecmp(v->active->source.outfit,outfit));
+    assert(v->active->actor.slot==slot && v->camera.yaw==.32f && head_signature(&v->active->actor)==head);
+    // A character PNG chosen in the outfit dialog must not start a load.
+    const char *wrong[]={v->active->source.card,NULL};
+    int serial=SDL_GetAtomicInt(&v->loader.serial);
+    chosen((void*)PICK_OUTFIT,wrong,0);wait_load(v);
+    assert(SDL_GetAtomicInt(&v->loader.serial)==serial && v->active->source.outfit);
+    click_ui(v,SDL_BUTTON_RIGHT,20,20);menu_choose(v,LOOKS);
+    Actor *a=&v->active->actor;
+    for(int i=0;i<a->ns;i++){
+        int id=a->surfaces[i].accessory;
+        if(id<0 || id>=ACCESSORY_SLOTS || !prop_visible(a,id) || !prop_visible(a,id+ACCESSORY_SLOTS))continue;
+        menu_choose(v,PROPS);
+        menu_choose(v,ITEM+ACCESSORY_SLOTS+id);
+        assert(prop_visible(a,id) && !prop_visible(a,id+ACCESSORY_SLOTS));
+        menu_choose(v,ITEM+ACCESSORY_SLOTS+id);
+        menu_choose(v,ITEM+id);
+        assert(!prop_visible(a,id) && prop_visible(a,id+ACCESSORY_SLOTS));
+        menu_choose(v,ITEM+id);
+        back_page(v);
+        printf("independent accessory toggles in shared slot %d OK\n",id);
+        break;
+    }
+    menu_choose(v,WEAR_PAGE);menu_choose(v,WEAR_HALF);wait_load(v);
+    assert(!v->failed_card && v->active->source.outfit && v->active->source.wear.half==ALL_LAYERS);
+    assert(head_signature(&v->active->actor)==head);
+    back_page(v);menu_choose(v,UNDO);wait_load(v);
+    assert(!v->failed_card && !v->active->source.outfit && v->active->actor.slot==slot);
+    assert(v->active->actor.ns==ns && head_signature(&v->active->actor)==head);
+    assert(v->menu.page==LOOKS && v->menu.rows[slot].on && v->camera.yaw==.32f);
+    puts("try-on -> layer change -> restore: head and camera preserved");
 }
 int main(int argc,char **argv){
     _set_error_mode(_OUT_TO_STDERR);
@@ -448,6 +528,10 @@ int main(int argc,char **argv){
     printf("drop to preview submitted=%.1f, request through model submission=%.1f ms\n",
         (preview-start)/1e6,(loaded-preview)/1e6);
     assert(v.motion.current==DEFAULT_POSE);
+    if(argc==5 && !strcmp(argv[3],"try-on")){
+        try_on_test(&v,argv[4]);
+        shutdown_viewer(&v);return 0;
+    }
     if(argc==4 && !strcmp(argv[3],"hover")){
         hover_test(&v);
         if(v.active->actor.slots>4){
