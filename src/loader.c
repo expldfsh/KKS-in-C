@@ -73,7 +73,7 @@ static int SDLCALL load(void *data) {
     }
     c->error="装扮编号无效";
     if(q.serial!=SDL_GetAtomicInt(&l->serial) ||
-       !assemble_job(&c->actor,q.root,&db,&card,c->source.slot,q.wear,&l->serial,q.serial)){
+       !assemble_job(&c->actor,q.root,&db,&card,c->source.slot,NULL,q.wear,&l->serial,q.serial)){
         switch(c->actor.failure){
         case BAD_RESOLVER:c->error="卡片的资源引用无法解析";break;
         case BAD_INDEX:c->error="无法读取 Mod 索引";break;

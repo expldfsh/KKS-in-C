@@ -1,11 +1,14 @@
 #include "actor.h"
-static int actor_test(const char *root,const char *path,int slot){
+static int actor_test(const char *root,const char *path,int slot,const char *trial){
     Catalog db={0};
+    Source costume=trial?source_open(trial):(Source){0};
+    Card outfit={0};
     Card c={0};
     Actor a={0};
     Source src=source_open(path);
     bool ok=catalog_load(&db,root) && card_read(&c,src.bytes)==CHARACTER &&
-        assemble(&a,root,&db,&c,slot);
+        (!trial || card_read(&outfit,costume.bytes)==CLOTHES) &&
+        assemble_job(&a,root,&db,&c,slot,trial?&outfit:NULL,(Wear){0},NULL,0);
     printf("ok=%d slot=%d bones=%d surfaces=%d v=%d i=%d overlays=%d kcox=%d/%d loose=%d cross=%d springs=%d/%d edits=%d uv=%d floats=%d shapeRows=%d custom=%d modifiers=%d ignored=%d reduced=%d conflicts=%d layers=%03x missing=%d%s\n",ok,slot,a.nb,a.ns,a.nv,a.ni,a.overlays,a.body_masks,a.cloth_maps,a.loose,a.cross_maps,a.spring_roots,a.spring_edits,a.edited,a.uv_edits,a.float_edits,a.shape_rows,a.custom,a.modifiers,a.ignored,a.reduced,a.conflicts,a.garments,a.missing,a.report);
     printf("textureBytes=%zu shared=%d budget=%zu\n",a.texture_bytes,a.reused,a.texture_limit);
     int copies=0,groups=0;
@@ -49,5 +52,6 @@ static int actor_test(const char *root,const char *path,int slot){
         free(palette);
     }
     actor_free(&a);card_free(&c);source_close(&src);catalog_free(&db);
+    card_free(&outfit);source_close(&costume);
     return !ok;
 }

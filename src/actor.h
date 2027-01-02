@@ -6,6 +6,9 @@
 
 typedef enum { SHADER_BASE, SHADER_HAIR, SHADER_ALPHA, SHADER_IBL_ALPHA, SHADER_OPAQUE, SHADER_OTHER } ShaderKind;
 enum { BODY, FACE, HAIR, CLOTH, EYELINE, WHITE, IRIS, BROW, ACCESSORY, NOSE, EYESHADE, MOUTH, FACE_DETAIL, FACE_SKIN };
+// Visible accessory IDs are local to one source. Keep the second range
+// for outfit props so a necklace and the wearer's hair can both use slot 0.
+enum { ACCESSORY_SLOTS=512 };
 typedef struct {
     float damping,elasticity,stiffness,inertia,weight,radius;
     int axis,owner,chain;
@@ -200,6 +203,6 @@ void abmx(Actor *a,Value plugins);
 void customize_pose(Actor *a);
 void world_pose(Actor *a);
 void actor_free(Actor *a);
-bool assemble_job(Actor *a,const char *root,const Catalog *db,Card *card,int slot,
+bool assemble_job(Actor *a,const char *root,const Catalog *db,Card *card,int slot,const Card *trial,
                   Wear wear,SDL_AtomicInt *serial,int expected);
 bool assemble(Actor *a,const char *root,const Catalog *db,Card *card,int slot);

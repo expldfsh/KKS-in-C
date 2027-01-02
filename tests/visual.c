@@ -369,9 +369,10 @@ int main(int argc,char **argv){
     if(argc<5 && !(argc==2 && !strcmp(argv[1],"blocks")))return 2;
     Render r={0};
     Catalog db={0};
-    Card card={0};
+    Card card={0},trial={0};
     Actor a={0};
     Clip c={0};
+    Source costume={0};
     Source src=argc==2 || !strcmp(argv[1],"batch")?(Source){0}:source_open(argv[2]);
     int result=1;
     if(!SDL_Init(SDL_INIT_VIDEO) || !render_open(&r,NULL))goto done;
@@ -425,8 +426,13 @@ int main(int argc,char **argv){
         if(blank && render_frame(&r,NULL,camera_default(),blank->pixels,740,560) && SDL_SaveBMP(blank,argv[4]))result=0;
         SDL_DestroySurface(blank);goto done;
     }
+    const char *outfit=SDL_getenv("KKS_TEST_OUTFIT");
+    if(outfit){
+        costume=source_open(outfit);
+        if(card_read(&trial,costume.bytes)!=CLOTHES)goto done;
+    }
     if(!catalog_load(&db,argv[1]) || card_read(&card,src.bytes)!=CHARACTER ||
-       !assemble_job(&a,argv[1],&db,&card,atoi(argv[3]),
+       !assemble_job(&a,argv[1],&db,&card,atoi(argv[3]),outfit?&trial:NULL,
                      (Wear){.off=!strcmp(argv[4],"skin-layer")?ALL_LAYERS:0},NULL,0))goto done;
     Surface *probe=NULL;
     if(!strcmp(argv[4],"layers")){
@@ -629,5 +635,6 @@ done:
     if(result && strcmp(argv[1],"batch"))fprintf(stderr,"GPU check failed: %s %s\n",SDL_GetError(),a.report);
     render_close(&r);SDL_Quit();
     clip_free(&c);actor_free(&a);catalog_free(&db);card_free(&card);source_close(&src);
+    card_free(&trial);source_close(&costume);
     return result;
 }

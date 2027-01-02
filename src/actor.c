@@ -203,6 +203,9 @@ static int editor_type(int kind){
 static int editor_slot(const Build *ctx,int type){
     return type==2?ctx->accessory:type==1?ctx->clothing:type==3?ctx->hair:0;
 }
+static int source_slot(const Build *ctx){
+    return ctx->editor.standalone?-1:ctx->a->slot;
+}
 static bool cancelled(Build *ctx){
     return ctx->serial && SDL_GetAtomicInt(ctx->serial)!=ctx->expected;
 }
@@ -418,7 +421,8 @@ static bool append_surface(Build *ctx,Unity *u,Joint *j,int renderer,int kind,in
     *s=(Surface){.kind=style,.renderer=renderer,.mesh=m,.uv={1,1,0,0},.mask_uv={1,1,0,0},
         .cutoff=style==HAIR?.4f:style==NOSE?.37f:face_line(style)?.42f:.48f,
         .opacity=1,.normal_scale=1,.rim=.07f,.accessory=ctx->accessory,.category=part?part->category:0};
-    s->hide_hair=style==ACCESSORY && part && part->hide_hair;
+    if(kind==ACCESSORY && ctx->editor.standalone)s->accessory+=ACCESSORY_SLOTS;
+    s->hide_hair=style==ACCESSORY && part && part->hide_hair && !ctx->editor.standalone;
     s->detail_strength=1;s->shadow_edge=.5f;s->shadow_extend=1;
     s->line_width=1;
     s->specular=ONE;s->normal_scale2=1;s->rim_power=2;
@@ -718,7 +722,7 @@ static int attach(Build *ctx,Unity *u,const char *name,int kind,int parent,Value
         // HairAccessoryCustomizer writes the accessory slot's saved length
         // to the same component as the native hair slider.
         else if(hair.kind==MAP)hair_length(a,&p,map,member(hair,"HairLength"));
-        read_dynamics(a,&p,map,ctx->editor.dynamics,a->slot,kind==ACCESSORY?ctx->accessory:-1);
+        read_dynamics(a,&p,map,ctx->editor.dynamics,source_slot(ctx),kind==ACCESSORY?ctx->accessory:-1);
         if(kind!=CLOTH && integer(member(spec,"noShake"),0)){
             for(int i=0;i<p.count;i++)if(map[i]>=a->base)a->bones[map[i]].dynamic=false;
         }
@@ -858,7 +862,7 @@ done:
 }
 static bool piece(Build *ctx,int cat,int id,int style,int parent,Value spec) {
     if(cancelled(ctx))return false;
-    const Reference *ref=redirect(&ctx->redirects,cat,id,ctx->a->slot,ctx->accessory);
+    const Reference *ref=redirect(&ctx->redirects,cat,id,source_slot(ctx),ctx->accessory);
     int previous_missing=ctx->a->missing,filtered=ctx->filtered;
     if(ref){
         Mounted m;
@@ -933,11 +937,48 @@ static bool body_and_rig(Build *ctx,Bytes *script){
     if(studio)unity_close(&u);
     return ok && parent>=0;
 }
-static bool build_actor(Build *job){
+// The same accessory category can contain a wig, a pair of ears or a
+// garment. Follow the socket up the actual rig instead of guessing by ID.
+static bool head_socket(const Actor *a,int parent){
+    for(int i=parent;i>=0;i=a->bones[i].parent){
+        const char *name=a->bones[i].name;
+        if(!strcmp(name,"cf_j_head") || !strcmp(name,"cf_s_head"))return true;
+    }
+    return false;
+}
+typedef enum { ALL_PROPS, HEAD_PROPS, BODY_PROPS } PropSelection;
+static void attach_accessories(Build *ctx,Value list,PropSelection selection){
+    Actor *a=ctx->a;
+    for(size_t i=0;i<list.count && i<ACCESSORY_SLOTS && !cancelled(ctx);i++){
+        Value spec=unpack(&list.raw);
+        int cat=integer(member(spec,"type"),120);
+        if(cat==120)continue;
+        int id=integer(member(spec,"id"),-1);
+        int layer=clothing_layer(cat);
+        if(layer>=0){
+            if(selection==HEAD_PROPS)continue;
+            unsigned bit=1u<<layer;
+            a->configured|=bit;
+            if(a->wear.off&bit)continue;
+            ctx->clothing=layer;
+            ctx->accessory=(int)i;
+            if(piece(ctx,cat,id,ACCESSORY,0,spec))a->garments|=bit;
+            continue;
+        }
+        char key[128];
+        int parent=copy_text(key,sizeof(key),member(spec,"parentKey").raw)?bone(a,key):-1;
+        if(selection!=ALL_PROPS && head_socket(a,parent)!=(selection==HEAD_PROPS))continue;
+        if(parent<0){missing(a,cat,id,NULL,"未找到配件挂点");continue;}
+        ctx->accessory=(int)i;
+        piece(ctx,cat,id,ACCESSORY,parent,spec);
+    }
+    ctx->accessory=-1;
+}
+static bool build_actor(Build *job,const Card *trial,Redirects trial_refs){
     Build ctx=*job;
     Actor *a=ctx.a;
     Card *card=ctx.card;
-    Outfit o=card->slots[a->slot];
+    Outfit o=trial?trial->slots[0]:card->slots[a->slot];
     // ChaControl caps only the eye controller's OpenMax. Brows have
     // their own range, even when both are driven by the same blink.
     float eyes=opening(card->status,"eyesOpenMax",.92f);
@@ -969,13 +1010,21 @@ static bool build_actor(Build *job){
         int id=piece_id(card->hair,i);
         if(id>=0)piece(&ctx,101+i,id,HAIR,crown>=0?crown:head,item(card->hair,i));
     }
+    if(trial){
+        // Some cards put the *entire* hairstyle in an accessory slot.
+        // Finish the head using the character's own material and part tables
+        // before switching to the standalone coordinate for the body.
+        attach_accessories(&ctx,card->slots[a->slot].accessories,HEAD_PROPS);
+        ctx.redirects=trial_refs;
+        ctx.editor=editor_read(trial->plugins,-1);
+    }
     // Each garment is optional. An empty stock entry or a missing redirect
     // must never replace the chosen coordinate or discard the shared body.
     for(int i=0;i<LAYER_COUNT && !cancelled(&ctx);i++){
         unsigned bit=1u<<i;
         if(!(ALL_LAYERS&bit))continue;
         int id=piece_id(o.clothes,i),cat=clothes_category(i);
-        const Reference *replacement=redirect(&ctx.redirects,cat,id,a->slot,-1);
+        const Reference *replacement=redirect(&ctx.redirects,cat,id,source_slot(&ctx),-1);
         if(id>0 || replacement)a->configured|=bit;
         if(a->wear.off&bit)continue;
         unsigned outer=a->garments & ~a->partial;
@@ -993,32 +1042,11 @@ static bool build_actor(Build *job){
     }
     bind_coverage(a,&ctx.bra_mask,true);
     bind_coverage(a,&ctx.inner_mask,false);
-    Value list=o.accessories;
-    for(size_t i=0;i<o.accessories.count && i<512;i++){
-        Value spec=unpack(&list.raw);
-        int cat=integer(member(spec,"type"),120);
-        if(cat==120)continue;
-        int layer=clothing_layer(cat);
-        if(layer>=0){
-            unsigned bit=1u<<layer;
-            a->configured|=bit;
-            if(a->wear.off&bit)continue;
-            ctx.clothing=layer;
-            ctx.accessory=(int)i;
-            if(piece(&ctx,cat,integer(member(spec,"id"),-1),ACCESSORY,0,spec))a->garments|=bit;
-            continue;
-        }
-        char key[128];
-        if(!copy_text(key,sizeof(key),member(spec,"parentKey").raw)){a->missing++;continue;}
-        int parent=bone(a,key);
-        if(parent<0){missing(a,cat,integer(member(spec,"id"),-1),NULL,"未找到配件挂点");continue;}
-        ctx.accessory=(int)i;
-        piece(&ctx,cat,integer(member(spec,"id"),-1),ACCESSORY,parent,spec);
-    }
+    attach_accessories(&ctx,o.accessories,trial?BODY_PROPS:ALL_PROPS);
     // Resolve garment-dependent body adjustments after attachment. A requested
     // layer may have been absent, hidden or replaced by its half-dressed variant.
     Value sliders=member(card->body,"shapeValueBody");
-    BodyFit fit=outfit_fit(sliders,card->plugins,NULL,a->slot,a->garments & ~a->partial);
+    BodyFit fit=outfit_fit(sliders,card->plugins,trial?&trial->plugins:NULL,a->slot,a->garments & ~a->partial);
     shape_read(a,job->body_curve,ctx.root,sliders,false,fit);
     if(integer(member(card->body,"typeBone"),0)){
         Unity table;
@@ -1030,7 +1058,7 @@ static bool build_actor(Build *job){
         }
         if(!applied)a->ignored++;
     }
-    if(a->garments)clothes_overlays(a,card->plugins,a->slot);
+    if(a->garments)clothes_overlays(a,trial?trial->plugins:card->plugins,source_slot(&ctx));
     apply_overlays(a,card->plugins);
     load_details(a);
     abmx(a,card->plugins);
@@ -1087,10 +1115,11 @@ static void studio_grade(const char *root,Image *out){
     }
     unity_close(&u);
 }
-bool assemble_job(Actor *a,const char *root,const Catalog *db,Card *card,int slot,
+bool assemble_job(Actor *a,const char *root,const Catalog *db,Card *card,int slot,const Card *trial,
                   Wear wear,SDL_AtomicInt *serial,int expected){
     *a=(Actor){.wear=wear,.slot=slot,.slots=card->count,.legacy=card->legacy,.failure=BAD_SLOT};
     if(slot<0 || slot>=card->count || integer(member(card->parameter,"sex"),-1)!=1)return false;
+    if(trial && (trial->count!=1 || !trial->slots || trial->face.kind))return false;
     Build ctx={.root=root,.db=db,.card=card,.a=a,.accessory=-1,.serial=serial,.expected=expected};
     // Bound decoded memory per actor. A pending outfit coexists with the
     // active model, upload staging buffers and the GPU copies.
@@ -1100,19 +1129,21 @@ bool assemble_job(Actor *a,const char *root,const Catalog *db,Card *card,int slo
     void *selected=editor_select(&ctx.editor,slot);
     a->failure=BAD_RESOLVER;
     bool ok=redirects_read(&ctx.redirects,card->resolver);
-    if(ok && ctx.redirects.count){
+    Redirects trial_refs={0};
+    if(ok && trial)ok=redirects_read(&trial_refs,trial->resolver);
+    if(ok && (ctx.redirects.count || trial_refs.count)){
         a->failure=BAD_INDEX;
         ok=mod_cached(&ctx.index,root,serial,expected);
     }
-    if(ok)ok=build_actor(&ctx);
+    if(ok)ok=build_actor(&ctx,trial,trial_refs);
     free((void*)ctx.body_curve.p);
     if(ok){studio_grade(root,&a->grade);studio_ramp(root,db,a);}
     if(cancelled(&ctx)){a->failure=CANCELLED_JOB;ok=false;}
     else if(ok)a->failure=ASSEMBLED;
     free(selected);
-    free(ctx.redirects.refs);mod_free(&ctx.index);
+    free(trial_refs.refs);free(ctx.redirects.refs);mod_free(&ctx.index);
     return ok;
 }
 bool assemble(Actor *a,const char *root,const Catalog *db,Card *card,int slot){
-    return assemble_job(a,root,db,card,slot,(Wear){0},NULL,0);
+    return assemble_job(a,root,db,card,slot,NULL,(Wear){0},NULL,0);
 }
