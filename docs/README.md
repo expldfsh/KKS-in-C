@@ -19,6 +19,7 @@ A PNG that still looks right in an image viewer may have lost its character data
 | --- | --- |
 | Left drag / right drag / wheel | Orbit / pan / zoom |
 | Double-click the scene | Restore camera position and field of view |
+| **Camera & light → Stretch on resize** | Stretch the scene horizontally or vertically as you resize the window. Menus keep their shape. Turn it off to restore normal proportions. Off by default at startup. |
 | Right click without dragging | Toggle the menu. Selections leave it open. Use the upper-left arrow to go back. |
 | Drag the menu header / scroll a list | Move the menu / browse its entries |
 | Move without pressing a button | Brush dynamic hair and fabric when physics is on. Menus, libraries and drags suspend this input. |
